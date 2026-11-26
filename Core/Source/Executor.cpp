@@ -253,6 +253,10 @@ void AsyncExecutor::abortAll() {
     post([this] { exec_.abortAll(); });
 }
 
+void AsyncExecutor::setScriptProfile(std::shared_ptr<ScriptProfile> profile) {
+    post([this, profile = std::move(profile)] { exec_.instance().setScriptProfile(profile); });
+}
+
 void AsyncExecutor::setSerial(bool on) {
     post([this, on] { exec_.setSerial(on); });
 }

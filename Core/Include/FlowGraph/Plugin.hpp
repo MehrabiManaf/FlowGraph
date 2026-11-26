@@ -66,7 +66,7 @@ inline PluginAbi currentPluginAbi() {
 #endif
 #endif
     const size_t sizes[] = {sizeof(Value), sizeof(TypeDesc), sizeof(FunctionDesc), sizeof(PropertyDesc), sizeof(EventDesc),
-                            sizeof(PinDef), sizeof(NodeDef), sizeof(Registry), sizeof(NodeCtx), sizeof(Frame), sizeof(CompiledNode),
+                            sizeof(PinDef), sizeof(NodeDef), sizeof(Registry), sizeof(NodeCtx), sizeof(Instance), sizeof(Frame), sizeof(CompiledNode),
                             sizeof(std::string), sizeof(std::function<void()>), sizeof(std::shared_ptr<void>)};
     uint32_t h = 2166136261u;            // FNV-1a over the sizes
     for (size_t s : sizes) {

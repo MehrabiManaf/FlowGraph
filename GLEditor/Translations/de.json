@@ -1,6 +1,62 @@
 {
   "language": "de",
   "texts": {
+    "Script Profiler": [
+      "Script Profiler",
+      "Skriptprofiler"
+    ],
+    "Execution": [
+      "Execution",
+      "Ausführung"
+    ],
+    "Waits": [
+      "Waits",
+      "Wartezeiten"
+    ],
+    "Freeze display": [
+      "Freeze display",
+      "Anzeige einfrieren"
+    ],
+    "Resume display": [
+      "Resume display",
+      "Anzeige fortsetzen"
+    ],
+    "New interval": [
+      "New interval",
+      "Neues Intervall"
+    ],
+    "Hotspots": [
+      "Hotspots",
+      "Zeitintensive Knoten"
+    ],
+    "Total (ms)": [
+      "Total (ms)",
+      "Gesamt (ms)"
+    ],
+    "Run a script in Studio to profile it.": [
+      "Run a script in Studio to profile it.",
+      "Zum Profilieren ein Skript in Studio ausführen."
+    ],
+    "Waiting for the VM…": [
+      "Waiting for the VM…",
+      "Warten auf die VM…"
+    ],
+    "Run a script to start recording.": [
+      "Run a script to start recording.",
+      "Ein Skript ausführen, um die Aufzeichnung zu starten."
+    ],
+    "Suspended time: {ms} ms · overlapping waits add": [
+      "Suspended time: {ms} ms · overlapping waits add",
+      "Wartezeit: {ms} ms · parallele Wartezeiten werden addiert"
+    ],
+    "Execution: {ms} ms · wider frames took more time": [
+      "Execution: {ms} ms · wider frames took more time",
+      "Ausführung: {ms} ms · breitere Balken bedeuten mehr Zeit"
+    ],
+    "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · selbst {self} ms ({percent}%) · gesamt {total} ms · Aufrufe {calls}"
+    ],
     "English": [
       "English",
       "Deutsch"

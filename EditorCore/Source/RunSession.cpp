@@ -156,6 +156,11 @@ void RunSession::setStepDelay(int ms) {
     if (ax_) ax_->setStepDelay(ms);
 }
 
+void RunSession::enableProfiling(bool enabled) {
+    profile_ = enabled ? std::make_shared<fg::ScriptProfile>() : nullptr;
+    if (ax_ && isActive() && !attached_) ax_->setScriptProfile(profile_);
+}
+
 bool RunSession::start(const std::string& entry, const std::vector<fg::Value>& args) {
     detach();
     if (isActive()) {
@@ -184,6 +189,10 @@ bool RunSession::start(const std::string& entry, const std::vector<fg::Value>& a
         post(gen, [this, ok, exited, code, err, returns] { onCompleted(ok, exited, code, err, returns); });
     };
     ax_ = std::make_unique<fg::AsyncExecutor>(program, cb, &doc_.debugger());
+    if (profile_) {
+        profile_ = std::make_shared<fg::ScriptProfile>();
+        ax_->setScriptProfile(profile_);
+    }
     ax_->setStepDelay(delayMs_);
     startDraining();
     logMessage(int(fg::LogLevel::Info), "--- running " + entry + " ---");

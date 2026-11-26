@@ -20,6 +20,7 @@
 
 namespace fg {
 
+class ScriptProfile;
 class Instance;
 class Task;
 class DebugHooks;
@@ -215,26 +216,41 @@ protected:
 
 private:
     friend class NodeCtx;
+    template<bool Profiled> RunResult runSlice(uint64_t maxNodes);
+    template<bool Profiled> void evaluateUncached(Frame& f, const CompiledNode& n);
     Frame* pushFrame(int graphIndex);
     void popFrame();
+    template<bool Profiled>
     void executeNode(Frame& f, const CompiledNode& n);
     void finishFrame();
     void follow(Frame& f, const CompiledNode& n, size_t execOut);
+    template<bool Profiled>
     Value evalInput(Frame& f, const CompiledNode& n, size_t ordinal);
+    template<bool Profiled>
     const Value* peek(Frame& f, const CompiledNode& n, size_t ordinal);      // input without a copy; null = take the slow path
+    template<bool Profiled>
     const Value* peekRare(Frame& f, const DataSource& ds);
     Value* cellPtr(Frame& f, const CompiledNode& var);
+    template<bool Profiled>
     void evalPure(Frame& f, const CompiledNode& n);
+    template<bool Profiled>
     void evalNode(Frame& f, const CompiledNode& n);
+    template<bool Profiled>
     void evalGeneric(Frame& f, const CompiledNode& n);
+    template<bool Profiled>
     bool execFast(Frame& f, const CompiledNode& n, bool resumed);
+    template<bool Profiled>
     void execGeneric(Frame& f, const CompiledNode& n, bool resumed);
+    template<bool Profiled>
     void setVariableSlow(Frame& f, const CompiledNode& n);
+    template<bool Profiled>
     void returnSlow(Frame& f, const CompiledNode& n);
+    template<bool Profiled>
     void gatherInputs(Frame& f, const CompiledNode& n, Value* buf);
     void initCtx(NodeCtx& ctx, Frame& f, const CompiledNode& n, Value* in, Continuation* rc);
     Cell cellFor(Frame& f, const CompiledNode& var);
     const CompiledNode* originNode(const Frame& f, const CompiledNode& n, size_t ordinal) const;
+    template<bool Profiled>
     void callGraph(Frame& caller, const CompiledNode& n);
     void fail(const std::string& msg, const CompiledNode* at);
     RunResult makeResult();
@@ -340,6 +356,7 @@ public:
 
     // ---- configuration ---------------------------------------------------------------------------
     void setLogHandler(LogHandler h) { log_ = std::move(h); }
+    void setScriptProfile(std::shared_ptr<ScriptProfile> profile);   // between slices, on the interpreter thread
     void setDebugHooks(DebugHooks* h) { hooks_ = h; }
     DebugHooks* debugHooks() const { return hooks_; }
     void setStepLimit(uint64_t n) { stepLimit_ = n; }          // nodes per task run, 0 = unlimited
@@ -384,6 +401,7 @@ private:
     std::vector<std::unique_ptr<Frame>> spareFrames_;   // frames of finished calls, reused by the next ones (see Task::pushFrame)
     std::unordered_map<uint64_t, Value> nodeState_;      // NodeCtx::nodeState: (graph index << 32 | node index) -> value
     LogHandler log_;
+    std::shared_ptr<ScriptProfile> profile_;
     DebugHooks* hooks_ = nullptr;
     [[noreturn]] void containerTooBig(size_t size) const;
     uint64_t stepLimit_ = 50'000'000;

@@ -1,6 +1,62 @@
 {
   "language": "fa",
   "texts": {
+    "Script Profiler": [
+      "Script Profiler",
+      "پروفایلر اسکریپت"
+    ],
+    "Execution": [
+      "Execution",
+      "اجرا"
+    ],
+    "Waits": [
+      "Waits",
+      "انتظار"
+    ],
+    "Freeze display": [
+      "Freeze display",
+      "ثابت نگه‌داشتن نمایش"
+    ],
+    "Resume display": [
+      "Resume display",
+      "ادامهٔ نمایش"
+    ],
+    "New interval": [
+      "New interval",
+      "بازهٔ تازه"
+    ],
+    "Hotspots": [
+      "Hotspots",
+      "پرهزینه‌ترین نودها"
+    ],
+    "Total (ms)": [
+      "Total (ms)",
+      "مجموع (میلی‌ثانیه)"
+    ],
+    "Run a script in Studio to profile it.": [
+      "Run a script in Studio to profile it.",
+      "برای پروفایل‌گیری، اسکریپت را در استودیو اجرا کنید."
+    ],
+    "Waiting for the VM…": [
+      "Waiting for the VM…",
+      "در انتظار ماشین مجازی…"
+    ],
+    "Run a script to start recording.": [
+      "Run a script to start recording.",
+      "برای شروع ثبت، اسکریپت را اجرا کنید."
+    ],
+    "Suspended time: {ms} ms · overlapping waits add": [
+      "Suspended time: {ms} ms · overlapping waits add",
+      "زمان انتظار: {ms} میلی‌ثانیه · انتظارهای هم‌زمان با هم جمع می‌شوند"
+    ],
+    "Execution: {ms} ms · wider frames took more time": [
+      "Execution: {ms} ms · wider frames took more time",
+      "زمان اجرا: {ms} میلی‌ثانیه · پهنای بیشتر یعنی زمان بیشتر"
+    ],
+    "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · خود نود {self} میلی‌ثانیه ({percent}٪) · با فرزندان {total} میلی‌ثانیه · {calls} بار اجرا"
+    ],
     "English": [
       "English",
       "فارسی"

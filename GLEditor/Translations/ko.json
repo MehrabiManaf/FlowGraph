@@ -1,6 +1,62 @@
 {
   "language": "ko",
   "texts": {
+    "Script Profiler": [
+      "Script Profiler",
+      "스크립트 프로파일러"
+    ],
+    "Execution": [
+      "Execution",
+      "실행"
+    ],
+    "Waits": [
+      "Waits",
+      "대기"
+    ],
+    "Freeze display": [
+      "Freeze display",
+      "화면 고정"
+    ],
+    "Resume display": [
+      "Resume display",
+      "화면 갱신 재개"
+    ],
+    "New interval": [
+      "New interval",
+      "새 측정 구간"
+    ],
+    "Hotspots": [
+      "Hotspots",
+      "시간이 오래 걸리는 노드"
+    ],
+    "Total (ms)": [
+      "Total (ms)",
+      "합계 (ms)"
+    ],
+    "Run a script in Studio to profile it.": [
+      "Run a script in Studio to profile it.",
+      "Studio에서 스크립트를 실행하여 프로파일링하세요."
+    ],
+    "Waiting for the VM…": [
+      "Waiting for the VM…",
+      "VM 대기 중…"
+    ],
+    "Run a script to start recording.": [
+      "Run a script to start recording.",
+      "스크립트를 실행하면 기록이 시작됩니다."
+    ],
+    "Suspended time: {ms} ms · overlapping waits add": [
+      "Suspended time: {ms} ms · overlapping waits add",
+      "대기 시간: {ms} ms · 동시 대기 시간은 합산됩니다"
+    ],
+    "Execution: {ms} ms · wider frames took more time": [
+      "Execution: {ms} ms · wider frames took more time",
+      "실행 시간: {ms} ms · 너비가 넓을수록 시간이 더 걸렸습니다"
+    ],
+    "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · 자체 {self} ms ({percent}%) · 전체 {total} ms · 실행 {calls}회"
+    ],
     "English": [
       "English",
       "한국어"

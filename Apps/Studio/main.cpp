@@ -6,6 +6,7 @@
 //
 // Plugins are loaded like `flow` does: FLOW_PLUGIN_PATH and the plugins folder next to the program. The options are aids
 // for tests and for the pictures of the documentation:
+//   --profile             opens the script profiler (combine with --run to capture from entry)
 //   --run                 runs the script once it is open (what Debug > Run does)
 //   --break GRAPH:NODE    a breakpoint on that node (its id) before the run; may be repeated
 //   --screenshot FILE     saves a picture of the window as a PNG file after --delay, then exits (1: it could not)
@@ -166,7 +167,7 @@ int main(int argc, char** argv) {
     std::vector<std::pair<std::string, fg::NodeId>> breakpoints;
     int frames = -1, recordCount = 50;
     std::chrono::milliseconds delay{1500}, recordEvery{100};
-    bool runAtStart = false;
+    bool runAtStart = false, profile = false;
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string& a = args[i];
         const bool more = i + 1 < args.size();
@@ -174,6 +175,8 @@ int main(int argc, char** argv) {
             attachConsole();
             std::printf("flowstudio %s\n", FG_VERSION);
             return 0;
+        } else if (a == "--profile") {
+            profile = true;
         } else if (a == "--run") {
             runAtStart = true;
         } else if (a == "--frames" && more) {
@@ -238,6 +241,7 @@ int main(int argc, char** argv) {
         }
         for (const auto& [graph, node] : breakpoints)
             studio.document().debugger().setBreakpoint(graph, node, true);
+        if (profile) studio.openProfiler();
         if (runAtStart)
             studio.runScript();
 

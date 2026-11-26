@@ -114,6 +114,13 @@ loads the plugins in the `plugins` folder next to it and in `FLOW_PLUGIN_PATH`; 
 `flowstudio [script.flow]` edits, runs and debugs a script. What *Run* does (arguments, working directory, environment,
 plugins) is kept in **launch configurations** next to the script (`script.flowlaunch`, *Debug > Launch Configurations...*).
 
+Open **Debug > Script Profiler** before or during a Studio run. **Execution** shows elapsed time inside nodes,
+including synchronous native work. **Waits** shows time suspended by nodes such as Delay. Wider bars took more time.
+Click a bar to zoom, or select a **Hotspots** entry to jump to its node. The list ranks nodes by their own time and
+also shows time including their children. **Freeze display** keeps the current view while recording continues.
+**New interval** starts a fresh capture, and closing the panel stops recording. To try a recursive script, run
+`flowstudio Examples/Scripts/fibonacci.flow --profile --run` from the repository root.
+
 **[Docs/Scripting.md](Docs/Scripting.md)** has the keys of the editor, the launch configurations, `flow`'s options, how the
 nodes behave and the FileSystem plugin; **[Docs/NodeReference.md](Docs/NodeReference.md)** lists every built-in node.
 

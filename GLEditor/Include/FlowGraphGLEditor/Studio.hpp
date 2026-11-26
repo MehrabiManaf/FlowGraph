@@ -56,6 +56,7 @@ public:
     // What the Debug menu's Run does: the application's event started (the run's state in the status bar, what it prints in
     // the Output Log).
     void runScript();
+    void openProfiler();
 
 private:
     struct Impl;

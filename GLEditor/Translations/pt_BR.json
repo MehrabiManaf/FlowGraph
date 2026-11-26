@@ -1,6 +1,62 @@
 {
   "language": "pt_BR",
   "texts": {
+    "Script Profiler": [
+      "Script Profiler",
+      "Perfilador de scripts"
+    ],
+    "Execution": [
+      "Execution",
+      "Execução"
+    ],
+    "Waits": [
+      "Waits",
+      "Esperas"
+    ],
+    "Freeze display": [
+      "Freeze display",
+      "Congelar exibição"
+    ],
+    "Resume display": [
+      "Resume display",
+      "Retomar exibição"
+    ],
+    "New interval": [
+      "New interval",
+      "Novo intervalo"
+    ],
+    "Hotspots": [
+      "Hotspots",
+      "Nós mais custosos"
+    ],
+    "Total (ms)": [
+      "Total (ms)",
+      "Total (ms)"
+    ],
+    "Run a script in Studio to profile it.": [
+      "Run a script in Studio to profile it.",
+      "Execute um script no Studio para analisar seu desempenho."
+    ],
+    "Waiting for the VM…": [
+      "Waiting for the VM…",
+      "Aguardando a VM…"
+    ],
+    "Run a script to start recording.": [
+      "Run a script to start recording.",
+      "Execute um script para iniciar a captura."
+    ],
+    "Suspended time: {ms} ms · overlapping waits add": [
+      "Suspended time: {ms} ms · overlapping waits add",
+      "Espera: {ms} ms · esperas simultâneas são somadas"
+    ],
+    "Execution: {ms} ms · wider frames took more time": [
+      "Execution: {ms} ms · wider frames took more time",
+      "Execução: {ms} ms · barras mais largas indicam mais tempo"
+    ],
+    "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · próprio {self} ms ({percent}%) · total {total} ms · execuções {calls}"
+    ],
     "English": [
       "English",
       "Português (Brasil)"

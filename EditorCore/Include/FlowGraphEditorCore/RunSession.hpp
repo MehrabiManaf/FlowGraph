@@ -7,6 +7,7 @@
 #include <FlowGraphEditorCore/Document.hpp>
 
 #include <FlowGraph/Executor.hpp>
+#include <FlowGraph/ScriptProfile.hpp>
 #include <FlowGraph/Inspect.hpp>
 
 #include <array>
@@ -53,6 +54,8 @@ public:
 
     // Starts an event of the compiled program (or a function when `entry` names one).
     bool start(const std::string& entry, const std::vector<fg::Value>& args);
+    void enableProfiling(bool enabled);  // enabling starts a fresh capture
+    const std::shared_ptr<fg::ScriptProfile>& profile() const { return profile_; }
     void stop();                                  // requests cancellation (an attached debugger detaches)
 
     // Debugging a script that the application runs: the document's debugger takes over the executor (breakpoints stop its
@@ -149,6 +152,7 @@ private:
     Document& doc_;
     UiThread& ui_;
     int docChanged_ = 0, docOpened_ = 0;                         // our handlers of the document's signals
+    std::shared_ptr<fg::ScriptProfile> profile_;
     std::unique_ptr<fg::AsyncExecutor> ax_;
     std::shared_ptr<fg::AsyncExecutor> attached_;                // an executor of the application, see attach()
     fg::DebugHooks* previousHooks_ = nullptr;                    // what the attached executor used before we took it over

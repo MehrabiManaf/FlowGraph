@@ -464,6 +464,68 @@ TEST(delay_suspends_until_tick) {
     CHECK_EQ(inst.pendingTaskCount(), size_t(0));
 }
 
+TEST(profile_times_overlapping_waits_from_capture_start) {
+    TestRuntime rt;
+    Script s;
+    Graph& fn = s.addFunction("Wait");
+    NodeId entry = fn.nodes[0].id, ret = fn.nodes[1].id;
+    NodeId delay = fn.addNode("flow.delay").id;
+    fn.findNode(delay)->defaults["Duration"] = Value(1.0);
+    fn.connections.clear();
+    link(fn, entry, "Then", delay, "In");
+    link(fn, delay, "Then", ret, "In");
+    Graph& g = s.addEventGraph();
+    NodeId ev = g.addNode("event:Go").id, call = g.addNode("func.call").id;
+    g.findNode(call)->props["function"] = "Wait";
+    link(g, ev, "Then", call, "In");
+    Instance inst(build(rt, s));
+    auto first = inst.callEvent("Go");
+    auto second = inst.callEvent("Go");
+    CHECK(first.waiting() && second.waiting());
+    auto profile = std::make_shared<ScriptProfile>();
+    inst.setScriptProfile(profile);
+    auto during = profile->snapshot();
+    CHECK(during.started && during.rows.size() == 5);
+    CHECK(during.rows[2].node == call && during.rows[3].graph == "Wait");
+    CHECK(during.rows[4].node == delay && during.rows[4].calls == 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(12));
+    first.task->abort();
+    inst.tick(1.1);
+    auto after = profile->snapshot();
+    CHECK(after.rows[4].waitMs >= 20 && after.rows[4].executionMs == 0);
+    CHECK(second.task->state() == TaskState::Finished);
+    inst.setScriptProfile(nullptr);
+    CHECK_EQ(profile->snapshot().rows[4].waitMs, after.rows[4].waitMs);
+}
+
+TEST(profile_counts_actual_pure_evaluations) {
+    TestRuntime rt;
+    Script s;
+    s.variables.push_back({"Answer", "int", Value(0), "", ""});
+    Graph& g = s.addEventGraph();
+    NodeId ev = g.addNode("event:Go").id;
+    NodeId x = g.addNode("math.add").id, twice = g.addNode("math.add").id, set = g.addNode("var.set").id;
+    g.findNode(x)->defaults = {{"A", Value(3)}, {"B", Value(4)}};
+    g.findNode(set)->props = {{"name", "Answer"}, {"scope", "global"}};
+    link(g, ev, "Then", set, "In");
+    link(g, x, "Result", twice, "A");
+    link(g, x, "Result", twice, "B");
+    link(g, twice, "Result", set, "Value");
+    Instance inst(build(rt, s));
+    auto profile = std::make_shared<ScriptProfile>();
+    inst.setScriptProfile(profile);
+    CHECK(inst.callEvent("Go").ok);
+    CHECK_EQ(inst.getVariable("Answer").toInt(), 14);
+    auto snapshot = profile->snapshot();
+    auto leaf = std::find_if(snapshot.rows.begin(), snapshot.rows.end(), [&](const auto& row) { return row.node == x; });
+    CHECK(leaf != snapshot.rows.end());
+    CHECK(leaf->calls == 1 && snapshot.rows[leaf->parent].node == twice);
+    inst.setScriptProfile(nullptr);
+    CHECK(inst.callEvent("Go").ok);
+    CHECK_EQ(inst.getVariable("Answer").toInt(), 14);
+    CHECK_EQ(profile->snapshot().rows[leaf->parent].calls, uint64_t(1));
+}
+
 TEST(script_call_fires_its_then_link_only_after_return) {
     TestRuntime rt;
     Script script;
@@ -746,6 +808,12 @@ TEST(unknown_native_exception_is_a_script_error) {
     CHECK(!r.ok);
     CHECK(r.state == TaskState::Failed);
     CHECK(r.error.find("unknown exception") != std::string::npos);
+    auto profile = std::make_shared<ScriptProfile>();
+    inst.setScriptProfile(profile);
+    auto profiled = inst.callEvent("Go");
+    CHECK(profiled.error == r.error && profiled.errorNode == t);
+    auto rows = profile->snapshot().rows;
+    CHECK(std::any_of(rows.begin(), rows.end(), [t](const auto& row) { return row.node == t && row.calls == 1; }));
 }
 
 TEST(debugger_breakpoint_and_step) {
@@ -777,10 +845,13 @@ TEST(debugger_breakpoint_and_step) {
     CHECK_EQ(fired.size(), size_t(2));
     // stepping: pause at the very first node, then step into the next one
     log.clear();
+    auto profile = std::make_shared<ScriptProfile>();
+    inst.setScriptProfile(profile);
     dbg.pauseNext();
     auto r3 = inst.callEvent("Go");
     CHECK(r3.paused());
     CHECK_EQ(r3.task->currentNode(), ev);
+    CHECK_EQ(profile->snapshot().rows.size(), size_t(1));   // no samples collected before the paused node executes
     dbg.command(*r3.task, Debugger::Command::StepInto);
     auto r4 = r3.task->run();
     CHECK(r4.paused());
@@ -5903,6 +5974,19 @@ TEST(editor_core_run_session_runs_reports_and_stops_on_edits) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     CHECK(run.state() == fged::core::RunState::Waiting);
+    CHECK(!run.profile());
+    run.enableProfiling(true);
+    const auto capture = run.profile();
+    for (int i = 0; i < 500 && !capture->snapshot().started; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    auto waiting = capture->snapshot();
+    CHECK(waiting.started && waiting.rows.back().node == delay && waiting.rows.back().calls == 0);
+    run.enableProfiling(true);
+    const auto restarted = run.profile();
+    CHECK(restarted != capture);
+    for (int i = 0; i < 500 && !restarted->snapshot().started; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    CHECK(restarted->snapshot().started);
     auto stateWhenViewsHeard = fged::core::RunState::Idle;
     doc.changed.connect([&](bool) { stateWhenViewsHeard = run.state(); });
     notices.clear();
@@ -5914,6 +5998,10 @@ TEST(editor_core_run_session_runs_reports_and_stops_on_edits) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     CHECK(!run.isActive());
+    auto stopped = restarted->snapshot();
+    CHECK(stopped.rows.back().node == delay && stopped.rows.back().waitMs > 0);
+    CHECK_EQ(restarted->snapshot().rows.back().waitMs, stopped.rows.back().waitMs);
+    run.enableProfiling(false);
 
     // what a user types, as a value of a type
     const Registry& reg = rt.registry();

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <FlowGraph/Registry.hpp>
 #include <FlowGraph/Vm.hpp>
+#include <FlowGraph/ScriptProfile.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -461,6 +462,7 @@ void Task::releaseNatives() {
 
 void Task::abort() {
     if (done()) return;
+    if (inst_->profile_) inst_->profile_->endWait(id_);
     state_ = TaskState::Aborted;
     error_ = "Execution aborted";
     waitPoll_ = nullptr;
@@ -478,11 +480,31 @@ bool Task::advanceWait(double dt) {
         waitRemaining_ -= dt;
         ready = waitRemaining_ <= 0;
     }
-    if (ready) state_ = TaskState::Ready;
+    if (ready) {
+        if (inst_->profile_) inst_->profile_->endWait(id_);
+        state_ = TaskState::Ready;
+    }
     return ready;
 }
 
+void Instance::setScriptProfile(std::shared_ptr<ScriptProfile> profile) {
+    if (profile_) {
+        for (const auto& task : tasks_) profile_->endWait(task->id());
+        profile_->publish(true);
+    }
+    profile_ = std::move(profile);
+    if (!profile_) return;
+    for (const auto& task : tasks_)
+        if (task->isWaiting()) profile_->beginWait(task->id(), profile_->path(*task, task->active_));
+    profile_->publish(true);
+}
+
 RunResult Task::run(uint64_t maxNodes) {
+    return inst_->profile_ ? runSlice<true>(maxNodes) : runSlice<false>(maxNodes);
+}
+
+template<bool Profiled>
+RunResult Task::runSlice(uint64_t maxNodes) {
     if (done() || state_ == TaskState::Waiting || state_ == TaskState::Running) return makeResult();
     CurrentScope scope(inst_);
     auto keepAlive = self_.lock();
@@ -548,7 +570,18 @@ RunResult Task::run(uint64_t maxNodes) {
             }
             skipHook_ = false;
             ++count;
-            executeNode(f, n);
+            if constexpr (Profiled) {
+                auto& profile = *inst_->profile_;
+                size_t row = profile.path(*this, &n);
+                {
+                    ScriptProfile::Scope timing(profile, row);
+                    executeNode<true>(f, n);
+                }
+                if (state_ == TaskState::Waiting) profile.beginWait(id_, row);
+                profile.publish(false);
+            } else {
+                executeNode<false>(f, n);
+            }
             if (state_ != TaskState::Running) break;
         }
     } catch (const AbortError&) {
@@ -561,6 +594,7 @@ RunResult Task::run(uint64_t maxNodes) {
     } catch (...) {                        // a native function may throw anything; it must not end the host process
         fail("internal error: a native function threw an unknown exception", active_);
     }
+    if constexpr (Profiled) inst_->profile_->publish(state_ != TaskState::Ready);
     if (timeLimit > 0) runSeconds_ = ranFor();
     if (done()) {
         releaseNatives();
@@ -626,6 +660,7 @@ const CompiledNode* Task::originNode(const Frame& f, const CompiledNode& n, size
     return nullptr;
 }
 
+template<bool Profiled>
 Value Task::evalInput(Frame& f, const CompiledNode& n, size_t ordinal) {
     const DataSource& ds = n.inputs[ordinal];
     Value v;
@@ -635,7 +670,7 @@ Value Task::evalInput(Frame& f, const CompiledNode& n, size_t ordinal) {
         return d.deepCopy();
     }
     case DataSource::Kind::Slot:
-        if (ds.pure) evalPure(f, f.graph->nodes[static_cast<size_t>(ds.node)]);
+        if (ds.pure) evalPure<Profiled>(f, f.graph->nodes[static_cast<size_t>(ds.node)]);
         v = f.slotValues[static_cast<size_t>(ds.slot)];
         break;
     case DataSource::Kind::Param: {
@@ -651,13 +686,15 @@ Value Task::evalInput(Frame& f, const CompiledNode& n, size_t ordinal) {
 // The value of a data input without copying it, or null when it cannot be referenced in place (a container default that
 // needs a private copy, a type conversion): the caller then takes its slow path. Pure sources are evaluated on the way.
 // The less common ways of reading an input (kept out of line so the inlined fast cases stay small).
+template<bool Profiled>
 FG_NOINLINE const Value* Task::peekRare(Frame& f, const DataSource& ds) {
     if (ds.mode != DataSource::Mode::VarLocal) return nullptr;
     if (!hooks_) return f.locals[static_cast<size_t>(ds.varIndex)].get();
-    if (f.stamps[static_cast<size_t>(ds.node)] != f.epoch) evalNode(f, f.graph->nodes[static_cast<size_t>(ds.node)]);
+    if (f.stamps[static_cast<size_t>(ds.node)] != f.epoch) evalNode<Profiled>(f, f.graph->nodes[static_cast<size_t>(ds.node)]);
     return &f.slotValues[static_cast<size_t>(ds.slot)];
 }
 
+template<bool Profiled>
 FG_FORCEINLINE const Value* Task::peek(Frame& f, const CompiledNode& n, size_t ordinal) {
     const DataSource& ds = n.inputs[ordinal];
     switch (ds.mode) {
@@ -678,14 +715,15 @@ FG_FORCEINLINE const Value* Task::peek(Frame& f, const CompiledNode& n, size_t o
         [[fallthrough]];
     case DataSource::Mode::PureSlot:
     viaNode:
-        if (f.stamps[static_cast<size_t>(ds.node)] != f.epoch) evalNode(f, f.graph->nodes[static_cast<size_t>(ds.node)]);
+        if (f.stamps[static_cast<size_t>(ds.node)] != f.epoch) evalNode<Profiled>(f, f.graph->nodes[static_cast<size_t>(ds.node)]);
         return &f.slotValues[static_cast<size_t>(ds.slot)];
-    default: return peekRare(f, ds);
+    default: return peekRare<Profiled>(f, ds);
     }
 }
 
+template<bool Profiled>
 void Task::gatherInputs(Frame& f, const CompiledNode& n, Value* buf) {
-    for (size_t i = 0; i < n.dataIn.size(); ++i) buf[i] = evalInput(f, n, i);
+    for (size_t i = 0; i < n.dataIn.size(); ++i) buf[i] = evalInput<Profiled>(f, n, i);
 }
 
 void Task::initCtx(NodeCtx& ctx, Frame& f, const CompiledNode& n, Value* in, Continuation* rc) {
@@ -705,23 +743,25 @@ void Task::initCtx(NodeCtx& ctx, Frame& f, const CompiledNode& n, Value* in, Con
 }
 
 // ---- pure nodes
+template<bool Profiled>
 void Task::evalPure(Frame& f, const CompiledNode& n) {
-    if (f.stamps[static_cast<size_t>(n.index)] != f.epoch) evalNode(f, n);
+    if (f.stamps[static_cast<size_t>(n.index)] != f.epoch) evalNode<Profiled>(f, n);
 }
 
 // Everything that is not an intrinsic (or an intrinsic that declined): the NodeDef's run function with a NodeCtx.
+template<bool Profiled>
 void Task::evalGeneric(Frame& f, const CompiledNode& n) {
     switch (n.op) {
     case NodeOp::GetVariable:
         f.slotValues[static_cast<size_t>(n.outBase)] = *cellPtr(f, n);
         break;
     case NodeOp::Reroute:
-        f.slotValues[static_cast<size_t>(n.outBase)] = evalInput(f, n, 0);
+        f.slotValues[static_cast<size_t>(n.outBase)] = evalInput<Profiled>(f, n, 0);
         break;
     default:
         if (n.def->run) {
             InputBuf buf(n.dataIn.size());
-            gatherInputs(f, n, buf.data);
+            gatherInputs<Profiled>(f, n, buf.data);
             NodeCtx ctx;
             initCtx(ctx, f, n, buf.data, nullptr);
             n.def->run(ctx);
@@ -732,7 +772,19 @@ void Task::evalGeneric(Frame& f, const CompiledNode& n) {
 
 // Evaluates a pure node that has not been evaluated in the current epoch. The intrinsics mirror the `run` functions
 // registered in Builtins.cpp; they decline (and the node goes through evalGeneric) when an input cannot be peeked.
+template<bool Profiled>
 void Task::evalNode(Frame& f, const CompiledNode& n) {
+    if constexpr (Profiled) {
+        auto& profile = *inst_->profile_;
+        ScriptProfile::Scope timing(profile, profile.child(profile.active_->row, *f.graph, &n));
+        evaluateUncached<true>(f, n);
+    } else {
+        evaluateUncached<false>(f, n);
+    }
+}
+
+template<bool Profiled>
+void Task::evaluateUncached(Frame& f, const CompiledNode& n) {
     if (++evalDepth_ > 1000) {
         evalDepth_ = 0;
         throwTooDeep();
@@ -753,8 +805,8 @@ void Task::evalNode(Frame& f, const CompiledNode& n) {
     case Intrinsic::Mod:
     case Intrinsic::Min:
     case Intrinsic::Max: {
-        const Value* a = peek(f, n, 0);
-        const Value* b = peek(f, n, 1);
+        const Value* a = peek<Profiled>(f, n, 0);
+        const Value* b = peek<Profiled>(f, n, 1);
         if (!a || !b) goto generic;
         if (a->isInt() && b->isInt()) {
             const int64_t x = a->rawInt(), y = b->rawInt();
@@ -793,8 +845,8 @@ void Task::evalNode(Frame& f, const CompiledNode& n) {
     case Intrinsic::Le:
     case Intrinsic::Gt:
     case Intrinsic::Ge: {
-        const Value* a = peek(f, n, 0);
-        const Value* b = peek(f, n, 1);
+        const Value* a = peek<Profiled>(f, n, 0);
+        const Value* b = peek<Profiled>(f, n, 1);
         if (!a || !b) goto generic;
         bool r;
         if (a->isInt() && b->isInt()) {
@@ -824,22 +876,22 @@ void Task::evalNode(Frame& f, const CompiledNode& n) {
     case Intrinsic::And:
     case Intrinsic::Or:
     case Intrinsic::Xor: {
-        const Value* a = peek(f, n, 0);
-        const Value* b = peek(f, n, 1);
+        const Value* a = peek<Profiled>(f, n, 0);
+        const Value* b = peek<Profiled>(f, n, 1);
         if (!a || !b) goto generic;
         const bool x = a->toBool(), y = b->toBool();
         out.setBool(n.fast == Intrinsic::And ? (x && y) : n.fast == Intrinsic::Or ? (x || y) : x != y);
         break;
     }
     case Intrinsic::Not: {
-        const Value* a = peek(f, n, 0);
+        const Value* a = peek<Profiled>(f, n, 0);
         if (!a) goto generic;
         out.setBool(!a->toBool());
         break;
     }
     case Intrinsic::ArrayGet: {
-        const Value* av = peek(f, n, 0);
-        const Value* iv = peek(f, n, 1);
+        const Value* av = peek<Profiled>(f, n, 0);
+        const Value* iv = peek<Profiled>(f, n, 1);
         if (!av || !iv) goto generic;
         const ArrayData* a = av->arrayPtr();
         if (!a) throwArrayNull();
@@ -849,7 +901,7 @@ void Task::evalNode(Frame& f, const CompiledNode& n) {
         break;
     }
     case Intrinsic::ArrayLength: {
-        const Value* av = peek(f, n, 0);
+        const Value* av = peek<Profiled>(f, n, 0);
         if (!av) goto generic;
         const ArrayData* a = av->arrayPtr();
         if (!a) throwArrayNull();
@@ -857,8 +909,8 @@ void Task::evalNode(Frame& f, const CompiledNode& n) {
         break;
     }
     case Intrinsic::MapGet: {
-        const Value* mv = peek(f, n, 0);
-        const Value* kv = peek(f, n, 1);
+        const Value* mv = peek<Profiled>(f, n, 0);
+        const Value* kv = peek<Profiled>(f, n, 1);
         if (!mv || !kv) goto generic;
         const MapData* m = mv->mapPtr();
         if (!m) throwMapNull();
@@ -870,8 +922,8 @@ void Task::evalNode(Frame& f, const CompiledNode& n) {
         break;
     }
     case Intrinsic::MapContains: {
-        const Value* mv = peek(f, n, 0);
-        const Value* kv = peek(f, n, 1);
+        const Value* mv = peek<Profiled>(f, n, 0);
+        const Value* kv = peek<Profiled>(f, n, 1);
         if (!mv || !kv) goto generic;
         const MapData* m = mv->mapPtr();
         if (!m) throwMapNull();
@@ -879,7 +931,7 @@ void Task::evalNode(Frame& f, const CompiledNode& n) {
         break;
     }
     case Intrinsic::MapLength: {
-        const Value* mv = peek(f, n, 0);
+        const Value* mv = peek<Profiled>(f, n, 0);
         if (!mv) goto generic;
         const MapData* m = mv->mapPtr();
         if (!m) throwMapNull();
@@ -888,7 +940,7 @@ void Task::evalNode(Frame& f, const CompiledNode& n) {
     }
     default:
     generic:
-        evalGeneric(f, n);
+        evalGeneric<Profiled>(f, n);
         break;
     }
     f.stamps[static_cast<size_t>(n.index)] = f.epoch;
@@ -899,17 +951,18 @@ void Task::evalNode(Frame& f, const CompiledNode& n) {
 // ---- exec nodes
 // The loop intrinsics keep their continuation on the stack and update it in place; `resumed` means f.conts.back() is the
 // continuation of this node. Mirrors Builtins.cpp. Returns false (nothing changed) when an input cannot be peeked.
+template<bool Profiled>
 bool Task::execFast(Frame& f, const CompiledNode& n, bool resumed) {
     switch (n.fast) {
     case Intrinsic::Branch: {
-        const Value* c = peek(f, n, 0);
+        const Value* c = peek<Profiled>(f, n, 0);
         if (!c) return false;
         follow(f, n, c->toBool() ? 0 : 1);
         return true;
     }
     case Intrinsic::For: {
-        const Value* first = resumed ? nullptr : peek(f, n, 0);
-        const Value* last = peek(f, n, 1);
+        const Value* first = resumed ? nullptr : peek<Profiled>(f, n, 0);
+        const Value* last = peek<Profiled>(f, n, 1);
         if (!last || (!resumed && !first)) return false;
         const int64_t i = resumed ? f.conts.back().state + 1 : first->toInt();
         if (i < last->toInt()) {
@@ -930,7 +983,7 @@ bool Task::execFast(Frame& f, const CompiledNode& n, bool resumed) {
         return true;
     }
     case Intrinsic::While: {
-        const Value* c = peek(f, n, 0);
+        const Value* c = peek<Profiled>(f, n, 0);
         if (!c) return false;
         if (c->toBool()) {
             if (!resumed) {
@@ -949,8 +1002,8 @@ bool Task::execFast(Frame& f, const CompiledNode& n, bool resumed) {
     case Intrinsic::ForEach: {
         // Descending is read like every input (the run function gathers it too) but only taken when the loop starts: then it is kept
         // in the continuation's aux
-        const Value* arr = peek(f, n, 0);
-        const Value* descIn = peek(f, n, 1);
+        const Value* arr = peek<Profiled>(f, n, 0);
+        const Value* descIn = peek<Profiled>(f, n, 1);
         if (!arr || !descIn) return false;
         const bool desc = resumed ? f.conts.back().aux.toBool() : descIn->toBool();
         const ArrayData* a = arr->arrayPtr();
@@ -976,8 +1029,8 @@ bool Task::execFast(Frame& f, const CompiledNode& n, bool resumed) {
         return true;
     }
     case Intrinsic::ArrayAdd: {
-        const Value* av = peek(f, n, 0);
-        const Value* item = peek(f, n, 1);
+        const Value* av = peek<Profiled>(f, n, 0);
+        const Value* item = peek<Profiled>(f, n, 1);
         if (!av || !item) return false;
         ArrayData* a = av->arrayPtr();
         if (!a) throwArrayNull();
@@ -987,9 +1040,9 @@ bool Task::execFast(Frame& f, const CompiledNode& n, bool resumed) {
         return true;
     }
     case Intrinsic::ArraySet: {
-        const Value* av = peek(f, n, 0);
-        const Value* iv = peek(f, n, 1);
-        const Value* item = peek(f, n, 2);
+        const Value* av = peek<Profiled>(f, n, 0);
+        const Value* iv = peek<Profiled>(f, n, 1);
+        const Value* item = peek<Profiled>(f, n, 2);
         if (!av || !iv || !item) return false;
         ArrayData* a = av->arrayPtr();
         if (!a) throwArrayNull();
@@ -1000,9 +1053,9 @@ bool Task::execFast(Frame& f, const CompiledNode& n, bool resumed) {
         return true;
     }
     case Intrinsic::MapSet: {
-        const Value* mv = peek(f, n, 0);
-        const Value* kv = peek(f, n, 1);
-        const Value* vv = peek(f, n, 2);
+        const Value* mv = peek<Profiled>(f, n, 0);
+        const Value* kv = peek<Profiled>(f, n, 1);
+        const Value* vv = peek<Profiled>(f, n, 2);
         if (!mv || !kv || !vv) return false;
         MapData* m = mv->mapPtr();
         if (!m) throwMapNull();
@@ -1017,13 +1070,14 @@ bool Task::execFast(Frame& f, const CompiledNode& n, bool resumed) {
 }
 
 // A native node: inputs are copied into a buffer and the run function talks to the interpreter through a NodeCtx.
+template<bool Profiled>
 void Task::execGeneric(Frame& f, const CompiledNode& n, bool resumed) {
     if (resumed) {                          // the continuation being re-entered is taken off the stack
         f.resumeCont = std::move(f.conts.back());
         f.conts.pop_back();
     }
     InputBuf buf(n.dataIn.size());
-    gatherInputs(f, n, buf.data);
+    gatherInputs<Profiled>(f, n, buf.data);
     NodeCtx ctx;
     initCtx(ctx, f, n, buf.data, resumed ? &f.resumeCont : nullptr);
     if (n.def->run) n.def->run(ctx);
@@ -1103,19 +1157,22 @@ void Task::execGeneric(Frame& f, const CompiledNode& n, bool resumed) {
     }
 }
 
+template<bool Profiled>
 void Task::setVariableSlow(Frame& f, const CompiledNode& n) {
-    Value v = evalInput(f, n, 0).deepCopy();
+    Value v = evalInput<Profiled>(f, n, 0).deepCopy();
     *cellPtr(f, n) = std::move(v);
     follow(f, n, 0);
 }
 
+template<bool Profiled>
 void Task::returnSlow(Frame& f, const CompiledNode& n) {
     std::vector<Value> out;
     out.reserve(n.dataIn.size());
-    for (size_t i = 0; i < n.dataIn.size(); ++i) out.push_back(evalInput(f, n, i).deepCopy());
+    for (size_t i = 0; i < n.dataIn.size(); ++i) out.push_back(evalInput<Profiled>(f, n, i).deepCopy());
     f.results = std::move(out);
 }
 
+template<bool Profiled>
 void Task::executeNode(Frame& f, const CompiledNode& n) {
     active_ = &n;
     if (++f.epoch == 0) { std::fill(f.stamps.begin(), f.stamps.end(), 0u); f.epoch = 1; }
@@ -1133,8 +1190,8 @@ void Task::executeNode(Frame& f, const CompiledNode& n) {
     case NodeOp::Return: {
         f.results.clear();
         for (size_t i = 0; i < n.dataIn.size(); ++i) {
-            const Value* v = peek(f, n, i);
-            if (!v) { returnSlow(f, n); break; }
+            const Value* v = peek<Profiled>(f, n, i);
+            if (!v) { returnSlow<Profiled>(f, n); break; }
             f.results.push_back(v->deepCopy());
         }
         f.returned = true;
@@ -1143,8 +1200,8 @@ void Task::executeNode(Frame& f, const CompiledNode& n) {
         return;
     }
     case NodeOp::SetVariable: {
-        const Value* v = peek(f, n, 0);
-        if (!v) { setVariableSlow(f, n); return; }
+        const Value* v = peek<Profiled>(f, n, 0);
+        if (!v) { setVariableSlow<Profiled>(f, n); return; }
         Value* c = cellPtr(f, n);
         if (v->isContainer()) *c = v->deepCopy();
         else *c = *v;
@@ -1152,16 +1209,17 @@ void Task::executeNode(Frame& f, const CompiledNode& n) {
         return;
     }
     case NodeOp::CallFunction:
-        callGraph(f, n);
+        callGraph<Profiled>(f, n);
         return;
     case NodeOp::Native:
         break;
     }
 
-    if (n.fast != Intrinsic::None && execFast(f, n, resumed)) return;
-    execGeneric(f, n, resumed);
+    if (n.fast != Intrinsic::None && execFast<Profiled>(f, n, resumed)) return;
+    execGeneric<Profiled>(f, n, resumed);
 }
 
+template<bool Profiled>
 void Task::callGraph(Frame& f, const CompiledNode& n) {
     if (frames_.size() >= inst_->maxDepth_) throw ScriptError("call stack overflow (recursion too deep?)");
     int gi = n.resolved;
@@ -1185,12 +1243,12 @@ void Task::callGraph(Frame& f, const CompiledNode& n) {
                 }
             }
             if (!cell) cell = std::make_shared<Value>();
-            if (const Value* v = peek(f, n, i)) {
+            if (const Value* v = peek<Profiled>(f, n, i)) {
                 if (p.isConst) *cell = *v;
                 else if (v->isContainer()) *cell = v->deepCopy();
                 else *cell = *v;
             } else {
-                Value v2 = evalInput(f, n, i);
+                Value v2 = evalInput<Profiled>(f, n, i);
                 *cell = p.isConst ? std::move(v2) : v2.deepCopy();
             }
         }

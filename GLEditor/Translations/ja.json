@@ -1,6 +1,62 @@
 {
   "language": "ja",
   "texts": {
+    "Script Profiler": [
+      "Script Profiler",
+      "スクリプトプロファイラー"
+    ],
+    "Execution": [
+      "Execution",
+      "実行"
+    ],
+    "Waits": [
+      "Waits",
+      "待機"
+    ],
+    "Freeze display": [
+      "Freeze display",
+      "表示を固定"
+    ],
+    "Resume display": [
+      "Resume display",
+      "表示を再開"
+    ],
+    "New interval": [
+      "New interval",
+      "新しい計測区間"
+    ],
+    "Hotspots": [
+      "Hotspots",
+      "負荷の高いノード"
+    ],
+    "Total (ms)": [
+      "Total (ms)",
+      "合計 (ms)"
+    ],
+    "Run a script in Studio to profile it.": [
+      "Run a script in Studio to profile it.",
+      "Studio でスクリプトを実行して計測します。"
+    ],
+    "Waiting for the VM…": [
+      "Waiting for the VM…",
+      "VM を待機中…"
+    ],
+    "Run a script to start recording.": [
+      "Run a script to start recording.",
+      "スクリプトを実行すると記録が始まります。"
+    ],
+    "Suspended time: {ms} ms · overlapping waits add": [
+      "Suspended time: {ms} ms · overlapping waits add",
+      "待機時間: {ms} ms · 同時に発生した待機は合算されます"
+    ],
+    "Execution: {ms} ms · wider frames took more time": [
+      "Execution: {ms} ms · wider frames took more time",
+      "実行時間: {ms} ms · フレームの幅は所要時間を示します"
+    ],
+    "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · 自己 {self} ms ({percent}%) · 合計 {total} ms · 実行 {calls} 回"
+    ],
     "English": [
       "English",
       "日本語"

@@ -9,6 +9,7 @@ add_library(FlowGraphCore ${FG_LIB_TYPE}
     Source/Registry.cpp
     Source/Script.cpp
     Source/Compiler.cpp
+    Source/ScriptProfile.cpp
     Source/Vm.cpp
     Source/Executor.cpp
     Source/Compatibility.cpp

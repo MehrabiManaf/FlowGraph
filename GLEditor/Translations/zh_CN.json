@@ -1,6 +1,62 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Script Profiler": [
+      "Script Profiler",
+      "脚本性能分析器"
+    ],
+    "Execution": [
+      "Execution",
+      "执行"
+    ],
+    "Waits": [
+      "Waits",
+      "等待"
+    ],
+    "Freeze display": [
+      "Freeze display",
+      "冻结显示"
+    ],
+    "Resume display": [
+      "Resume display",
+      "恢复显示"
+    ],
+    "New interval": [
+      "New interval",
+      "新建测量区间"
+    ],
+    "Hotspots": [
+      "Hotspots",
+      "耗时节点"
+    ],
+    "Total (ms)": [
+      "Total (ms)",
+      "总计 (ms)"
+    ],
+    "Run a script in Studio to profile it.": [
+      "Run a script in Studio to profile it.",
+      "在 Studio 中运行脚本以分析其性能。"
+    ],
+    "Waiting for the VM…": [
+      "Waiting for the VM…",
+      "正在等待虚拟机…"
+    ],
+    "Run a script to start recording.": [
+      "Run a script to start recording.",
+      "运行脚本即可开始记录。"
+    ],
+    "Suspended time: {ms} ms · overlapping waits add": [
+      "Suspended time: {ms} ms · overlapping waits add",
+      "等待时间：{ms} ms · 同时发生的等待会累加"
+    ],
+    "Execution: {ms} ms · wider frames took more time": [
+      "Execution: {ms} ms · wider frames took more time",
+      "执行时间：{ms} ms · 色块越宽表示耗时越长"
+    ],
+    "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · 自身 {self} ms ({percent}%) · 总计 {total} ms · 执行 {calls} 次"
+    ],
     "English": [
       "English",
       "简体中文"

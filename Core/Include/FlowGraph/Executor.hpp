@@ -134,6 +134,7 @@ public:
     void step(Handle h, Debugger::Command cmd);      // StepInto / StepOver / StepOut
     void abort(Handle h);
     void abortAll();
+    void setScriptProfile(std::shared_ptr<ScriptProfile> profile);
     void setSerial(bool on);                         // see Executor::setSerial
     // Hot reload on the worker, between two slices (see Executor::reload). Thread safe; do not call it from a callback.
     ReloadReport reload(std::shared_ptr<const Program> program);

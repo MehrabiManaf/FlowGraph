@@ -6,6 +6,7 @@
 #include "Icons.hpp"
 #include "Language.hpp"
 #include "Panels/DebugPanel.hpp"
+#include "Panels/ProfilerPanel.hpp"
 #include "Panels/DetailsPanel.hpp"
 #include "Panels/InfoPanels.hpp"
 #include "Panels/LaunchDialog.hpp"
@@ -179,6 +180,7 @@ struct Studio::Impl {
     DetailsPanel* details = nullptr;
     CompileResultsPanel* compileResults = nullptr;
     FindPanel* find = nullptr;
+    ProfilerPanel* profiler = nullptr;
     DebugPanel* debugger = nullptr;
     glw::Label* compileState = nullptr;         // the status bar's: how many errors and warnings
     glw::StatusBar* status = nullptr;
@@ -310,6 +312,11 @@ struct Studio::Impl {
         });
         // a graph's tab closed: its view goes (the graph stays in the script: My Script opens it again)
         area->setOnPanelClosed([this](glw::DockPanel panel) {
+            if (panel.id == "profiler") {
+                profiler = nullptr;
+                run->enableProfiling(false);
+                return;
+            }
             if (panel.id.rfind(graphPrefix, 0) != 0)
                 return;
             const std::string name = panel.id.substr(std::string_view(graphPrefix).size());
@@ -458,7 +465,10 @@ struct Studio::Impl {
         });
         doc.scriptReplaced.connect([this] { showScript(); });
         // another script: views of its own (not those of the graphs of the same name the other had)
-        doc.scriptOpened.connect([this] { dropGraphs(); });
+        doc.scriptOpened.connect([this] {
+            dropGraphs();
+            if (profiler) { run->enableProfiling(true); profiler->sync(); }
+        });
     }
 
     void makeActions() {
@@ -616,6 +626,7 @@ struct Studio::Impl {
                        {.text = tr("&Language"), .items = languageItems()}}},
             {.text = tr("&Debug"),
              .items = {{.action = runAction},
+                       {.text = tr("Script Profiler"), .onTriggered = [this] { openProfiler(); }},
                        {.action = pauseAction},
                        {.action = stopAction},
                        glw::MenuItem::separatorItem(),
@@ -798,11 +809,23 @@ struct Studio::Impl {
 
     // ---- running ----
 
+    void openProfiler() {
+        if (!profiler) {
+            run->enableProfiling(true);
+            auto panel = std::make_unique<ProfilerPanel>(*run, [this](std::string graph, fg::NodeId node) { focusNode(graph, node); });
+            profiler = panel.get();
+            area->addPanel({.id = "profiler", .title = tr("Script Profiler"), .content = std::move(panel)}, area->tabsOf("output"));
+        }
+        showPanel("profiler");
+        profiler->sync();
+    }
+
     void makeRun() {
         if (!run)
             run = std::make_unique<core::RunSession>(doc, uiThread);
         run->stateChanged.connect([this](core::RunState state) {
             showRunState(state);
+            if (profiler) profiler->sync();
             if (state == core::RunState::Idle) {
                 launches.restore();         // the working directory and the variables of the run, put back
                 if (closeWhenStopped)
@@ -1285,6 +1308,8 @@ void Studio::newScript() {
 bool Studio::open(const std::string& path) {
     return impl_->open(path);
 }
+
+void Studio::openProfiler() { impl_->openProfiler(); }
 
 void Studio::runScript() {
     if (!impl_->run->isActive())

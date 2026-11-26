@@ -1,6 +1,62 @@
 {
   "language": "ru",
   "texts": {
+    "Script Profiler": [
+      "Script Profiler",
+      "Профилировщик скрипта"
+    ],
+    "Execution": [
+      "Execution",
+      "Выполнение"
+    ],
+    "Waits": [
+      "Waits",
+      "Ожидание"
+    ],
+    "Freeze display": [
+      "Freeze display",
+      "Зафиксировать вид"
+    ],
+    "Resume display": [
+      "Resume display",
+      "Обновлять вид"
+    ],
+    "New interval": [
+      "New interval",
+      "Новый интервал"
+    ],
+    "Hotspots": [
+      "Hotspots",
+      "Затратные узлы"
+    ],
+    "Total (ms)": [
+      "Total (ms)",
+      "Всего (мс)"
+    ],
+    "Run a script in Studio to profile it.": [
+      "Run a script in Studio to profile it.",
+      "Запустите скрипт в Studio для профилирования."
+    ],
+    "Waiting for the VM…": [
+      "Waiting for the VM…",
+      "Ожидание ВМ…"
+    ],
+    "Run a script to start recording.": [
+      "Run a script to start recording.",
+      "Запустите скрипт для записи."
+    ],
+    "Suspended time: {ms} ms · overlapping waits add": [
+      "Suspended time: {ms} ms · overlapping waits add",
+      "Ожидание: {ms} мс · одновременные ожидания суммируются"
+    ],
+    "Execution: {ms} ms · wider frames took more time": [
+      "Execution: {ms} ms · wider frames took more time",
+      "Выполнение: {ms} мс · ширина соответствует времени"
+    ],
+    "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · self {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · своё время {self} мс ({percent}%) · всего {total} мс · вызовов {calls}"
+    ],
     "English": [
       "English",
       "Русский"
