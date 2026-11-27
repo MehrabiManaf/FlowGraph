@@ -22,7 +22,8 @@ struct CollapseResult {
 // Collapse to Function: moves the nodes `nodes` of `graph` into a new function graph called `functionName` (made unique) and puts a node
 // that calls it in their place.
 //   - data links that come into the selection become inputs of the function, links that leave it become outputs (set at its Return);
-//   - the execution must enter the selection at one input pin and leave it towards one place: that is the call node's In and Then;
+//   - execution enters at one input pin and leaves towards one place. If some paths end inside the selection, a boolean
+//     result guards the continuation in the caller;
 //   - event, function entry and return nodes cannot be moved, nor nodes that use the local variables or parameters of their function.
 // On failure the script is not changed.
 FG_CORE_EXPORT CollapseResult collapseToFunction(Script& script, const Registry& reg, const std::string& graph, const std::vector<NodeId>& nodes,

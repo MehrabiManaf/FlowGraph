@@ -155,16 +155,21 @@ CollapseResult collapseToFunction(Script& script, const Registry& reg, const std
     if (!outputs.empty() && exitSources.empty())
         return fail("values leave the selection but the execution does not: the function would never reach its Return");
 
-    // a chain that ended inside the selection now goes on after the call
+    // Falling off an unconnected execution path also returns from a function. In that case the caller
+    // must skip its continuation. Only the explicit Return on a crossing link sets this output.
+    std::string continueOutput;
     if (!exitSources.empty()) {
-        bool endsInside = false;
         for (NodeId id : sel) {
             const CompiledNode* cn = cg->findNode(id);
-            for (auto& p : cn->pins)
-                if (p.kind == PinKind::Exec && p.dir == PinDir::Out && !p.connected) endsInside = true;
+            if (cn->pure) continue;
+            if (cn->execOut.empty() || std::any_of(cn->pins.begin(), cn->pins.end(), [](const CompiledPin& p) {
+                    return p.kind == PinKind::Exec && p.dir == PinDir::Out && !p.connected;
+                })) {
+                continueOutput = uniqueName("ShouldContinue", outNames);
+                outputs.push_back({continueOutput, "bool", false, false, Value()});
+                break;
+            }
         }
-        if (endsInside)
-            res.warnings.push_back("Execution that ended inside the selection (an exec output without a link) now continues after the call.");
     }
 
     // ---- the new function: the nodes, their links and the ones of the border to its entry and return
@@ -210,6 +215,7 @@ CollapseResult collapseToFunction(Script& script, const Registry& reg, const std
     for (const End& s : exitSources) fn.connections.push_back({newId[s.node], s.pin, returnId, "In"});
     for (auto& [i, to] : inputLinks) fn.connections.push_back({entryId, inputs[i].name, newId[to.node], to.pin});
     for (auto& [from, i] : outputOf) fn.connections.push_back({newId[from.node], from.pin, returnId, outputs[i].name});
+    if (!continueOutput.empty()) fn.findNode(returnId)->defaults[continueOutput] = Value(true);
 
     // ---- the old graph: the nodes go, a call takes their place and their links at the border
     auto& conns = g->connections;
@@ -220,7 +226,17 @@ CollapseResult collapseToFunction(Script& script, const Registry& reg, const std
     call.props["function"] = name;
     const NodeId callId = call.id;
     for (const End& s : entrySources) conns.push_back({s.node, s.pin, callId, "In"});
-    if (!exitTargets.empty()) conns.push_back({callId, "Then", exitTargets.begin()->node, exitTargets.begin()->pin});
+    if (!exitTargets.empty()) {
+        NodeId source = callId;
+        std::string pin = "Then";
+        if (!continueOutput.empty()) {
+            source = g->addNode("flow.branch", call.x + 240, call.y).id;
+            conns.push_back({callId, "Then", source, "In"});
+            conns.push_back({callId, continueOutput, source, "Condition"});
+            pin = "True";
+        }
+        conns.push_back({source, pin, exitTargets.begin()->node, exitTargets.begin()->pin});
+    }
     for (auto& [from, i] : inputOf) conns.push_back({from.node, from.pin, callId, inputs[i].name});
     for (auto& [i, to] : outputLinks) conns.push_back({callId, outputs[i].name, to.node, to.pin});
     // an outside Get that only fed the selection has nothing left to do

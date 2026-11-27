@@ -3256,10 +3256,20 @@ TEST(collapse_to_function_keeps_what_the_script_does) {
         Script copy = b.s;
         CollapseResult r = collapseToFunction(copy, rt.registry(), "EventGraph", {br});
         CHECK(!r.ok && r.error.find("more than one place") != std::string::npos);
-        // with one way out and one that ends inside it is done, with a warning
+        // The disconnected False path must still skip the outer Print after the call returns.
         copy.graphs[0].connections.pop_back();
+        NodeId condition = copy.graphs[0].addNode("var.get").id;
+        copy.variables.push_back({"Condition", "bool", Value(false), "", ""});
+        copy.graphs[0].findNode(condition)->props = {{"name", "Condition"}, {"scope", "global"}};
+        copy.graphs[0].connections.push_back({condition, "Value", br, "Condition"});
         r = collapseToFunction(copy, rt.registry(), "EventGraph", {br});
-        CHECK(r.ok && r.warnings.size() == 1);
+        CHECK(r.ok && r.warnings.empty());
+        GoRun run(rt, Script::parse(copy.toText()));
+        CHECK_EQ(run.go(), std::string());
+        run.inst->setVariable("Condition", Value(true));
+        CHECK_EQ(run.go(), std::string("yes,"));
+        run.inst->setVariable("Condition", Value(false));
+        CHECK_EQ(run.go(), std::string());
     }
     // local variables of a function stay where they are
     {
