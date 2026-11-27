@@ -717,7 +717,6 @@ struct Studio::Impl {
                        {.text = tr("&Language"), .items = languageItems()}}},
             {.text = tr("&Debug"),
              .items = {{.action = runAction},
-                       {.action = panelActions.at("profiler")},
                        {.action = pauseAction},
                        {.action = stopAction},
                        glw::MenuItem::separatorItem(),

@@ -114,8 +114,8 @@ loads the plugins in the `plugins` folder next to it and in `FLOW_PLUGIN_PATH`; 
 `flowstudio [script.flow]` edits, runs and debugs a script. What *Run* does (arguments, working directory, environment,
 plugins) is kept in **launch configurations** next to the script (`script.flowlaunch`, *Debug > Launch Configurations...*).
 
-Use **View > Panels** to show or hide Studio's tool panels. **Debug > Script Profiler** also toggles the profiler.
-Open it before or during a Studio run. Sibling blocks follow the order of their first appearance in the capture.
+Open **View > Panels > Script Profiler** before or during a Studio run.
+Sibling blocks follow the order of their first appearance in the capture.
 Repeated visits add time to the same block. Each script function call has a block with its entry, body nodes
 and return directly below it in execution order. **Execution** shows elapsed time inside nodes,
 including synchronous native work. By default, each execution node includes the cost of evaluating its pure inputs.
