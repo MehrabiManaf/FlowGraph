@@ -330,7 +330,7 @@ struct Studio::Impl {
 
         auto scriptPanel = std::make_unique<MyScriptPanel>(doc);
         myScript = scriptPanel.get();
-        myScript->setOnOpenGraph([this](const std::string& graph) { showGraph(graph); });
+        myScript->setOnOpenGraph([this](const std::string& graph) { showGraph(graph, true); });
         myScript->setOnEventChosen([this](const std::string& graph, fg::NodeId node, bool show) {
             if (GraphView* g = showGraph(graph)) {
                 g->select({node});
@@ -776,26 +776,32 @@ struct Studio::Impl {
             const fg::CompiledNode& cn = node->compiled();
             const auto function = cn.props.find("function");
             if (cn.defId == "func.call" && function != cn.props.end())
-                showGraph(function->second);
+                showGraph(function->second, true);
         });
         return view;
     }
 
     // The tab of `graph` shown (opened, in the center stack, when it is not open); its view. None: no such graph.
-    GraphView* showGraph(const std::string& graph) {
+    GraphView* showGraph(const std::string& graph, bool manualOpen = false) {
         const fg::Graph* g = doc.script().findGraph(graph);
         if (!g)
             return nullptr;
         const std::string id = graphPrefix + graph;
-        if (!views.contains(graph)) {
+        const bool opening = !views.contains(graph);
+        if (opening) {
             std::unique_ptr<GraphView> view = makeGraphView(graph);
             views[graph] = view.get();
             // a function's tab says so, as the Qt editor's
-            area->addPanel({.id = id, .title = tabTitle(*g), .content = inset(std::move(view))},
+            area->addPanel({.id = id, .title = tabTitle(*g), .content = inset(std::move(view)), .animatePageChange = false},
                            documents, glw::DockSide::Center);
         }
-        if (glw::DockTabs* tabs = area->tabsOf(id))
+        if (glw::DockTabs* tabs = area->tabsOf(id)) {
             tabs->setActive(*tabs->indexOf(id));
+            if (opening && manualOpen && g->kind == fg::GraphKind::Function) {
+                tabs->playPageDrop();
+                views[graph]->playFunctionEntrance();
+            }
+        }
         currentGraphName = graph;
         if (myScript)
             myScript->setCurrentGraph(graph);

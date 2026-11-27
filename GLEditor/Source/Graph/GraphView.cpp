@@ -9,6 +9,7 @@
 #include <FlowGraph/Vm.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Bevel.hpp>
+#include <GLWidgets/Widgets/Docking.hpp>
 #include <GLWidgets/Text/Font.hpp>
 #include <GLWidgets/Text/TextLayout.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
@@ -88,6 +89,7 @@ void GraphView::tell(glw::LocalizedText text) const {
 }
 
 void GraphView::onRootChanged() {
+    finishEntrance();
     Canvas::onRootChanged();
     // the first time it shows with its nodes: all of them in view
     if (!framed_ && root() && !nodes_.empty()) {
@@ -96,7 +98,46 @@ void GraphView::onRootChanged() {
     }
 }
 
+void GraphView::playFunctionEntrance() {
+    if (kind_ != fg::GraphKind::Function || entrance_.running() || !visibleInTree() || !scheduler() || !scheduler()->animationsEnabled())
+        return;
+    entrance_.set(1);
+    entrance_.animateTo(scheduler(), 0, std::chrono::milliseconds(210), glw::Easing::Linear);
+    invalidatePaint();
+}
+
+glw::paint::Transform GraphView::childrenTransform() const {
+    auto transform = Canvas::childrenTransform();
+    if (entrance_.running()) {
+        // Hold for 50 ms, then let the nodes and their wires settle together over the next 160 ms.
+        const float remaining = std::min(entrance_.value() * (210.0f / 160.0f), 1.0f);
+        transform.translation.y -= 12.0f * glw::ease(glw::Easing::InOutCubic, remaining);
+        // The stack already moved the canvas. Keep the node layer on its own delayed trajectory.
+        for (auto* ancestor = parent(); ancestor; ancestor = ancestor->parent()) {
+            if (const auto* stack = dynamic_cast<const glw::DockTabs*>(ancestor)) {
+                transform.translation.y -= stack->pageDropOffset();
+                break;
+            }
+        }
+    }
+    return transform;
+}
+
+void GraphView::finishEntrance() {
+    if (entrance_.running()) {
+        entrance_.set(0);
+        invalidatePaint();
+    }
+}
+
+void GraphView::onVisibleChanged(bool visible) {
+    Canvas::onVisibleChanged(visible);
+    if (!visible)
+        finishEntrance();
+}
+
 void GraphView::refresh() {
+    finishEntrance();
     const fg::Graph* graph = doc_.graph(graph_);
     const fg::CompiledGraph* compiled = doc_.compiledGraph(graph_);
     if (graph)
@@ -635,6 +676,8 @@ void GraphView::endDrag() {
 }
 
 void GraphView::onPreviewMouse(glw::MouseEvent& event) {
+    if (event.type == glw::MouseEventType::Press || event.type == glw::MouseEventType::Wheel)
+        finishEntrance();
     if (event.type == glw::MouseEventType::Move) {
         mouse_ = event.position;
         mouseIn_ = true;
@@ -704,6 +747,7 @@ void GraphView::onMouse(glw::MouseEvent& event) {
 }
 
 void GraphView::onKey(glw::KeyEvent& event) {
+    finishEntrance();
     // its own keys only: not those a field on it lets through (a space typed in a value's box)
     if (!event.pressed || (root() && root()->focusWidget() != this))
         return;
@@ -924,6 +968,7 @@ void GraphView::paintFiring(glw::PaintContext& context, const Bezier& curve, con
 }
 
 void GraphView::showNode(fg::NodeId id) {
+    finishEntrance();
     const NodeView* view = nodeView(id);
     if (!view)
         return;

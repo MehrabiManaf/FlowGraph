@@ -26,6 +26,7 @@
 #include <GLWidgets/Widgets/TableView.hpp>
 #include <GLWidgets/Widgets/ToolBar.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
+#include <GLWidgets/Widgets/Docking.hpp>
 
 #include <chrono>
 #include <cstdio>
@@ -535,6 +536,57 @@ TEST(aRunLightsTheLinksItTakesAndANodeClickedTwiceIsOpened) {
     });
     std::string value;
     CHECK(e.view->pinValue(e.a, "String", value) && value == "42");
+}
+
+TEST(functionEntranceSettlesTheNodeLayerAfterAShortDelay) {
+    fg::Runtime rt;
+    fged::core::Document doc(rt);
+    fg::Script script;
+    auto& function = script.addFunction("ExampleFunction");
+    const auto entry = function.nodes.front().id;
+    const auto id = function.addNode("util.print", 320, 160).id;
+    doc.setScript(script, "Test");
+    glw::TimePoint now{};
+    glw::Scheduler clock([&] { return now; });
+    auto ui = context();
+    ui.scheduler = &clock;
+    Host host;
+    glw::UiRoot root(ui, &host);
+    auto graph = std::make_unique<fged::gl::GraphView>(doc, "ExampleFunction");
+    auto& view = *graph;
+    auto area = std::make_unique<glw::DockArea>();
+    auto& stack = area->setCenterStack();
+    stack.add({.id = "function", .title = "Function", .content = std::move(graph), .animatePageChange = false});
+    root.setContent(std::move(area));
+    root.setSize({900, 600});
+    root.layout();
+    auto& node = *view.nodeView(id);
+    const Point end = view.itemPosition(node);
+    const Point anchor = view.itemPosition(*view.nodeView(entry));
+    const float settledY = node.mapToRoot({}).y;
+    stack.playPageDrop();
+    view.playFunctionEntrance();
+    root.layout();
+    CHECK(clock.animating());
+    CHECK(view.itemPosition(node) == end && view.itemPosition(*view.nodeView(entry)) == anchor);
+    CHECK(std::abs(node.mapToRoot({}).y - (settledY - 12)) < 0.01f);
+    now += std::chrono::milliseconds(50);
+    clock.tick();
+    CHECK(stack.pageDropOffset() > -12 && std::abs(node.mapToRoot({}).y - (settledY - 12)) < 0.01f);
+    now += std::chrono::milliseconds(80);
+    clock.tick();
+    CHECK(std::abs(node.mapToRoot({}).y - (settledY - 6)) < 0.01f);
+    now += std::chrono::milliseconds(80);
+    clock.tick();
+    CHECK(!clock.animating() && node.mapToRoot({}).y == settledY);
+    view.playFunctionEntrance();
+    root.layout();
+    view.setVisible(false);
+    view.setVisible(true);
+    CHECK(!clock.animating() && view.itemPosition(node) == end);
+    clock.setAnimationsEnabled(false);
+    view.playFunctionEntrance();
+    CHECK(!clock.animating());
 }
 
 namespace {

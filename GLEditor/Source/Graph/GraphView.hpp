@@ -73,6 +73,7 @@ public:
     glw::TimePoint now() const;
     // What the document has of the graph, shown again: its nodes (made, changed, gone), their places, its comments.
     void refresh();
+    void playFunctionEntrance();
 
     // ---- what is selected ----
 
@@ -127,8 +128,10 @@ public:
     void commentMouse(CommentView& comment, glw::MouseEvent& event, int part);
 
 protected:
+    void onVisibleChanged(bool visible) override;
     void paintUnderItems(glw::PaintContext& context) override;
     void paintOverItems(glw::PaintContext& context) override;
+    glw::paint::Transform childrenTransform() const override;
     void onRootChanged() override;
     void onPreviewMouse(glw::MouseEvent& event) override;
     void onMouse(glw::MouseEvent& event) override;
@@ -178,6 +181,8 @@ private:
     fg::GraphKind kind_ = fg::GraphKind::Event;
     core::GraphEdits edits_;
     std::unordered_map<fg::NodeId, NodeView*> nodes_;
+    glw::Animation entrance_{[this] { invalidatePaint(); }};
+    void finishEntrance();
     std::vector<CommentView*> comments_;
     fg::NodeId debugNode_ = 0;
     bool framed_ = false;                   // shown whole the first time it has items
