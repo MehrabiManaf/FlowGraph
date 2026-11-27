@@ -1,6 +1,18 @@
 {
   "language": "ja",
   "texts": {
+    "Pure node details": [
+      "Pure node details",
+      "純粋ノードの詳細"
+    ],
+    "Start a new interval with pure input nodes timed separately.": [
+      "Start a new interval with pure input nodes timed separately.",
+      "入力の純粋ノードを個別に計測する新しい区間を開始します。"
+    ],
+    "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · 入力を含む {self} ms ({percent}%) · 合計 {total} ms · 実行 {calls} 回"
+    ],
     "Script Profiler": [
       "Script Profiler",
       "スクリプトプロファイラー"

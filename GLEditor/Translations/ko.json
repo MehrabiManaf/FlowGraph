@@ -1,6 +1,18 @@
 {
   "language": "ko",
   "texts": {
+    "Pure node details": [
+      "Pure node details",
+      "순수 노드 세부 정보"
+    ],
+    "Start a new interval with pure input nodes timed separately.": [
+      "Start a new interval with pure input nodes timed separately.",
+      "순수 입력 노드의 시간을 따로 측정하는 새 구간을 시작합니다."
+    ],
+    "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · 입력 포함 {self} ms ({percent}%) · 전체 {total} ms · 실행 {calls}회"
+    ],
     "Script Profiler": [
       "Script Profiler",
       "스크립트 프로파일러"

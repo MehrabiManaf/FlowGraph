@@ -1,6 +1,18 @@
 {
   "language": "de",
   "texts": {
+    "Pure node details": [
+      "Pure node details",
+      "Details zu reinen Knoten"
+    ],
+    "Start a new interval with pure input nodes timed separately.": [
+      "Start a new interval with pure input nodes timed separately.",
+      "Ein neues Intervall mit separater Zeitmessung für reine Eingabeknoten starten."
+    ],
+    "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · mit Eingaben {self} ms ({percent} %) · gesamt {total} ms · Aufrufe {calls}"
+    ],
     "Script Profiler": [
       "Script Profiler",
       "Skriptprofiler"

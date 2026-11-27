@@ -500,10 +500,11 @@ void Instance::setScriptProfile(std::shared_ptr<ScriptProfile> profile) {
 }
 
 RunResult Task::run(uint64_t maxNodes) {
-    return inst_->profile_ ? runSlice<true>(maxNodes) : runSlice<false>(maxNodes);
+    if (!inst_->profile_) return runSlice<false>(maxNodes);
+    return inst_->profile_->mode() == ScriptProfile::Mode::IncludePure ? runSlice<true, true>(maxNodes) : runSlice<true>(maxNodes);
 }
 
-template<bool Profiled>
+template<bool Profiled, bool IncludePure>
 RunResult Task::runSlice(uint64_t maxNodes) {
     if (done() || state_ == TaskState::Waiting || state_ == TaskState::Running) return makeResult();
     CurrentScope scope(inst_);
@@ -514,6 +515,8 @@ RunResult Task::runSlice(uint64_t maxNodes) {
     const bool explicitLimit = maxNodes != 0;
     const uint64_t limit = explicitLimit ? maxNodes : (inst_->stepLimit_ ? inst_->stepLimit_ : UINT64_MAX);
     uint64_t count = 0;
+    [[maybe_unused]] const Frame* cachedFrame = nullptr;
+    [[maybe_unused]] size_t graphRow = 0;
     // Limits::maxTaskSeconds: the clock is read when the run starts and every 1024 nodes
     using Clock = std::chrono::steady_clock;
     const double timeLimit = inst_->limits_.maxTaskSeconds;
@@ -548,6 +551,7 @@ RunResult Task::runSlice(uint64_t maxNodes) {
                     f.resuming = true;
                     continue;
                 }
+                if constexpr (Profiled) cachedFrame = nullptr;   // a popped Frame can be reused by the next call
                 finishFrame();
                 continue;
             }
@@ -572,13 +576,17 @@ RunResult Task::runSlice(uint64_t maxNodes) {
             ++count;
             if constexpr (Profiled) {
                 auto& profile = *inst_->profile_;
-                size_t row = profile.path(*this, &n);
+                if (cachedFrame != &f) {
+                    graphRow = profile.path(*this, nullptr);
+                    cachedFrame = &f;
+                }
+                size_t row = profile.child(graphRow, *f.graph, &n);
                 {
                     ScriptProfile::Scope timing(profile, row);
-                    executeNode<true>(f, n);
+                    executeNode<IncludePure>(f, n);
                 }
                 if (state_ == TaskState::Waiting) profile.beginWait(id_, row);
-                profile.publish(false);
+                profile.publish(false, profile.lastNodeEnd_);
             } else {
                 executeNode<false>(f, n);
             }

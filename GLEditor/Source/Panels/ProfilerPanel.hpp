@@ -21,12 +21,11 @@ private:
     glw::Timer timer_;
     glw::FlameGraph* chart_ = nullptr;
     glw::Label* summary_ = nullptr;
-    glw::Button* freeze_ = nullptr;
     glw::ComboBox* hotspots_ = nullptr;
     std::shared_ptr<fg::ScriptProfile> capture_;
     fg::ScriptProfile::Snapshot snapshot_;
     std::vector<double> displayed_;
     std::vector<size_t> ranked_;
-    bool waits_ = false, frozen_ = false;
+    bool waits_ = false;
 };
 } // namespace fged::gl

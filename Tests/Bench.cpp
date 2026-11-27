@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Abdolmanaf Mehrabi Sisakht
 // SPDX-License-Identifier: MIT
 // FlowGraphBench: how fast does the interpreter run scripts?
-//   FlowGraphBench [--scale F] [--runs N] [--stable] [--debugger] [--profile] [filter]
+//   FlowGraphBench [--scale F] [--runs N] [--stable] [--debugger] [--profile | --profile-pure] [filter]
 // --stable pins the process to one core at high priority (Windows), which makes the figures repeatable.
 // --debugger runs with a Debugger attached (no breakpoints), the way an editor runs a script.
 // Every benchmark builds a script through the C++ API, compiles it and runs its Main event (the way `flow` does:
@@ -28,6 +28,7 @@ namespace {
 
 bool g_debugger = false;
 bool g_profile = false;
+ScriptProfile::Mode g_profileMode = ScriptProfile::Mode::ExecutionNodes;
 
 // A reflected class: what plugins expose to scripts.
 struct BenchCounter {
@@ -437,7 +438,7 @@ double runOnce(Runtime& rt, const Bench& bench, const Script& script, bool& ok, 
     inst.setLogHandler([](LogLevel, const std::string&) {});
     inst.setStepLimit(0);
     Debugger debugger;
-    if (g_profile) inst.setScriptProfile(std::make_shared<ScriptProfile>());
+    if (g_profile) inst.setScriptProfile(std::make_shared<ScriptProfile>(g_profileMode));
     if (g_debugger) inst.setDebugHooks(&debugger);
     auto t0 = std::chrono::steady_clock::now();
     if (bench.drive) {
@@ -462,6 +463,10 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--scale") && i + 1 < argc) scale = std::atof(argv[++i]);
         else if (!std::strcmp(argv[i], "--runs") && i + 1 < argc) runs = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--profile")) g_profile = true;
+        else if (!std::strcmp(argv[i], "--profile-pure")) {
+            g_profile = true;
+            g_profileMode = ScriptProfile::Mode::IncludePure;
+        }
         else if (!std::strcmp(argv[i], "--debugger")) g_debugger = true;
         else if (!std::strcmp(argv[i], "--stable")) {
 #ifdef _WIN32

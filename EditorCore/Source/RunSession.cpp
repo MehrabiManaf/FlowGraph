@@ -157,7 +157,16 @@ void RunSession::setStepDelay(int ms) {
 }
 
 void RunSession::enableProfiling(bool enabled) {
-    profile_ = enabled ? std::make_shared<fg::ScriptProfile>() : nullptr;
+    if (enabled) {
+        startProfileInterval(profile_ ? profile_->mode() : fg::ScriptProfile::Mode::ExecutionNodes);
+        return;
+    }
+    profile_.reset();
+    if (ax_ && isActive() && !attached_) ax_->setScriptProfile(profile_);
+}
+
+void RunSession::startProfileInterval(fg::ScriptProfile::Mode mode) {
+    profile_ = std::make_shared<fg::ScriptProfile>(mode);
     if (ax_ && isActive() && !attached_) ax_->setScriptProfile(profile_);
 }
 
@@ -190,7 +199,7 @@ bool RunSession::start(const std::string& entry, const std::vector<fg::Value>& a
     };
     ax_ = std::make_unique<fg::AsyncExecutor>(program, cb, &doc_.debugger());
     if (profile_) {
-        profile_ = std::make_shared<fg::ScriptProfile>();
+        profile_ = std::make_shared<fg::ScriptProfile>(profile_->mode());
         ax_->setScriptProfile(profile_);
     }
     ax_->setStepDelay(delayMs_);

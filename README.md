@@ -115,9 +115,11 @@ loads the plugins in the `plugins` folder next to it and in `FLOW_PLUGIN_PATH`; 
 plugins) is kept in **launch configurations** next to the script (`script.flowlaunch`, *Debug > Launch Configurations...*).
 
 Open **Debug > Script Profiler** before or during a Studio run. **Execution** shows elapsed time inside nodes,
-including synchronous native work. **Waits** shows time suspended by nodes such as Delay. Wider bars took more time.
-Click a bar to zoom, or select a **Hotspots** entry to jump to its node. The list ranks nodes by their own time and
-also shows time including their children. **Freeze display** keeps the current view while recording continues.
+including synchronous native work. By default, each execution node includes the cost of evaluating its pure inputs.
+Toggle **Pure node details** to start a fresh interval and change whether those inputs appear individually.
+**Waits** shows time suspended by nodes such as Delay. Wider bars took more time.
+Click a bar to zoom, or select a **Hotspots** entry to jump to its node. The list shows up to ten nodes
+with the highest own time in the selected view, alongside their total time including children.
 **New interval** starts a fresh capture, and closing the panel stops recording. To try a recursive script, run
 `flowstudio Examples/Scripts/fibonacci.flow --profile --run` from the repository root.
 

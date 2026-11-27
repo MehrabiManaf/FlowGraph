@@ -216,7 +216,7 @@ protected:
 
 private:
     friend class NodeCtx;
-    template<bool Profiled> RunResult runSlice(uint64_t maxNodes);
+    template<bool Profiled, bool IncludePure = false> RunResult runSlice(uint64_t maxNodes);
     template<bool Profiled> void evaluateUncached(Frame& f, const CompiledNode& n);
     Frame* pushFrame(int graphIndex);
     void popFrame();

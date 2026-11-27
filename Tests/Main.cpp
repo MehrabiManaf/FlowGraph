@@ -515,6 +515,13 @@ TEST(profile_counts_actual_pure_evaluations) {
     auto profile = std::make_shared<ScriptProfile>();
     inst.setScriptProfile(profile);
     CHECK(inst.callEvent("Go").ok);
+    const auto simple = profile->snapshot();
+    CHECK(std::none_of(simple.rows.begin(), simple.rows.end(), [&](const auto& row) { return row.node == x || row.node == twice; }));
+    CHECK(std::any_of(simple.rows.begin(), simple.rows.end(), [&](const auto& row) { return row.node == set && row.calls == 1 && row.executionMs > 0; }));
+    CHECK_EQ(inst.getVariable("Answer").toInt(), 14);
+    profile = std::make_shared<ScriptProfile>(ScriptProfile::Mode::IncludePure);
+    inst.setScriptProfile(profile);
+    CHECK(inst.callEvent("Go").ok);
     CHECK_EQ(inst.getVariable("Answer").toInt(), 14);
     auto snapshot = profile->snapshot();
     auto leaf = std::find_if(snapshot.rows.begin(), snapshot.rows.end(), [&](const auto& row) { return row.node == x; });
@@ -808,7 +815,7 @@ TEST(unknown_native_exception_is_a_script_error) {
     CHECK(!r.ok);
     CHECK(r.state == TaskState::Failed);
     CHECK(r.error.find("unknown exception") != std::string::npos);
-    auto profile = std::make_shared<ScriptProfile>();
+    auto profile = std::make_shared<ScriptProfile>(ScriptProfile::Mode::IncludePure);
     inst.setScriptProfile(profile);
     auto profiled = inst.callEvent("Go");
     CHECK(profiled.error == r.error && profiled.errorNode == t);

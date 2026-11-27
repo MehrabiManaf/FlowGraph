@@ -1,6 +1,18 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Pure node details": [
+      "Pure node details",
+      "纯节点详情"
+    ],
+    "Start a new interval with pure input nodes timed separately.": [
+      "Start a new interval with pure input nodes timed separately.",
+      "开始新的测量区间，单独记录纯输入节点的耗时。"
+    ],
+    "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · 含输入 {self} ms ({percent}%) · 总计 {total} ms · 执行 {calls} 次"
+    ],
     "Script Profiler": [
       "Script Profiler",
       "脚本性能分析器"

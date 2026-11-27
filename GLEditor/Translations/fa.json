@@ -1,6 +1,18 @@
 {
   "language": "fa",
   "texts": {
+    "Pure node details": [
+      "Pure node details",
+      "جزئیات نودهای pure"
+    ],
+    "Start a new interval with pure input nodes timed separately.": [
+      "Start a new interval with pure input nodes timed separately.",
+      "یک بازهٔ تازه با زمان‌گیری جداگانهٔ نودهای ورودی pure شروع کنید."
+    ],
+    "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · با ورودی‌ها {self} میلی‌ثانیه ({percent}٪) · مجموع {total} میلی‌ثانیه · {calls} بار اجرا"
+    ],
     "Script Profiler": [
       "Script Profiler",
       "پروفایلر اسکریپت"

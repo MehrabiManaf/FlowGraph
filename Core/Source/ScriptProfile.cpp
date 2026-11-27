@@ -13,8 +13,14 @@ double milliseconds(std::chrono::steady_clock::duration duration) {
 size_t ScriptProfile::child(size_t parent, const CompiledGraph& graph, const CompiledNode* node) {
     // Recursive call sites can generate exponentially many different stacks. Bound the capture, keeping their time.
     constexpr size_t maxRows = 16384;
+    // Most loops revisit a handful of nodes under the same caller.
+    auto& cached = recent_[(parent + (node ? size_t(node->index) : 0)) % recent_.size()];
+    if (node && cached.node == node && cached.parent == parent) return cached.row;
     auto key = std::make_tuple(parent, &graph, node ? node->index : -1);
-    if (auto found = indices_.find(key); found != indices_.end()) return found->second;
+    if (auto found = indices_.find(key); found != indices_.end()) {
+        if (node) cached = {parent, node, found->second};
+        return found->second;
+    }
     if (rows_.size() >= maxRows) {
         if (rows_.size() == maxRows) rows_.push_back({0, "Other call paths (capture limit)", {}});
         return maxRows;
@@ -24,6 +30,7 @@ size_t ScriptProfile::child(size_t parent, const CompiledGraph& graph, const Com
     if (node) label = (node->title.empty() ? node->defId : node->title) + " #" + std::to_string(node->id);
     rows_.push_back({parent, std::move(label), graph.name, node ? node->id : 0});
     indices_.emplace(key, index);
+    if (node) cached = {parent, node, index};
     return index;
 }
 
@@ -46,7 +53,8 @@ ScriptProfile::Scope::Scope(ScriptProfile& p, size_t index)
     ++p.rows_[row].calls;
 }
 ScriptProfile::Scope::~Scope() {
-    auto elapsed = Clock::now() - start;
+    profile.lastNodeEnd_ = Clock::now();
+    auto elapsed = profile.lastNodeEnd_ - start;
     profile.rows_[row].executionMs += milliseconds(elapsed - children);
     if (parent) parent->children += elapsed;
     profile.active_ = parent;
@@ -61,8 +69,7 @@ void ScriptProfile::endWait(int task) {
     waits_.erase(it);
     publish(true);
 }
-void ScriptProfile::publish(bool force) {
-    auto now = Clock::now();
+void ScriptProfile::publish(bool force, Clock::time_point now) {
     if (!force && now - publishedAt_ < std::chrono::milliseconds(200)) return;
     auto publication = std::make_shared<const Publication>(Publication{rows_, waits_});
     {

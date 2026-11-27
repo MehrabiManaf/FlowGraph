@@ -55,6 +55,7 @@ public:
     // Starts an event of the compiled program (or a function when `entry` names one).
     bool start(const std::string& entry, const std::vector<fg::Value>& args);
     void enableProfiling(bool enabled);  // enabling starts a fresh capture
+    void startProfileInterval(fg::ScriptProfile::Mode mode);
     const std::shared_ptr<fg::ScriptProfile>& profile() const { return profile_; }
     void stop();                                  // requests cancellation (an attached debugger detaches)
 

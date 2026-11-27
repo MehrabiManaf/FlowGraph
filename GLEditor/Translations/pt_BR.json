@@ -1,6 +1,18 @@
 {
   "language": "pt_BR",
   "texts": {
+    "Pure node details": [
+      "Pure node details",
+      "Detalhes dos nós puros"
+    ],
+    "Start a new interval with pure input nodes timed separately.": [
+      "Start a new interval with pure input nodes timed separately.",
+      "Iniciar um intervalo medindo os nós puros de entrada separadamente."
+    ],
+    "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · com entradas {self} ms ({percent}%) · total {total} ms · execuções {calls}"
+    ],
     "Script Profiler": [
       "Script Profiler",
       "Perfilador de scripts"

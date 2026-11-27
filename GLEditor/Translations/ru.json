@@ -1,6 +1,18 @@
 {
   "language": "ru",
   "texts": {
+    "Pure node details": [
+      "Pure node details",
+      "Подробности чистых узлов"
+    ],
+    "Start a new interval with pure input nodes timed separately.": [
+      "Start a new interval with pure input nodes timed separately.",
+      "Начать интервал с отдельным учётом времени чистых входных узлов."
+    ],
+    "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}": [
+      "{node} · with inputs {self} ms ({percent}%) · total {total} ms · runs {calls}",
+      "{node} · со входами {self} мс ({percent}%) · всего {total} мс · вызовов {calls}"
+    ],
     "Script Profiler": [
       "Script Profiler",
       "Профилировщик скрипта"
