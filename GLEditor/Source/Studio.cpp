@@ -161,6 +161,16 @@ private:
 
 constexpr const char* graphPrefix = "graph:";      // the id of a graph's panel: graph:<name>
 
+class StudioDockArea final : public glw::DockArea {
+public:
+    std::function<void()> onLayout;
+protected:
+    void arrangeContent(const glw::Rect& content) override {
+        DockArea::arrangeContent(content);
+        if (onLayout) onLayout();
+    }
+};
+
 } // namespace
 
 struct Studio::Impl {
@@ -174,6 +184,8 @@ struct Studio::Impl {
     std::unique_ptr<core::RunSession> run;      // after the thread it posts to: gone before it
 
     glw::Window* window = nullptr;
+    glw::Size normalSize{1280, 760};
+    bool maximized = false;                     // also the state to return to after leaving fullscreen
     glw::DockArea* area = nullptr;
     glw::DockTabs* documents = nullptr;         // the graphs: the panels of the dock area's center stack
     MyScriptPanel* myScript = nullptr;
@@ -218,7 +230,7 @@ struct Studio::Impl {
     ~Impl() {
         graphActionsTimer.stop();               // (it reads the graphs, which go now)
         area = nullptr;
-        if (window)
+        if (std::ranges::any_of(app.windows(), [this](const auto& open) { return open.get() == window; }))
             window->ui().setContent(nullptr);
         closedViews.clear();
     }
@@ -292,8 +304,19 @@ struct Studio::Impl {
 
     // ---- the window ----
 
+    void rememberWindowSize() {
+        if (!window || window->fullScreen()) return;
+        const auto state = window->windowState();
+        if (state == glw::platform::WindowState::Minimized) return;
+        maximized = state == glw::platform::WindowState::Maximized;
+        const auto size = window->ui().size();
+        if (!maximized && size.width > 0 && size.height > 0)
+            normalSize = size;
+    }
+
     void build() {
-        auto dock = std::make_unique<glw::DockArea>();
+        auto dock = std::make_unique<StudioDockArea>();
+        dock->onLayout = [this] { rememberWindowSize(); };
         area = dock.get();
 
         // the graphs in the middle: dock tabs of the area's center stack (closed, moved, floated as any panel), the stack kept
@@ -438,8 +461,11 @@ struct Studio::Impl {
         showPanel("output");
         showPanel("details");
 
-        const glw::Size size{static_cast<float>(settings.number("windowWidth", 1280)), static_cast<float>(settings.number("windowHeight", 760))};
-        window = &app.openWindow({.title = tr("FlowGraph Studio"), .size = size}, std::move(dock));
+        const auto width = settings.number("windowWidth", normalSize.width);
+        const auto height = settings.number("windowHeight", normalSize.height);
+        if (width >= 1 && width <= 65535 && height >= 1 && height <= 65535)
+            normalSize = {static_cast<float>(width), static_cast<float>(height)};
+        window = &app.openWindow({.title = tr("FlowGraph Studio"), .size = normalSize}, std::move(dock));
         status = &window->setStatusBar();
         status->setText(tr("Ready"));
         compileState = &status->addPermanent(std::make_unique<glw::Label>(glw::Label::Props{.fontSize = 12}));
@@ -450,11 +476,26 @@ struct Studio::Impl {
         makeActions();
         makeToolBar();
         rebuildMenus();
+        maximized = settings.boolean("windowMaximized");
+        if (maximized && window->windowState() != glw::platform::WindowState::Maximized)
+            window->toggleMaximizeWindow();
+        if (settings.boolean("windowFullscreen")) {
+            window->setFullScreen(true);
+            fullScreenAction->setChecked(true);
+        }
 
         // closing the window, quitting: what was not saved first
         window->setOnCloseRequested([this] { return closeRequested([this] { window->close(); }); });
         app.setOnQuitRequested([this] { return closeRequested([this] { app.quit(); }); });
-        app.setOnQuitting([this] { saveLayout(); });
+        app.setOnQuitting([this] {
+            rememberWindowSize();
+            settings.setNumber("windowWidth", normalSize.width);
+            settings.setNumber("windowHeight", normalSize.height);
+            settings.setBoolean("windowMaximized", maximized);
+            settings.setBoolean("windowFullscreen", window->fullScreen());
+            saveLayout();
+            if (settings.isDirty()) saveSettings();
+        });
 
         doc.titleChanged.connect([this] { showTitle(); });
         doc.undoStateChanged.connect([this] { showUndoState(); });
@@ -531,6 +572,7 @@ struct Studio::Impl {
         frameAllAction = action(tr("&Frame All"), onGraph(&GraphView::frameAll));
         fullScreenAction = action(tr("F&ull Screen"), [this] {
             // Action::trigger already toggled the check. Wayland applies the window request asynchronously.
+            if (fullScreenAction->checked()) rememberWindowSize();
             window->setFullScreen(fullScreenAction->checked());
         }, {Key::Enter, glw::platform::KeyModifiers::Shift | glw::platform::KeyModifiers::Alt});
         fullScreenAction->setCheckable(true);
