@@ -1,6 +1,10 @@
 {
   "language": "de",
   "texts": {
+    "Panels": [
+      "Panels",
+      "Bedienfelder"
+    ],
     "Pure node details": [
       "Pure node details",
       "Details zu reinen Knoten"

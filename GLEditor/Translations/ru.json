@@ -1,6 +1,10 @@
 {
   "language": "ru",
   "texts": {
+    "Panels": [
+      "Panels",
+      "Панели"
+    ],
     "Pure node details": [
       "Pure node details",
       "Подробности чистых узлов"

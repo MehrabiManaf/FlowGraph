@@ -1,6 +1,10 @@
 {
   "language": "ko",
   "texts": {
+    "Panels": [
+      "Panels",
+      "패널"
+    ],
     "Pure node details": [
       "Pure node details",
       "순수 노드 세부 정보"

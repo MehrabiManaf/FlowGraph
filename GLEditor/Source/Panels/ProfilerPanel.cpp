@@ -58,7 +58,7 @@ ProfilerPanel::ProfilerPanel(core::RunSession& run, std::function<void(std::stri
     add(std::move(details));
     summary_ = &add(std::make_unique<glw::Label>());
     summary_->setWrap(true);
-    auto chart = std::make_unique<glw::FlameGraph>(glw::FlameGraph::Props{.icicle = true, .rootName = tr("Total (ms)")});
+    auto chart = std::make_unique<glw::FlameGraph>(glw::FlameGraph::Props{.icicle = true, .rootName = tr("Total (ms)"), .insertionOrder = true});
     chart_ = chart.get();
     auto scroll = std::make_unique<glw::ScrollArea>();
     scroll->setContent(std::move(chart));

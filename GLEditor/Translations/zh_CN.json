@@ -1,6 +1,10 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Panels": [
+      "Panels",
+      "面板"
+    ],
     "Pure node details": [
       "Pure node details",
       "纯节点详情"

@@ -464,6 +464,29 @@ TEST(delay_suspends_until_tick) {
     CHECK_EQ(inst.pendingTaskCount(), size_t(0));
 }
 
+TEST(profile_function_entry_and_return_are_direct_children_of_call) {
+    TestRuntime rt;
+    Script s;
+    const Graph& fn = s.addFunction("Empty");
+    const NodeId entry = fn.nodes[0].id, ret = fn.nodes[1].id;
+    Graph& g = s.addEventGraph();
+    const NodeId event = g.addNode("event:Go").id, call = g.addNode("func.call").id;
+    g.findNode(call)->props["function"] = "Empty";
+    link(g, event, "Then", call, "In");
+    Instance inst(build(rt, s));
+    for (auto mode : {ScriptProfile::Mode::ExecutionNodes, ScriptProfile::Mode::IncludePure}) {
+        auto profile = std::make_shared<ScriptProfile>(mode);
+        inst.setScriptProfile(profile);
+        CHECK(inst.callEvent("Go").ok);
+        const auto snap = profile->snapshot();
+        CHECK_EQ(snap.rows.size(), size_t(6));
+        if (snap.rows.size() != 6) continue;
+        CHECK(snap.rows[3].node == call && snap.rows[3].calls == 1);
+        CHECK(snap.rows[4].node == entry && snap.rows[4].parent == 3 && snap.rows[4].calls == 1);
+        CHECK(snap.rows[5].node == ret && snap.rows[5].parent == 3 && snap.rows[5].calls == 1);
+    }
+}
+
 TEST(profile_times_overlapping_waits_from_capture_start) {
     TestRuntime rt;
     Script s;
@@ -485,17 +508,18 @@ TEST(profile_times_overlapping_waits_from_capture_start) {
     auto profile = std::make_shared<ScriptProfile>();
     inst.setScriptProfile(profile);
     auto during = profile->snapshot();
-    CHECK(during.started && during.rows.size() == 5);
-    CHECK(during.rows[2].node == call && during.rows[3].graph == "Wait");
-    CHECK(during.rows[4].node == delay && during.rows[4].calls == 0);
+    CHECK(during.started && during.rows.size() == 4);
+    CHECK(during.rows[2].node == call && during.rows[3].graph == "Wait" && during.rows[3].parent == 2);
+    CHECK(during.rows[3].node == delay && during.rows[3].calls == 0);
     std::this_thread::sleep_for(std::chrono::milliseconds(12));
     first.task->abort();
     inst.tick(1.1);
     auto after = profile->snapshot();
-    CHECK(after.rows[4].waitMs >= 20 && after.rows[4].executionMs == 0);
+    CHECK(after.rows[3].waitMs >= 20 && after.rows[3].executionMs == 0);
+    CHECK(after.rows.size() == 5 && after.rows[4].node == ret && after.rows[4].parent == 2);
     CHECK(second.task->state() == TaskState::Finished);
     inst.setScriptProfile(nullptr);
-    CHECK_EQ(profile->snapshot().rows[4].waitMs, after.rows[4].waitMs);
+    CHECK_EQ(profile->snapshot().rows[3].waitMs, after.rows[3].waitMs);
 }
 
 TEST(profile_counts_actual_pure_evaluations) {

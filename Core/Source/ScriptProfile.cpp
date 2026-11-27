@@ -27,7 +27,10 @@ size_t ScriptProfile::child(size_t parent, const CompiledGraph& graph, const Com
     }
     size_t index = rows_.size();
     std::string label = graph.name;
-    if (node) label = (node->title.empty() ? node->defId : node->title) + " #" + std::to_string(node->id);
+    if (node) {
+        label = node->op == NodeOp::FunctionEntry ? "Entry" : (node->title.empty() ? node->defId : node->title);
+        label += " #" + std::to_string(node->id);
+    }
     rows_.push_back({parent, std::move(label), graph.name, node ? node->id : 0});
     indices_.emplace(key, index);
     if (node) cached = {parent, node, index};
@@ -35,10 +38,9 @@ size_t ScriptProfile::child(size_t parent, const CompiledGraph& graph, const Com
 }
 
 size_t ScriptProfile::path(const Task& task, const CompiledNode* leaf) {
-    size_t parent = 0;
+    size_t parent = child(0, *task.frame(0).graph, nullptr);
     for (size_t i = 0; i < task.depth(); ++i) {
         const Frame& frame = task.frame(i);
-        parent = child(parent, *frame.graph, nullptr);
         if (i + 1 < task.depth()) {
             int caller = task.frame(i + 1).callerNode;
             if (caller >= 0) parent = child(parent, *frame.graph, &frame.graph->nodes[size_t(caller)]);

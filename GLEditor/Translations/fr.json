@@ -1,6 +1,10 @@
 {
   "language": "fr",
   "texts": {
+    "Panels": [
+      "Panels",
+      "Panneaux"
+    ],
     "Pure node details": [
       "Pure node details",
       "Détail des nœuds purs"

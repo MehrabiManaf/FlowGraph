@@ -1,6 +1,10 @@
 {
   "language": "es",
   "texts": {
+    "Panels": [
+      "Panels",
+      "Paneles"
+    ],
     "Pure node details": [
       "Pure node details",
       "Detalles de nodos puros"

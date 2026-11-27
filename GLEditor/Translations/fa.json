@@ -1,6 +1,10 @@
 {
   "language": "fa",
   "texts": {
+    "Panels": [
+      "Panels",
+      "پنل‌ها"
+    ],
     "Pure node details": [
       "Pure node details",
       "جزئیات نودهای pure"

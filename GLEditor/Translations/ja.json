@@ -1,6 +1,10 @@
 {
   "language": "ja",
   "texts": {
+    "Panels": [
+      "Panels",
+      "パネル"
+    ],
     "Pure node details": [
       "Pure node details",
       "純粋ノードの詳細"

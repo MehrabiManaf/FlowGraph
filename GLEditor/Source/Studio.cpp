@@ -161,6 +161,22 @@ private:
 
 constexpr const char* graphPrefix = "graph:";      // the id of a graph's panel: graph:<name>
 
+struct ToolPanel {
+    const char* id;
+    const char* title;
+    const char* icon;
+    glw::DockSide side;
+};
+constexpr ToolPanel tools[] = {
+    {"myScript", "My Script", "open-function", glw::DockSide::Start},
+    {"details", "Details", "configure", glw::DockSide::End},
+    {"debugger", "Debugger", "breakpoint-add", glw::DockSide::End},
+    {"output", "Output Log", "output-log", glw::DockSide::Bottom},
+    {"compileResults", "Compile Results", "compile-results", glw::DockSide::Bottom},
+    {"findResults", "Find Results", "find", glw::DockSide::Bottom},
+    {"profiler", "Script Profiler", "profiler", glw::DockSide::Bottom},
+};
+
 class StudioDockArea final : public glw::DockArea {
 public:
     std::function<void()> onLayout;
@@ -193,6 +209,8 @@ struct Studio::Impl {
     CompileResultsPanel* compileResults = nullptr;
     FindPanel* find = nullptr;
     ProfilerPanel* profiler = nullptr;
+    std::map<std::string, glw::DockPanel> hiddenPanels;
+    std::map<std::string, std::shared_ptr<glw::Action>> panelActions;
     DebugPanel* debugger = nullptr;
     glw::Label* compileState = nullptr;         // the status bar's: how many errors and warnings
     glw::StatusBar* status = nullptr;
@@ -335,13 +353,17 @@ struct Studio::Impl {
         });
         // a graph's tab closed: its view goes (the graph stays in the script: My Script opens it again)
         area->setOnPanelClosed([this](glw::DockPanel panel) {
+            if (auto it = panelActions.find(panel.id); it != panelActions.end())
+                it->second->setChecked(false);
             if (panel.id == "profiler") {
                 profiler = nullptr;
                 run->enableProfiling(false);
                 return;
             }
-            if (panel.id.rfind(graphPrefix, 0) != 0)
+            if (panel.id.rfind(graphPrefix, 0) != 0) {
+                hiddenPanels.emplace(panel.id, std::move(panel));
                 return;
+            }
             const std::string name = panel.id.substr(std::string_view(graphPrefix).size());
             views.erase(name);
             if (currentGraphName == name) {
@@ -362,7 +384,7 @@ struct Studio::Impl {
             }
         });
         myScript->setOnMessage([this](glw::LocalizedText text) { status->showMessage(std::move(text), 4s); });
-        area->addPanel({.id = "myScript", .title = tr("My Script"), .content = atLeast(std::move(scriptPanel), sidePanelLeast), .closable = false}, center,
+        area->addPanel({.id = "myScript", .title = tr("My Script"), .content = atLeast(std::move(scriptPanel), sidePanelLeast)}, center,
                        glw::DockSide::Start, 0.2f);
         // what is chosen in My Script, or selected in a graph: its properties
         auto detailsPanel = std::make_unique<DetailsPanel>(doc);
@@ -391,7 +413,7 @@ struct Studio::Impl {
             case core::Member::Struct: details->showStruct(chosen->name); break;
             }
         });
-        area->addPanel({.id = "details", .title = tr("Details"), .content = atLeast(std::move(detailsPanel), sidePanelLeast), .closable = false}, center,
+        area->addPanel({.id = "details", .title = tr("Details"), .content = atLeast(std::move(detailsPanel), sidePanelLeast)}, center,
                        glw::DockSide::End, 0.24f);
         // what a run prints
         auto output = std::make_unique<glw::TextEdit>();
@@ -405,7 +427,7 @@ struct Studio::Impl {
                              .enabled = log->lineCount() > 1 || !log->line(0).empty()});
             giveIcons(items);
         });
-        area->addPanel({.id = "output", .title = tr("Output Log"), .content = atLeast(inset(std::move(output)), bottomPanelLeast), .closable = false}, center,
+        area->addPanel({.id = "output", .title = tr("Output Log"), .content = atLeast(inset(std::move(output)), bottomPanelLeast)}, center,
                        glw::DockSide::Bottom, 0.24f);
         // what the compiler says, what was found: beside it
         auto results = std::make_unique<CompileResultsPanel>(doc);
@@ -442,10 +464,11 @@ struct Studio::Impl {
         // what the compiler says, what was found: beside the Output Log; the debugger beside the Details. A layout saved
         // before them does not know them: they are put there after it is restored (it would put them in its first stack)
         std::vector<std::pair<glw::DockPanel, const char*>> added;
-        added.emplace_back(glw::DockPanel{.id = "compileResults", .title = tr("Compile Results"), .content = atLeast(std::move(results), bottomPanelLeast), .closable = false}, "output");
-        added.emplace_back(glw::DockPanel{.id = "findResults", .title = tr("Find Results"), .content = atLeast(std::move(findPanel), bottomPanelLeast), .closable = false}, "output");
-        added.emplace_back(glw::DockPanel{.id = "debugger", .title = tr("Debugger"), .content = atLeast(inset(std::move(debugPanel)), debuggerLeast), .closable = false}, "details");
+        added.emplace_back(glw::DockPanel{.id = "compileResults", .title = tr("Compile Results"), .content = atLeast(std::move(results), bottomPanelLeast)}, "output");
+        added.emplace_back(glw::DockPanel{.id = "findResults", .title = tr("Find Results"), .content = atLeast(std::move(findPanel), bottomPanelLeast)}, "output");
+        added.emplace_back(glw::DockPanel{.id = "debugger", .title = tr("Debugger"), .content = atLeast(inset(std::move(debugPanel)), debuggerLeast)}, "details");
         const std::string layout = settings.string("layout");
+        if (settings.boolean("profilerOpen")) openProfiler();
         const std::vector<std::string> known = glw::DockArea::panelsIn(layout);
         std::vector<std::pair<glw::DockPanel, const char*>> later;
         for (auto& [panel, beside] : added) {
@@ -458,8 +481,13 @@ struct Studio::Impl {
             area->restoreLayout(layout);
         for (auto& [panel, beside] : later)
             area->addPanel(std::move(panel), area->tabsOf(beside));
-        showPanel("output");
-        showPanel("details");
+        if (layout.empty()) {
+            showPanel("output");
+            showPanel("details");
+        }
+        for (const auto& id : settings.strings("hiddenPanels"))
+            if (std::ranges::any_of(tools, [&](const auto& tool) { return id == tool.id; }))
+                area->closePanel(id);
 
         const auto width = settings.number("windowWidth", normalSize.width);
         const auto height = settings.number("windowHeight", normalSize.height);
@@ -493,6 +521,10 @@ struct Studio::Impl {
             settings.setNumber("windowHeight", normalSize.height);
             settings.setBoolean("windowMaximized", maximized);
             settings.setBoolean("windowFullscreen", window->fullScreen());
+            std::vector<std::string> hidden;
+            for (const auto& [id, panel] : hiddenPanels) hidden.push_back(id);
+            settings.setStrings("hiddenPanels", hidden);
+            settings.setBoolean("profilerOpen", profiler != nullptr);
             saveLayout();
             if (settings.isDirty()) saveSettings();
         });
@@ -513,6 +545,18 @@ struct Studio::Impl {
     }
 
     void makeActions() {
+        for (const auto& tool : tools) {
+            const std::string id = tool.id;
+            auto toggle = action(tr(tool.title), [this, id] {
+                if (area->tabsOf(id)) area->closePanel(id);
+                else if (id == "profiler") openProfiler();
+                else showPanel(id);
+            });
+            toggle->setCheckable(true);
+            toggle->setChecked(area->tabsOf(id) != nullptr);
+            toggle->setIcon(studioIcon(tool.icon));
+            panelActions.emplace(id, std::move(toggle));
+        }
         using glw::platform::Key;
         newAction = action(tr("&New"), [this] { whenSaved([this] { newScript(); }); }, key(Key::N));
         openAction = action(tr("&Open..."), [this] { whenSaved([this] { chooseFile(); }); }, key(Key::O));
@@ -626,6 +670,9 @@ struct Studio::Impl {
                              .onTriggered = [this, n = std::string(name)] { setTheme("style", n); },
                              .checked = app.style() == style});
 
+        std::vector<glw::MenuItem> panels;
+        for (const auto& tool : tools)
+            panels.push_back({.action = panelActions.at(tool.id)});
         std::vector<glw::MenuItem> menus{
             {.text = tr("&File"),
              .items = {{.action = newAction},
@@ -660,6 +707,8 @@ struct Studio::Impl {
                        {.shortcut = tr("Home"), .action = frameAllAction},              // their own, a field typed in has them)
                        {.action = fullScreenAction},
                        glw::MenuItem::separatorItem(),
+                       {.text = tr("Panels"), .items = std::move(panels)},
+                       glw::MenuItem::separatorItem(),
                        {.action = snapAction},
                        {.text = tr("Grid Snap Si&ze"), .items = snapStepItems()},
                        glw::MenuItem::separatorItem(),
@@ -668,7 +717,7 @@ struct Studio::Impl {
                        {.text = tr("&Language"), .items = languageItems()}}},
             {.text = tr("&Debug"),
              .items = {{.action = runAction},
-                       {.text = tr("Script Profiler"), .onTriggered = [this] { openProfiler(); }},
+                       {.action = panelActions.at("profiler")},
                        {.action = pauseAction},
                        {.action = stopAction},
                        glw::MenuItem::separatorItem(),
@@ -862,7 +911,7 @@ struct Studio::Impl {
             run->enableProfiling(true);
             auto panel = std::make_unique<ProfilerPanel>(*run, [this](std::string graph, fg::NodeId node) { focusNode(graph, node); });
             profiler = panel.get();
-            area->addPanel({.id = "profiler", .title = tr("Script Profiler"), .content = std::move(panel)}, area->tabsOf("output"));
+            dockTool({.id = "profiler", .title = tr("Script Profiler"), .content = std::move(panel)});
         }
         showPanel("profiler");
         profiler->sync();
@@ -1050,8 +1099,24 @@ struct Studio::Impl {
 
     GraphView* currentGraph() const { return graphView(currentGraphName); }
 
+    void dockTool(glw::DockPanel panel) {
+        const auto tool = std::ranges::find(tools, panel.id, &ToolPanel::id);
+        for (const auto& neighbor : tools) {
+            if (neighbor.side == tool->side)
+                if (auto* tabs = area->tabsOf(neighbor.id)) {
+                    area->addPanel(std::move(panel), tabs);
+                    return;
+                }
+        }
+        area->addPanel(std::move(panel), area->center(), tool->side, tool->side == glw::DockSide::Start ? 0.2f : 0.24f);
+    }
+
     // The tab of the panel `id` shown.
     void showPanel(const std::string& id) {
+        if (auto hidden = hiddenPanels.extract(id); !hidden.empty())
+            dockTool(std::move(hidden.mapped()));
+        if (auto it = panelActions.find(id); it != panelActions.end())
+            it->second->setChecked(true);
         if (glw::DockTabs* tabs = area->tabsOf(id))
             if (const std::optional<std::size_t> index = tabs->indexOf(id))
                 tabs->setActive(*index);
