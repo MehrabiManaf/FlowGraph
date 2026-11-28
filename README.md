@@ -57,6 +57,9 @@ an application whose tables are filled by scripts, edited and debugged while it 
 has the rest: your classes as nodes, plugins, limits for scripts you do not trust, hot reload, running without blocking, the
 editor's modes.
 
+The same message-table host is also available on GLWidgets. Build `embedded_example_gl` and run it
+with `--load Examples/Embedded/Scripts/list.flow` to see incoming messages populate a table and edit its graph in-process.
+
 ![An application and its script editor: the table on the left is filled by the script on the right](Docs/Images/embedded.png)
 
 **Licenses:** the runtime and `flow` are **MIT**, so they can go into any application, closed source included. The editors and

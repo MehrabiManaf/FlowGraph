@@ -13,15 +13,30 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
+namespace fg { class AsyncExecutor; }
+namespace fg { class Translations; }
 namespace glw {
 class Application;
 class Window;
+class Widget;
 }
 
 namespace fged::gl {
+
+// For a host-owned document, Save applies the edit to the host (empty result on success).
+// The debugger attaches to the executor currently processing that document.
+struct EmbeddedHost {
+    std::function<std::string(const fg::Script&)> applyScript;
+    std::function<std::shared_ptr<fg::AsyncExecutor>()> debugTarget;
+    std::function<void()> editorClosed;
+    std::function<void(const std::string& language, fg::Translations& nodes)> loadNodeTexts;
+    // An attached, empty vertical container owned by the host. It must outlive the Studio.
+    glw::Widget* page = nullptr;
+};
 
 struct StudioOptions {
     std::string applicationName = "FlowGraph Studio";       // in the window's title, the dialogs
@@ -36,7 +51,11 @@ struct StudioOptions {
     // The standard applications' launch configurations (fg::standard::LaunchFile, next to the script): Run starts runEntry
     // with the arguments, working directory, environment and plugins of the configuration chosen in the toolbar.
     bool launchConfigurations = false;
+    std::optional<EmbeddedHost> embedded;
 };
+
+// Apply the same saved appearance and language to a host before opening its own windows.
+void applyStudioPreferences(glw::Application& app, const StudioOptions& options);
 
 class Studio {
 public:
@@ -57,6 +76,11 @@ public:
     // the Output Log).
     void runScript();
     void openProfiler();
+    void refreshProfileTarget();
+    void whenSaved(std::function<void()> then);
+    bool isAttached() const;
+    bool attach(std::shared_ptr<fg::AsyncExecutor> target);
+    void detach();
 
 private:
     struct Impl;

@@ -1,6 +1,7 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Toolbar": ["Toolbar", "工具栏"],
     "Panels": [
       "Panels",
       "面板"

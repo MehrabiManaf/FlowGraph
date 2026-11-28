@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "MessageScripting.hpp"
 
+#ifdef QT_CORE_LIB
 #include <QCoreApplication>
+#endif
 
 #include <algorithm>
 #include <map>
@@ -113,12 +115,17 @@ bool handlesNewMessage(const Script& script) {
 
 std::string whyNotUsable(const Script& script, const Registry& reg) {
     const CompatibilityReport report = checkCompatibility(script, reg);
+#ifdef QT_CORE_LIB
     if (!report.ok())
         return QCoreApplication::translate("msgapp::MessageScripting", "This script needs things this application does not provide:").toStdString() +
                '\n' + report.toText();
     if (!handlesNewMessage(script))
         return QCoreApplication::translate("msgapp::MessageScripting", "The script does not handle the event %1: nothing would run.")
             .arg(kNewMessageEvent).toStdString();
+#else
+    if (!report.ok()) return "This script needs things this application does not provide:\n" + report.toText();
+    if (!handlesNewMessage(script)) return "The script does not handle the NewMessage event.";
+#endif
     return {};
 }
 

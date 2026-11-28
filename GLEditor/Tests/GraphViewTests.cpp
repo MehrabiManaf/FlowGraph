@@ -27,6 +27,8 @@
 #include <GLWidgets/Widgets/ToolBar.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <GLWidgets/Widgets/Docking.hpp>
+#include <GLWidgets/Widgets/WindowFrame.hpp>
+#include <GLWidgets/Widgets/ComboBox.hpp>
 
 #include <chrono>
 #include <cstdio>
@@ -977,6 +979,32 @@ TEST(detailsEditANode) {
     CHECK(spin && spin->value() == 2);
 }
 
+TEST(detailsPinRenameCommitsWhenFocusLeaves) {
+    Detailed d;
+    d.panel->showNodes("EventGraph", {d.format});
+    d.root.layout();
+    const auto plus = d.plusButtons();
+    CHECK(!plus.empty());
+    if (plus.empty()) return;
+    d.click(d.middleOf(*plus[0]));
+    auto* frame = d.panel->field("nodeInputs");
+    glw::TableView* table = nullptr;
+    const auto find = [&](auto& self, glw::Widget& w) -> void {
+        if (auto* v = dynamic_cast<glw::TableView*>(&w)) table = v;
+        for (const auto& child : w.children()) self(self, *child);
+    };
+    find(find, *frame);
+    CHECK(table && table->edit(0, 0));
+    if (!table || !table->editing()) return;
+    d.root.dispatch(glw::platform::TextInput{1, "Renamed"});
+    // The studio changes its selection as the graph is rebuilt by the edit.
+    const auto connection = d.doc->changed.connect([&](bool) { d.panel->showNothing(); });
+    d.root.setFocus(nullptr);
+    d.settle();
+    d.doc->changed.disconnect(connection);
+    CHECK(d.doc->script().findGraph("EventGraph")->findNode(d.format)->inputs[0].name == "Renamed");
+}
+
 TEST(propertyEditsKeepLinksAndValues) {
     fg::Runtime rt;
     fged::core::Document doc(rt);
@@ -1180,6 +1208,10 @@ TEST(theTranslationsAreCompiledIn) {
             if (!loaded)
                 std::printf("  the editor's catalog of %s: %s\n", c.language, error.c_str());
             CHECK(loaded);
+            if (std::string_view(c.language) == "fa") {
+                t.setLanguage("fa");
+                CHECK(t.resolve(glw::tr("Toolbar")) == "\u0646\u0648\u0627\u0631 \u0627\u0628\u0632\u0627\u0631");
+            }
             continue;
         }
         fg::Translations t;
@@ -1278,4 +1310,387 @@ int main() {
     }
     std::printf("%zu tests, %d failed checks\n", registry().size(), failures);
     return failures == 0 ? 0 : 1;
+}
+
+TEST(toolbarPanelWrapsWithoutStretchingIconButtons) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto area = std::make_unique<glw::DockArea>();
+    auto toolbar = std::make_unique<glw::ToolBar>();
+    auto* bar = toolbar.get();
+    glw::ToolButton* first = nullptr;
+    for (int i = 0; i < 12; ++i) {
+        auto action = std::make_shared<glw::Action>(glw::LocalizedText("Save"));
+        action->setIcon(glw::Icon::fromSvg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2h12v12H2z'/></svg>"));
+        auto& button = bar->addAction(action);
+        if (!first) first = &button;
+    }
+    bar->setWrapping(true);
+    bar->setSizePolicy(glw::SizePolicy::Expanding, glw::SizePolicy::Expanding);
+    area->addPanel({.id = "toolbar", .title = "Toolbar", .content = std::move(toolbar)});
+    root.setContent(std::move(area));
+    float wideButton = 0;
+    for (const auto size : {glw::Size{640, 200}, glw::Size{140, 400}, glw::Size{400, 140}}) {
+        root.setSize(size);
+        root.layout();
+        CHECK(std::abs(first->size().width - first->size().height) < 1);
+        CHECK(first->size().height >= 24 && first->size().height <= 48);
+        if (size.width == 640) wideButton = first->size().height;
+        if (size.width == 140) CHECK(first->size().height < wideButton);
+    }
+}
+
+TEST(toolbarPanelLimitsHeightAndKeepsItsContentWhenTabsToggle) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto dock = std::make_unique<glw::DockArea>();
+    auto toolbar = std::make_unique<glw::ToolBar>();
+    auto* content = toolbar.get();
+    for (int i = 0; i < 4; ++i) {
+        auto action = std::make_shared<glw::Action>(glw::LocalizedText("Save"));
+        action->setIcon(glw::Icon::fromSvg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2h12v12H2z'/></svg>"));
+        toolbar->addAction(action);
+    }
+    toolbar->setWrapping(true);
+    auto& tabs = dock->addPanel({.id = "toolbar", .title = "Toolbar", .content = std::move(toolbar)});
+    tabs.setMinimumSize({36, 36});
+    tabs.setTabBarHidden(true);
+    dock->addPanel({.id = "body", .title = "Body", .content = std::make_unique<glw::Widget>()}, &tabs, glw::DockSide::Bottom, 0.5f);
+    root.setContent(std::move(dock));
+    root.setSize({800, 600});
+    context().scheduler->setAnimationsEnabled(false);
+    root.layout();
+    CHECK(tabs.size().height <= tabs.greatestSize(tabs.size()).height + 1);
+    auto* split = dynamic_cast<glw::Splitter*>(tabs.parent());
+    CHECK(split);
+    if (split) split->resizePane(tabs, 45);
+    root.layout();
+    const float height = content->size().height;
+    tabs.setTabBarHidden(false);
+    root.layout();
+    CHECK(std::abs(content->size().height - height) < 1);
+    tabs.setTabBarHidden(true);
+    root.layout();
+    CHECK(std::abs(content->size().height - height) < 1);
+}
+
+TEST(stackedToolbarsKeepEachOthersHeightsWhenTabsToggle) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto dock = std::make_unique<glw::DockArea>();
+    const auto toolbar = [] {
+        auto bar = std::make_unique<glw::ToolBar>();
+        for (int i = 0; i < 4; ++i) {
+            auto action = std::make_shared<glw::Action>(glw::LocalizedText("Save"));
+            action->setIcon(glw::Icon::fromSvg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2h12v12H2z'/></svg>"));
+            bar->addAction(action);
+        }
+        bar->setWrapping(true);
+        return bar;
+    };
+    auto first = toolbar(), second = toolbar();
+    auto* a = first.get();
+    auto* b = second.get();
+    auto& firstTabs = dock->addPanel({.id = "first", .title = "First", .content = std::move(first)});
+    auto& secondTabs = dock->addPanel({.id = "second", .title = "Second", .content = std::move(second)}, &firstTabs, glw::DockSide::Bottom, 0.5f);
+    dock->addPanel({.id = "body", .title = "Body", .content = std::make_unique<glw::Widget>()}, &secondTabs, glw::DockSide::Bottom, 0.8f);
+    for (auto* tabs : {&firstTabs, &secondTabs}) {
+        tabs->setMinimumSize({36, 36});
+        tabs->setTabBarHidden(true);
+    }
+    root.setContent(std::move(dock));
+    root.setSize({800, 600});
+    context().scheduler->setAnimationsEnabled(false);
+    root.layout();
+    const auto ah = a->size().height, bh = b->size().height;
+    for (auto* tabs : {&firstTabs, &secondTabs, &firstTabs, &secondTabs, &secondTabs, &firstTabs, &secondTabs, &firstTabs}) {
+        tabs->setTabBarHidden(!tabs->tabBarHidden());
+        root.layout();
+        CHECK(std::abs(a->size().height - ah) < 1);
+        CHECK(std::abs(b->size().height - bh) < 1);
+    }
+}
+
+TEST(verticalToolbarUsesTheFullHeightWithoutConstrainingItsNeighbour) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto dock = std::make_unique<glw::DockArea>();
+    auto toolbar = std::make_unique<glw::ToolBar>();
+    auto* bar = toolbar.get();
+    glw::ToolButton* last = nullptr;
+    for (int i = 0; i < 8; ++i) {
+        auto action = std::make_shared<glw::Action>(glw::LocalizedText("Save"));
+        action->setIcon(glw::Icon::fromSvg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2h12v12H2z'/></svg>"));
+        last = &bar->addAction(action);
+    }
+    toolbar->setWrapping(true);
+    auto& tabs = dock->addPanel({.id = "toolbar", .title = "Toolbar", .content = std::move(toolbar)});
+    tabs.setMinimumSize({36, 36});
+    auto body = std::make_unique<glw::Widget>();
+    auto* bodyView = body.get();
+    dock->addPanel({.id = "body", .title = "Body", .content = std::move(body)}, &tabs, glw::DockSide::End, 0.8f);
+    root.setContent(std::move(dock));
+    root.setSize({800, 600});
+    root.layout();
+    CHECK(bar->dockedVertically());
+    CHECK(bar->size().height > 500);
+    CHECK(bodyView->size().height > 500);
+    CHECK(last->bounds().y > 160);
+    CHECK(std::abs(last->size().width - last->size().height) < 1);
+}
+
+TEST(restoredToolbarStackUsesItsContentsLimits) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto area = std::make_unique<glw::DockArea>();
+    auto* dock = area.get();
+    auto toolbar = std::make_unique<glw::ToolBar>();
+    auto* bar = toolbar.get();
+    for (int i = 0; i < 8; ++i) {
+        auto action = std::make_shared<glw::Action>(glw::LocalizedText("Save"));
+        action->setIcon(glw::Icon::fromSvg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2h12v12H2z'/></svg>"));
+        toolbar->addAction(action);
+    }
+    toolbar->setWrapping(true);
+    auto& tabs = dock->addPanel({.id = "toolbar", .title = "A long toolbar title", .content = std::move(toolbar)});
+    tabs.setTabBarHidden(true);
+    dock->addPanel({.id = "body", .title = "Body", .content = std::make_unique<glw::Widget>()}, &tabs, glw::DockSide::Bottom, 0.5f);
+    root.setContent(std::move(area));
+    root.setSize({900, 600});
+    context().scheduler->setAnimationsEnabled(false);
+    root.layout();
+    for (int i = 0; i < 3; ++i) {
+        const auto saved = dock->saveLayout();
+        CHECK(dock->restoreLayout(saved));
+        root.layout();
+        auto* restored = dock->tabsOf("toolbar");
+        CHECK(restored->leastSize().height < 50);
+        CHECK(restored->size().height <= bar->greatestSize(bar->size()).height + bar->margin().vertical() + restored->barHeight() + 1);
+    }
+}
+
+TEST(floatingToolbarFramePropagatesTheContentHeightLimit) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto dock = std::make_unique<glw::DockArea>();
+    auto toolbar = std::make_unique<glw::ToolBar>();
+    toolbar->setWrapping(true);
+    auto action = std::make_shared<glw::Action>(glw::LocalizedText("Save"));
+    action->setIcon(glw::Icon::fromSvg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2h12v12H2z'/></svg>"));
+    toolbar->addAction(action);
+    dock->addPanel({.id = "toolbar", .title = "Toolbar", .content = std::move(toolbar)});
+    auto frame = std::make_unique<glw::WindowFrame>(dock->removePanel("toolbar"));
+    frame->titleBar().setVisible(false);
+    root.setContent(std::move(frame));
+    root.setSize({800, 600});
+    root.layout();
+    const auto limit = root.content()->greatestSize(root.size());
+    CHECK(std::isfinite(limit.height) && limit.height < 140);
+    CHECK(limit.height >= root.content()->leastSize().height);
+}
+
+TEST(wrappingToolbarMaximumMatchesItsPackedControls) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto toolbar = std::make_unique<glw::ToolBar>();
+    auto* bar = toolbar.get();
+    for (int i = 0; i < 16; ++i) {
+        auto action = std::make_shared<glw::Action>(glw::LocalizedText("Save"));
+        action->setIcon(glw::Icon::fromSvg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2h12v12H2z'/></svg>"));
+        toolbar->addAction(action);
+        if (i % 3 == 0) toolbar->addSeparator();
+    }
+    toolbar->setWrapping(true);
+    root.setContent(std::move(toolbar));
+    for (float width : {240.0f, 900.0f, 140.0f}) {
+        root.setSize({width, 160});
+        root.layout();
+        const auto maximum = bar->greatestSize({width, 160});
+        root.setSize({width, maximum.height});
+        root.layout();
+        float bottom = 0;
+        for (const auto& child : bar->children()) {
+            const auto bounds = child->bounds();
+            if (bounds.x >= 0 && bounds.x < width) bottom = std::max(bottom, bounds.bottom());
+        }
+        CHECK(bar->size().height - bottom - context().theme.toolBar.padding <= 3);
+    }
+}
+
+TEST(aWideToolbarControlFitsInANarrowToolbarWithoutHidingTheFollowingButtons) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto toolbar = std::make_unique<glw::ToolBar>();
+    auto* bar = toolbar.get();
+    auto combo = std::make_unique<glw::ComboBox>();
+    combo->setItems({glw::LocalizedText("A long launch configuration")});
+
+    auto* field = combo.get();
+    toolbar->addWidget(std::move(combo));
+    auto action = std::make_shared<glw::Action>(glw::LocalizedText("Run"));
+    action->setIcon(glw::Icon::fromSvg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2h12v12H2z'/></svg>"));
+    auto* button = &toolbar->addAction(action);
+    toolbar->setWrapping(true);
+    root.setContent(std::move(toolbar));
+    for (float width : {140.0f, 64.0f, 36.0f, 220.0f}) {
+        root.setSize({std::max(width, bar->leastSize().width + bar->margin().horizontal()), std::max(140.0f, bar->leastSize().height + bar->margin().vertical())});
+        root.layout();
+        CHECK(field->bounds().x >= 0 && field->bounds().right() <= bar->size().width);
+        CHECK(button->bounds().x >= 0 && button->bounds().right() <= bar->size().width);
+        CHECK(field->bounds().bottom() <= button->bounds().y || field->bounds().right() <= button->bounds().x);
+    }
+}
+
+TEST(toolbarMinimumIncludesComboTextAndArrowWithoutHostSizeHints) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto bar = std::make_unique<glw::ToolBar>();
+    auto* toolbar = bar.get();
+    auto box = std::make_unique<glw::ComboBox>();
+    box->setItems({glw::LocalizedText("A long configuration name")});
+    auto* combo = box.get();
+    bar->addWidget(std::move(box));
+    bar->setWrapping(true);
+    root.setContent(std::move(bar));
+    const auto minimum = toolbar->leastSize();
+    CHECK(minimum.width >= combo->leastSize().width + 2 * context().theme.toolBar.padding);
+    CHECK(minimum.height >= combo->leastSize().height + 2 * context().theme.toolBar.padding);
+    root.setSize({minimum.width + toolbar->margin().horizontal(), minimum.height + toolbar->margin().vertical()});
+    root.layout();
+    CHECK(combo->size().width >= combo->leastSize().width);
+    CHECK(combo->size().height >= combo->leastSize().height);
+}
+
+TEST(dockToolbarApiOwnsTheDefaultLayoutRules) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto dock = std::make_unique<glw::DockArea>(glw::DockScope::Global);
+    auto bar = std::make_unique<glw::ToolBar>();
+    auto* toolbar = bar.get();
+    auto combo = std::make_unique<glw::ComboBox>();
+    combo->setItems({glw::LocalizedText("Configuration")});
+    toolbar->addWidget(std::move(combo));
+    auto& tabs = dock->addToolBar("tools", glw::LocalizedText("Tools"), std::move(bar));
+    root.setContent(std::move(dock));
+    root.setSize({800, 600});
+    root.layout();
+    CHECK(toolbar->wrapping());
+    CHECK(tabs.toolbarOnly() && tabs.tabBarHidden());
+    CHECK(tabs.leastSize().width >= toolbar->leastSize().width);
+    CHECK(tabs.leastSize().height >= toolbar->leastSize().height);
+}
+
+TEST(sizePoliciesSeparateFixedPreferredAndExpandingPanes) {
+    struct Box final : glw::Widget {
+        glw::Size measureContent(glw::Size) override { return {100, 40}; }
+    };
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto split = std::make_unique<glw::Splitter>();
+    auto fixed = std::make_unique<Box>(), preferred = std::make_unique<Box>(), expanding = std::make_unique<Box>();
+    auto* a = fixed.get();
+    auto* b = preferred.get();
+    auto* c = expanding.get();
+    fixed->setSizePolicy(glw::SizePolicy::Fixed, glw::SizePolicy::Preferred);
+    preferred->setSizePolicy(glw::SizePolicy::Preferred, glw::SizePolicy::Preferred);
+    expanding->setSizePolicy(glw::SizePolicy::Expanding, glw::SizePolicy::Expanding);
+    split->add(std::move(fixed));
+    split->add(std::move(preferred));
+    split->add(std::move(expanding));
+    root.setContent(std::move(split));
+    for (float width : {600.0f, 800.0f}) {
+        root.setSize({width, 300});
+        root.layout();
+        CHECK(std::abs(a->size().width - 100) < 1);
+        CHECK(std::abs(b->size().width - 100) < 1);
+        CHECK(c->size().width > width - 220);
+    }
+    Box limits;
+    limits.measure({500, 500});
+    limits.setSizePolicy(glw::SizePolicy::Minimum, glw::SizePolicy::Maximum);
+    CHECK(limits.minimumLayoutSize().width == 100);
+    CHECK(limits.maximumLayoutSize().height == 40);
+    limits.setSizePolicy(glw::SizePolicy::Ignored, glw::SizePolicy::Ignored);
+    CHECK(limits.sizeHint().width == 0 && limits.sizeHint().height == 0);
+}
+
+TEST(verticalToolbarShrinksTheComboBeforeItsIconsWhenThereIsRoom) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto dock = std::make_unique<glw::DockArea>();
+    auto bar = std::make_unique<glw::ToolBar>();
+    auto combo = std::make_unique<glw::ComboBox>();
+    combo->setItems({glw::LocalizedText("An exceptionally long launch configuration that should elide")});
+    bar->addWidget(std::move(combo));
+    glw::ToolButton* first = nullptr;
+    for (int i = 0; i < 8; ++i) {
+        auto action = std::make_shared<glw::Action>(glw::LocalizedText("Run"));
+        action->setIcon(glw::Icon::fromSvg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2h12v12H2z'/></svg>"));
+        auto& button = bar->addAction(action);
+        if (!first) first = &button;
+    }
+    auto& tabs = dock->addToolBar("toolbar", glw::LocalizedText("Toolbar"), std::move(bar));
+    dock->addPanel({.id = "body", .title = "Body", .content = std::make_unique<glw::Widget>()}, &tabs, glw::DockSide::End, 0.8f);
+    root.setContent(std::move(dock));
+    root.setSize({800, 700});
+    root.layout();
+    auto* split = dynamic_cast<glw::Splitter*>(tabs.parent());
+    CHECK(split);
+    if (!split) return;
+    for (float width : {120.0f, 100.0f, 90.0f}) {
+        split->resizePane(tabs, width);
+        root.layout();
+        CHECK(first->size().width >= 47);
+        CHECK(first->size().width == first->size().height);
+    }
+}
+
+TEST(toolbarPreferredControlsAreCentredInTheirRows) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto bar = std::make_unique<glw::ToolBar>();
+    auto combo = std::make_unique<glw::ComboBox>();
+    combo->setItems({glw::LocalizedText("Default")});
+    auto* field = combo.get();
+    bar->addWidget(std::move(combo));
+    auto action = std::make_shared<glw::Action>(glw::LocalizedText("Run"));
+    action->setIcon(glw::Icon::fromSvg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2h12v12H2z'/></svg>"));
+    auto* button = &bar->addAction(action);
+    bar->setWrapping(true);
+    bar->setSizePolicy(glw::SizePolicy::Expanding, glw::SizePolicy::Expanding);
+    root.setContent(std::move(bar));
+    root.setSize({800, 60});
+    root.layout();
+    CHECK(field->horizontalSizePolicy() == glw::SizePolicy::Preferred);
+    CHECK(std::abs(field->bounds().center().y - button->bounds().center().y) < 1);
+}
+
+TEST(verticalToolbarMinimumIncludesButtonIconsAndText) {
+    Host host;
+    glw::UiRoot root{context(), &host};
+    auto dock = std::make_unique<glw::DockArea>();
+    auto toolbar = std::make_unique<glw::ToolBar>();
+    auto* bar = toolbar.get();
+    std::vector<glw::ToolButton*> buttons;
+    for (const char* text : {"Load Script", "Edit Script", "Save Script"}) {
+        auto action = std::make_shared<glw::Action>(glw::LocalizedText(text));
+        action->setIcon(glw::Icon::fromSvg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 2h12v12H2z'/></svg>"));
+        buttons.push_back(&bar->addAction(action, true));
+    }
+    dock->setCenter(std::make_unique<glw::Widget>());
+    auto& tabs = dock->addToolBar("tools", glw::LocalizedText("Tools"), std::move(toolbar), nullptr, glw::DockSide::Start);
+    root.setContent(std::move(dock));
+    root.setSize({800, 700});
+    root.layout();
+    auto* split = dynamic_cast<glw::Splitter*>(tabs.parent());
+    CHECK(split);
+    if (!split) return;
+    split->resizePane(tabs, 1);
+    root.layout();
+    CHECK(bar->size().width >= bar->leastSize().width);
+    CHECK(bar->leastSize().width > 60);
+    for (auto* button : buttons) {
+        CHECK(button->bounds().x >= 0 && button->bounds().right() <= bar->size().width);
+        CHECK(button->size().width >= button->leastSize().width);
+    }
 }

@@ -128,6 +128,7 @@ private:
     std::vector<glw::CollapsiblePanel*> toOpen_;
     std::string shown_;
     unsigned generation_ = 0;                   // the form's: a field's late callback of a form made again is ignored
+    bool applyingTable_ = false;
     bool rebuildQueued_ = false;
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);     // what was posted for later: not when it is gone
     bool editing_ = false;                      // its own edit: the form stays (its field has what it shows)

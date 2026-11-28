@@ -1,0 +1,20 @@
+{
+  "language": "fa",
+  "texts": {
+    "Message Tables": ["Message Tables", "جدول‌های پیام"],
+    "New Table": ["New Table", "جدول تازه"],
+    "Load Script": ["Load Script", "بارگذاری اسکریپت"],
+    "Edit Script": ["Edit Script", "ویرایش اسکریپت"],
+    "Save Script": ["Save Script", "ذخیرهٔ اسکریپت"],
+    "Pause Messages": ["Pause Messages", "توقف پیام‌ها"],
+    "Resume Messages": ["Resume Messages", "ادامهٔ پیام‌ها"],
+    "Table {n}": ["Table {n}", "جدول {n}"],
+    "{n} messages received": ["{n} messages received", "{n} پیام دریافت شده"],
+    "{script} · {rows} rows · {count} messages handled": ["{script} · {rows} rows · {count} messages handled", "{script} · {rows} ردیف · {count} پیام پردازش شده"],
+    "{status} · {failed} failed · {error}": ["{status} · {failed} failed · {error}", "{status} · {failed} خطا · {error}"],
+    "Save the script before attaching.": ["Save the script before attaching.", "پیش از اتصال، اسکریپت را ذخیره کنید."],
+    "No running script to attach to.": ["No running script to attach to.", "اسکریپت در حال اجرایی برای اتصال وجود ندارد."],
+    "Attach": ["Attach", "اتصال"],
+    "Detach": ["Detach", "قطع اتصال"]
+  }
+}

@@ -730,6 +730,12 @@ void DetailsPanel::edited(bool rebuildAfter) {
 // ---- the form
 
 void DetailsPanel::rebuild() {
+    // A committed pin can synchronously change the studio's selection. Keep the
+    // delegate and its table alive until the item editor has finished committing.
+    if (applyingTable_) {
+        scheduleRebuild();
+        return;
+    }
     // a field being typed in, done first; the one with the focus has it again in the new form
     std::string focused;
     if (glw::UiRoot* r = root())
@@ -1495,6 +1501,11 @@ glw::Color DetailsPanel::typeColor(const std::string& type) const {
 }
 
 void DetailsPanel::tableChanged(Table& t) {
+    struct Guard {
+        bool& flag;
+        explicit Guard(bool& value) : flag(value) { flag = true; }
+        ~Guard() { flag = false; }
+    } guard(applyingTable_);
     core::ListProblem problem = core::ListProblem::None;
     switch (t.kind) {
     case Table::Kind::Params: problem = props_.setParams(t.owner, t.inputs, t.decls(), words(tr("Edit parameters"))); break;

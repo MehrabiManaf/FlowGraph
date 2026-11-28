@@ -6156,3 +6156,25 @@ int main(int argc, char** argv) {
     std::printf("\n%d failure(s)\n", g_failures);
     return g_failures ? 1 : 0;
 }
+
+TEST(embedded_profile_records_without_debugger_attachment) {
+    TestRuntime rt;
+    GoGraph graph;
+    const auto print = graph.node("util.print");
+    graph.link(graph.ev, "Then", print, "In");
+    fged::core::Document doc(rt);
+    doc.setScript(graph.s, "Embedded");
+    PumpedThread ui;
+    auto worker = std::make_shared<AsyncExecutor>(rt.compile(graph.s));
+    fged::core::RunSession run(doc, ui);
+    run.setProfileTarget(worker);
+    run.enableProfiling(true);
+    CHECK(!run.isAttached());
+    worker->postEvent("Go");
+    CHECK(worker->waitIdle(2000));
+    auto capture = run.profile();
+    CHECK(capture && capture->snapshot().started);
+    run.enableProfiling(false);
+    CHECK(!run.profile());
+    run.setProfileTarget(nullptr);
+}

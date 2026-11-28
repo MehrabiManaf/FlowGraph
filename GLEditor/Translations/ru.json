@@ -1,6 +1,7 @@
 {
   "language": "ru",
   "texts": {
+    "Toolbar": ["Toolbar", "Панель инструментов"],
     "Panels": [
       "Panels",
       "Панели"

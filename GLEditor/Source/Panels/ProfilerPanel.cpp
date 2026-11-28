@@ -69,7 +69,7 @@ void ProfilerPanel::sync() {
     timer_.stop();
     if (!chart_ || !scheduler() || !visibleInTree()) return;
     refresh();
-    if ((run_.state() == core::RunState::Running || run_.state() == core::RunState::Waiting) && !run_.isAttached())
+    if (run_.hasProfileTarget() || ((run_.state() == core::RunState::Running || run_.state() == core::RunState::Waiting) && !run_.isAttached()))
         timer_.start(*scheduler(), std::chrono::milliseconds(250), [this] { refresh(); }, true);
 }
 void ProfilerPanel::refresh() {
@@ -103,7 +103,7 @@ void ProfilerPanel::draw(bool reset) {
     const float height = 24.0f + 18.0f * static_cast<float>(chart_->depth() + 1);
     if (chart_->minimumSize().height != height) chart_->setMinimumSize({0, height});
     summary_->setText(!snapshot_.started ?
-        (run_.isAttached() ? tr("Run a script in Studio to profile it.") :
+        (run_.hasProfileTarget() ? tr("Waiting for the host script to run.") : run_.isAttached() ? tr("Run a script in Studio to profile it.") :
          run_.isActive() ? tr("Waiting for the VM…") : tr("Run a script to start recording.")) :
         (waits_ ? tr("Suspended time: {ms} ms · overlapping waits add") :
                   tr("Execution: {ms} ms · wider frames took more time")).arg("ms", number(chart_->total())));

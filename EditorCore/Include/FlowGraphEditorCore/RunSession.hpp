@@ -54,7 +54,9 @@ public:
 
     // Starts an event of the compiled program (or a function when `entry` names one).
     bool start(const std::string& entry, const std::vector<fg::Value>& args);
-    void enableProfiling(bool enabled);  // enabling starts a fresh capture
+    void enableProfiling(bool enabled);
+    bool hasProfileTarget() const { return profileTarget_ != nullptr; }
+    void setProfileTarget(std::shared_ptr<fg::AsyncExecutor> target);  // enabling starts a fresh capture
     void startProfileInterval(fg::ScriptProfile::Mode mode);
     const std::shared_ptr<fg::ScriptProfile>& profile() const { return profile_; }
     void stop();                                  // requests cancellation (an attached debugger detaches)
@@ -153,6 +155,7 @@ private:
     Document& doc_;
     UiThread& ui_;
     int docChanged_ = 0, docOpened_ = 0;                         // our handlers of the document's signals
+    std::shared_ptr<fg::AsyncExecutor> profileTarget_;
     std::shared_ptr<fg::ScriptProfile> profile_;
     std::unique_ptr<fg::AsyncExecutor> ax_;
     std::shared_ptr<fg::AsyncExecutor> attached_;                // an executor of the application, see attach()

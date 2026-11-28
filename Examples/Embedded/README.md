@@ -1,5 +1,32 @@
 # Embedded example: message tables
 
+## GLWidgets host
+
+Build `embedded_example_gl` with `FG_BUILD_GLEDITOR=ON` and `FG_BUILD_EXAMPLES=ON`.
+The host, dockable tables and script editor use GLWidgets. Message Tables and Script Editor are major tabs that can share a window or be dragged into separate windows. Their panels stay within their respective docking groups, and the tables have no reserved central area. Each table consumes the same incoming
+messages using its own persistent script instance. To start with populated columns, run from the repository root:
+
+```sh
+cmake --build build/windows-release --target embedded_example_gl
+build/windows-release/bin/embedded_example_gl --load Examples/Embedded/Scripts/list.flow
+```
+
+Use **New Table** to add another table, then **Load Script** and choose `Scripts/counter.flow`.
+**Edit Script** opens the shared editor for that table. **Save** in the editor applies the graph and
+replays the retained messages. **Save Script** on the table writes its applied graph to a file.
+The title bar combines the application's menus with the active major tab's menus.
+Each table owns a nested docking area. Its toolbar docks around that table's contents and can float within its own group. Moving or closing the table carries its toolbar with it. The Message Tables toolbar belongs to the major tab's outer docking area. Buttons keep their dimensions as the toolbar wraps into rows. Studio saves the toolbar with its panel layout.
+**View > Panels > Script Profiler** records the selected table's live script independently
+of debugger attachment. Closing the profiler stops recording.
+In the editor, **Debug > Attach** connects to the table's live executor so you can set breakpoints,
+inspect values and step through a message. **Detach** lets the table continue on its own.
+
+`--selftest` exercises the runtime and table model without a display. `--screenshot FILE` captures
+the host and its editor (`FILE.editor.png`). The implementation is in [GLWidgets](GLWidgets);
+both hosts use [MessageScripting.cpp](Source/MessageScripting.cpp) for event registration and execution.
+
+## Qt host
+
 A Qt application that embeds FlowGraph: the runtime, and the script editor as a library.
 
 ```

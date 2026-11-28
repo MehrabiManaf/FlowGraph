@@ -1,6 +1,7 @@
 {
   "language": "ko",
   "texts": {
+    "Toolbar": ["Toolbar", "도구 모음"],
     "Panels": [
       "Panels",
       "패널"

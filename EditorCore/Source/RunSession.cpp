@@ -48,6 +48,7 @@ RunSession::RunSession(Document& doc, UiThread& ui) : doc_(doc), ui_(ui) {
 RunSession::~RunSession() {
     doc_.changed.disconnect(docChanged_);
     doc_.scriptOpened.disconnect(docOpened_);
+    setProfileTarget(nullptr);
     detach();
     ax_.reset();
     ui_.stopRepeating();
@@ -156,17 +157,26 @@ void RunSession::setStepDelay(int ms) {
     if (ax_) ax_->setStepDelay(ms);
 }
 
+void RunSession::setProfileTarget(std::shared_ptr<fg::AsyncExecutor> target) {
+    if (profileTarget_ == target) return;
+    if (profileTarget_ && profile_) profileTarget_->setScriptProfile(nullptr);
+    profileTarget_ = std::move(target);
+    if (profileTarget_ && profile_) startProfileInterval(profile_->mode());
+}
+
 void RunSession::enableProfiling(bool enabled) {
     if (enabled) {
         startProfileInterval(profile_ ? profile_->mode() : fg::ScriptProfile::Mode::ExecutionNodes);
         return;
     }
     profile_.reset();
+    if (profileTarget_) profileTarget_->setScriptProfile(nullptr);
     if (ax_ && isActive() && !attached_) ax_->setScriptProfile(profile_);
 }
 
 void RunSession::startProfileInterval(fg::ScriptProfile::Mode mode) {
     profile_ = std::make_shared<fg::ScriptProfile>(mode);
+    if (profileTarget_) profileTarget_->setScriptProfile(profile_);
     if (ax_ && isActive() && !attached_) ax_->setScriptProfile(profile_);
 }
 

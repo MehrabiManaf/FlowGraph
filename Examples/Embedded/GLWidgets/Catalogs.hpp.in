@@ -1,0 +1,6 @@
+// Generated from the message tables' UI and node translations.
+#pragma once
+namespace msgapp {
+inline constexpr char persianHostTexts[] = R"fgjson(@HOST_TEXTS@)fgjson";
+inline constexpr char persianNodeTexts[] = R"fgjson(@NODE_TEXTS@)fgjson";
+}

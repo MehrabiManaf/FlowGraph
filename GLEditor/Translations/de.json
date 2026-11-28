@@ -1,6 +1,7 @@
 {
   "language": "de",
   "texts": {
+    "Toolbar": ["Toolbar", "Werkzeugleiste"],
     "Panels": [
       "Panels",
       "Bedienfelder"

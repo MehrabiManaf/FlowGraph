@@ -4,6 +4,7 @@
 
 #include "Graph/GraphView.hpp"
 #include "Icons.hpp"
+#include "NodeTexts.hpp"
 #include "Language.hpp"
 #include "Panels/DebugPanel.hpp"
 #include "Panels/ProfilerPanel.hpp"
@@ -21,7 +22,9 @@
 #include <GLWidgets/Widgets/Declarative.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
 #include <GLWidgets/Widgets/Docking.hpp>
+#include <GLWidgets/Widgets/DockingHost.hpp>
 #include <GLWidgets/Widgets/MenuBar.hpp>
+#include <GLWidgets/Widgets/MajorTabs.hpp>
 #include <GLWidgets/Widgets/Settings.hpp>
 #include <FlowGraphEditorCore/Launches.hpp>
 #include <FlowGraph/StandardApp.hpp>
@@ -168,6 +171,7 @@ struct ToolPanel {
     glw::DockSide side;
 };
 constexpr ToolPanel tools[] = {
+    {"toolbar", "Toolbar", "toolbar", glw::DockSide::Top},
     {"myScript", "My Script", "open-function", glw::DockSide::Start},
     {"details", "Details", "configure", glw::DockSide::End},
     {"debugger", "Debugger", "breakpoint-add", glw::DockSide::End},
@@ -187,7 +191,31 @@ protected:
     }
 };
 
+void applyTheme(glw::Application& app, const glw::Settings& settings, bool animated) {
+    const auto style = glw::themeStyleNamed(settings.string("style", ""));
+    app.setStyle(style.value_or(glw::defaultThemeStyle), animated);
+    const std::string colors = settings.string("colors", "system");
+    app.setFollowsSystemColors(colors == "system");
+    if (colors == "system" && !app.systemPrefersDark())
+        app.setColorScheme(glw::ColorScheme::Dark, animated);      // a system that does not say: dark
+    for (const auto& [name, scheme] : schemes) {
+        if (name == colors)
+            app.setColorScheme(scheme, animated);
+    }
+}
+
 } // namespace
+
+void applyStudioPreferences(glw::Application& app, const StudioOptions& options) {
+    glw::Settings settings;
+    const auto folder = app.platform().preferencesFolder(options.organization, options.settingsName);
+    if (!folder.empty()) {
+        settings.setPath(folder + "settings.json");
+        settings.load();
+    }
+    applyTheme(app, settings, false);
+    applyLanguage(app, settings.string("language", "system"));
+}
 
 struct Studio::Impl {
     glw::Application& app;
@@ -200,6 +228,12 @@ struct Studio::Impl {
     std::unique_ptr<core::RunSession> run;      // after the thread it posts to: gone before it
 
     glw::Window* window = nullptr;
+    glw::Widget* page() const { return options.embedded ? options.embedded->page : nullptr; }
+    glw::Window* currentWindow() const {
+        if (auto* content = page())
+            return content->root() ? dynamic_cast<glw::Window*>(content->root()->host()) : nullptr;
+        return window;
+    }
     glw::Size normalSize{1280, 760};
     bool maximized = false;                     // also the state to return to after leaving fullscreen
     glw::DockArea* area = nullptr;
@@ -215,6 +249,7 @@ struct Studio::Impl {
     glw::Label* compileState = nullptr;         // the status bar's: how many errors and warnings
     glw::StatusBar* status = nullptr;
     glw::Label* runState = nullptr;
+    bool restoringToolbar = true;
     glw::ComboBox* launchBox = nullptr;         // the toolbar's: the configuration Run starts
     int speedMs = 0;                            // the Debug menu's execution speed: a delay between two nodes
     glw::TextEdit* log = nullptr;               // the Output Log
@@ -245,10 +280,16 @@ struct Studio::Impl {
     Impl(glw::Application& a, fg::Runtime& r, StudioOptions o) : app(a), rt(r), options(std::move(o)), doc(r), launches(r), uiThread(a) {}
     // The window's panels and graphs go first, while the document and the run they listen to are there (the application,
     // and its windows, outlive the studio).
+    std::function<void()> saveEmbeddedLayout;
     ~Impl() {
+        if (saveEmbeddedLayout) saveEmbeddedLayout();
+        if (run && run->isAttached()) run->detach();
         graphActionsTimer.stop();               // (it reads the graphs, which go now)
         area = nullptr;
-        if (std::ranges::any_of(app.windows(), [this](const auto& open) { return open.get() == window; }))
+        if (auto* content = page()) {
+            while (!content->children().empty())
+                content->removeChild(*content->children().back());
+        } else if (std::ranges::any_of(app.windows(), [this](const auto& open) { return open.get() == window; }))
             window->ui().setContent(nullptr);
         closedViews.clear();
     }
@@ -261,12 +302,14 @@ struct Studio::Impl {
             return;
         settings.setPath(folder + "settings.json");
         settings.load();
-        applyTheme(false);
+        applyTheme(app, settings, false);
     }
 
     // The texts in the language chosen (the system's at first); the nodes' too, and the plugins' as they are loaded.
     void applyLanguage() {
-        gl::applyLanguage(app, settings.string("language", "system"));
+        const auto language = gl::applyLanguage(app, settings.string("language", "system"));
+        if (options.embedded && options.embedded->loadNodeTexts)
+            options.embedded->loadNodeTexts(language, editableNodeTexts());
         loadPluginTexts(rt);
         doc.setBeforeCompile([this] { loadPluginTexts(rt); });
     }
@@ -287,22 +330,55 @@ struct Studio::Impl {
         saveSettings();
     }
 
-    void applyTheme(bool animated) {
-        const auto style = glw::themeStyleNamed(settings.string("style", ""));
-        app.setStyle(style.value_or(glw::defaultThemeStyle), animated);
-        const std::string colors = settings.string("colors", "system");
-        app.setFollowsSystemColors(colors == "system");
-        if (colors == "system" && !app.systemPrefersDark())
-            app.setColorScheme(glw::ColorScheme::Dark, animated);      // a system that does not say: dark
-        for (const auto& [name, scheme] : schemes) {
-            if (name == colors)
-                app.setColorScheme(scheme, animated);
+    // Retain the last visible placement even when the toolbar is closed before quitting.
+    void rememberToolbar() {
+        if (restoringToolbar || !area) return;
+        auto* tabs = area->tabsOf("toolbar");
+        if (!tabs) return;
+        auto* bar = tabs->panelContent(*tabs->indexOf("toolbar"));
+        settings.setNumber("toolbarWidth", bar->size().width);
+        settings.setNumber("toolbarHeight", bar->size().height);
+        const auto* owner = tabs->area();
+        settings.setBoolean("toolbarFloating", owner->floating());
+        if (!owner->floating()) {
+            settings.setBoolean("toolbarTabBarHidden", tabs->tabBarHidden());
+            settings.setString("toolbarDockLayout", area->saveLayout());
+        } else if (const auto* root = owner->root()) {
+            const auto position = app.docking().windowPosition(*root);
+            settings.setString("toolbarFloatingLayout", owner->saveLayout());
+            settings.setNumber("toolbarX", position.x);
+            settings.setNumber("toolbarY", position.y);
+            settings.setNumber("toolbarWindowWidth", root->size().width);
+            settings.setNumber("toolbarWindowHeight", root->size().height);
         }
+    }
+
+    void restoreToolbar(bool animated = false) {
+        restoringToolbar = true;
+        if (settings.boolean("toolbarFloating")) {
+            area->restoreFloating(settings.string("toolbarFloatingLayout"),
+                {static_cast<float>(settings.number("toolbarX")), static_cast<float>(settings.number("toolbarY"))},
+                {static_cast<float>(std::clamp(settings.number("toolbarWindowWidth", 640), 32.0, 65535.0)),
+                 static_cast<float>(std::clamp(settings.number("toolbarWindowHeight", 100), 32.0, 65535.0))}, animated);
+        }
+        // Seed its previous content size before the first layout. Preferred toolbar
+        // thickness otherwise starts at the compact default on every launch.
+        if (auto* tabs = area->tabsOf("toolbar")) {
+            if (!tabs->area()->floating()) tabs->setTabBarHidden(settings.boolean("toolbarTabBarHidden", tabs->tabBarHidden()));
+            auto* bar = tabs->panelContent(*tabs->indexOf("toolbar"));
+            const float width = static_cast<float>(settings.number("toolbarWidth"));
+            const float height = static_cast<float>(settings.number("toolbarHeight"));
+            if (width > 0 && height > 0 && width <= 65535 && height <= 65535) {
+                bar->measure({width, height});
+                bar->arrange({0, 0, width, height});
+            }
+        }
+        restoringToolbar = false;
     }
 
     void setTheme(std::string key, std::string value) {
         settings.setString(key, value);
-        applyTheme(true);
+        applyTheme(app, settings, true);
         saveSettings();
         rebuildMenus();
     }
@@ -352,6 +428,9 @@ struct Studio::Impl {
                 myScript->setCurrentGraph(currentGraphName);
         });
         // a graph's tab closed: its view goes (the graph stays in the script: My Script opens it again)
+        area->setOnPanelClosing([this](const std::string& id) {
+            if (id == "toolbar") rememberToolbar();
+        });
         area->setOnPanelClosed([this](glw::DockPanel panel) {
             if (auto it = panelActions.find(panel.id); it != panelActions.end())
                 it->second->setChecked(false);
@@ -493,8 +572,16 @@ struct Studio::Impl {
         const auto height = settings.number("windowHeight", normalSize.height);
         if (width >= 1 && width <= 65535 && height >= 1 && height <= 65535)
             normalSize = {static_cast<float>(width), static_cast<float>(height)};
-        window = &app.openWindow({.title = tr("FlowGraph Studio"), .size = normalSize}, std::move(dock));
-        status = &window->setStatusBar();
+        if (auto* content = page()) {
+            if (!dynamic_cast<glw::MajorTabPage*>(content))
+                menuBar = &content->add(std::make_unique<glw::MenuBar>());
+            dock->setStretch(1);
+            content->add(std::move(dock));
+            status = &content->add(std::make_unique<glw::StatusBar>());
+        } else {
+            window = &app.openWindow({.title = tr("FlowGraph Studio"), .size = normalSize}, std::move(dock));
+            status = &window->setStatusBar();
+        }
         status->setText(tr("Ready"));
         compileState = &status->addPermanent(std::make_unique<glw::Label>(glw::Label::Props{.fontSize = 12}));
         showCompileState(compileResults->errors(), compileResults->warnings());
@@ -505,29 +592,45 @@ struct Studio::Impl {
         makeToolBar();
         rebuildMenus();
         maximized = settings.boolean("windowMaximized");
-        if (maximized && window->windowState() != glw::platform::WindowState::Maximized)
+        if (!page() && maximized && window->windowState() != glw::platform::WindowState::Maximized)
             window->toggleMaximizeWindow();
-        if (settings.boolean("windowFullscreen")) {
+        if (!page() && settings.boolean("windowFullscreen")) {
             window->setFullScreen(true);
             fullScreenAction->setChecked(true);
         }
 
         // closing the window, quitting: what was not saved first
-        window->setOnCloseRequested([this] { return closeRequested([this] { window->close(); }); });
-        app.setOnQuitRequested([this] { return closeRequested([this] { app.quit(); }); });
-        app.setOnQuitting([this] {
+        auto persist = [this] {
             rememberWindowSize();
+            rememberToolbar();
             settings.setNumber("windowWidth", normalSize.width);
             settings.setNumber("windowHeight", normalSize.height);
             settings.setBoolean("windowMaximized", maximized);
-            settings.setBoolean("windowFullscreen", window->fullScreen());
+            if (window) settings.setBoolean("windowFullscreen", window->fullScreen());
             std::vector<std::string> hidden;
             for (const auto& [id, panel] : hiddenPanels) hidden.push_back(id);
             settings.setStrings("hiddenPanels", hidden);
             settings.setBoolean("profilerOpen", profiler != nullptr);
             saveLayout();
             if (settings.isDirty()) saveSettings();
-        });
+        };
+        if (page()) {
+            saveEmbeddedLayout = std::move(persist);
+        } else if (options.embedded) {
+            window->setOnCloseRequested([this, persist] {
+                whenSaved([this, persist] {
+                    run->detach();
+                    persist();
+                    window->close();
+                    if (options.embedded->editorClosed) options.embedded->editorClosed();
+                });
+                return false;
+            });
+        } else {
+            window->setOnCloseRequested([this] { return closeRequested([this] { window->close(); }); });
+            app.setOnQuitRequested([this] { return closeRequested([this] { app.quit(); }); });
+            app.setOnQuitting(std::move(persist));
+        }
 
         doc.titleChanged.connect([this] { showTitle(); });
         doc.undoStateChanged.connect([this] { showUndoState(); });
@@ -562,7 +665,10 @@ struct Studio::Impl {
         openAction = action(tr("&Open..."), [this] { whenSaved([this] { chooseFile(); }); }, key(Key::O));
         saveAction = action(tr("&Save"), [this] { save({}); }, key(Key::S));
         saveAsAction = action(tr("Save &As..."), [this] { saveAs({}); }, key(Key::S, true));
-        quitAction = action(tr("&Quit"), [this] { window->requestClose(); }, key(Key::Q));
+        quitAction = action(page() ? tr("Close") : tr("&Quit"), [this] {
+            if (page()) whenSaved(options.embedded->editorClosed);
+            else window->requestClose();
+        }, key(Key::Q));
         undoAction = action(tr("&Undo"), [this] { doc.undo(); }, key(Key::Z));
         redoAction = action(tr("&Redo"), [this] { doc.redo(); }, key(Key::Y));
         // on the graph shown
@@ -617,10 +723,10 @@ struct Studio::Impl {
         fullScreenAction = action(tr("F&ull Screen"), [this] {
             // Action::trigger already toggled the check. Wayland applies the window request asynchronously.
             if (fullScreenAction->checked()) rememberWindowSize();
-            window->setFullScreen(fullScreenAction->checked());
+            if (auto* w = currentWindow()) w->setFullScreen(fullScreenAction->checked());
         }, {Key::Enter, glw::platform::KeyModifiers::Shift | glw::platform::KeyModifiers::Alt});
         fullScreenAction->setCheckable(true);
-        fullScreenAction->setChecked(window->fullScreen());
+        fullScreenAction->setChecked(currentWindow() && currentWindow()->fullScreen());
         collapseAction->setToolTip(tr("Moves the selected nodes into a new function and calls it in their place"));
         configureAction->setToolTip(tr("Edit the launch configurations of this script"));
         for (auto [a, icon] : {std::pair{newAction, "new"}, {openAction, "open"}, {saveAction, "save"}, {runAction, "continue"},
@@ -642,7 +748,7 @@ struct Studio::Impl {
     }
 
     void rebuildMenus() {
-        if (!window)
+        if (!window && !page())
             return;
         std::vector<glw::MenuItem> recent;
         for (const std::string& path : recentFiles())
@@ -730,6 +836,13 @@ struct Studio::Impl {
                        {.enabled = options.launchConfigurations, .action = configureAction}}},
             {.text = tr("&Help"), .items = {{.text = tr("&About FlowGraph Studio"), .onTriggered = [this] { about(); }}}},
         };
+        if (options.embedded)
+            menus.front().items = {{.action = saveAction}, glw::MenuItem::separatorItem(), {.action = quitAction}};
+        giveIcons(menus);
+        if (auto* document = dynamic_cast<glw::MajorTabPage*>(page())) {
+            document->setMenus(std::move(menus));
+            return;
+        }
         if (!menuBar)
             menuBar = &window->setMenuBar(std::make_unique<glw::MenuBar>());
         giveIcons(menus);
@@ -740,6 +853,7 @@ struct Studio::Impl {
     // ---- what the document shows ----
 
     void showTitle() {
+        if (page()) return;
         std::string name = doc.path().empty() ? (doc.title().empty() ? std::string() : doc.title()) : fileName(doc.path());
         glw::LocalizedText title = name.empty() ? tr("Untitled") : glw::LocalizedText(name);
         const std::string dirty = doc.isDirty() ? "*" : "";
@@ -906,6 +1020,7 @@ struct Studio::Impl {
     // ---- running ----
 
     void openProfiler() {
+        if (options.embedded && options.embedded->debugTarget) run->setProfileTarget(options.embedded->debugTarget());
         if (!profiler) {
             run->enableProfiling(true);
             auto panel = std::make_unique<ProfilerPanel>(*run, [this](std::string graph, fg::NodeId node) { focusNode(graph, node); });
@@ -970,6 +1085,15 @@ struct Studio::Impl {
     }
 
     void startRun() {
+        if (options.embedded) {
+            if (doc.isDirty()) {
+                status->showMessage(tr("Save the script before attaching."), 4s);
+                return;
+            }
+            if (!run->attach(options.embedded->debugTarget()))
+                status->showMessage(tr("No running script to attach to."), 4s);
+            return;
+        }
         if (options.runEntry.empty()) {
             status->showMessage(tr("Nothing to run: the application has no event to start"), 4s);
             return;
@@ -1002,8 +1126,10 @@ struct Studio::Impl {
     void makeToolBar() {
         auto bar = std::make_unique<glw::ToolBar>();
         bar->setButtonSizes(34.0f, 22.0f);         // as the Qt editor's (its icons 22)
-        bar->addAction(newAction);
-        bar->addAction(openAction);
+        if (!options.embedded) {
+            bar->addAction(newAction);
+            bar->addAction(openAction);
+        }
         bar->addAction(saveAction);
         bar->addSeparator();
         bar->addAction(undoAction);
@@ -1032,7 +1158,25 @@ struct Studio::Impl {
         bar->addAction(snapAction);
         bar->addSeparator();
         bar->addAction(collapseAction);
-        window->setToolBar(std::move(bar));
+        area->addToolBar("toolbar", tr("Toolbar"), std::move(bar), nullptr, glw::DockSide::Top, 0.05f, true);
+        const auto saved = settings.string("layout");
+        const auto panels = glw::DockArea::panelsIn(saved);
+        if (std::find(panels.begin(), panels.end(), "toolbar") != panels.end()) area->restoreLayout(saved);
+        const auto hidden = settings.strings("hiddenPanels");
+        if (std::find(hidden.begin(), hidden.end(), "toolbar") != hidden.end()) {
+            // Reconstruct its neighbours once so reopening it later respects the
+            // layout changes the user makes while it is hidden.
+            if (!settings.boolean("toolbarFloating")) {
+                const auto placement = settings.string("toolbarDockLayout");
+                if (!placement.empty()) area->restoreLayout(placement);
+            }
+            area->closePanel("toolbar");
+            if (!saved.empty()) area->restoreLayout(saved);
+        } else {
+            restoreToolbar();
+        }
+        restoringToolbar = false;
+        panelActions.at("toolbar")->setChecked(area->tabsOf("toolbar") != nullptr);
         showGraphActions();
         showLaunches();
     }
@@ -1073,7 +1217,13 @@ struct Studio::Impl {
         const bool active = state != core::RunState::Idle, paused = state == core::RunState::Paused;
         const bool stopping = state == core::RunState::Stopping;
         if (runAction) {
-            runAction->setText(paused ? tr("&Continue") : tr("&Run"));
+            const auto idleAction = options.embedded ? tr("Attach") : tr("&Run");
+            runAction->setText(paused ? tr("&Continue") : idleAction);
+            if (options.embedded) {
+                stopAction->setText(tr("Detach"));
+                stopAction->setIcon(studioIcon("detach"));
+                runAction->setIcon(studioIcon(paused ? "continue" : "attach"));
+            }
             runAction->setEnabled(!active || paused);
             pauseAction->setEnabled(active && !paused && !stopping);
             stopAction->setEnabled(active && !stopping);
@@ -1083,9 +1233,9 @@ struct Studio::Impl {
             // the toolbar's: Pause while it runs, Continue while it is paused, Run otherwise
             const bool pauses = active && !paused && !stopping;
             runPauseAction->setEnabled(!stopping);
-            runPauseAction->setText(pauses ? tr("&Pause") : paused ? tr("&Continue") : tr("&Run"));
-            runPauseAction->setToolTip(pauses ? tr("Pause (F6)") : paused ? tr("Continue (F5)") : tr("Run (F5)"));
-            runPauseAction->setIcon(studioIcon(pauses ? "interrupt" : "continue"));
+            runPauseAction->setText(pauses ? tr("&Pause") : paused ? tr("&Continue") : idleAction);
+            runPauseAction->setToolTip(pauses ? tr("Pause (F6)") : paused ? tr("Continue (F5)") : options.embedded ? tr("Attach") : tr("Run (F5)"));
+            runPauseAction->setIcon(studioIcon(pauses ? "interrupt" : paused || !options.embedded ? "continue" : "attach"));
         }
         switch (state) {
         case core::RunState::Idle: runState->setText(tr("Idle")); break;
@@ -1112,8 +1262,14 @@ struct Studio::Impl {
 
     // The tab of the panel `id` shown.
     void showPanel(const std::string& id) {
-        if (auto hidden = hiddenPanels.extract(id); !hidden.empty())
-            dockTool(std::move(hidden.mapped()));
+        if (auto hidden = hiddenPanels.extract(id); !hidden.empty()) {
+            if (id == "toolbar") {
+                area->reopenPanel(std::move(hidden.mapped()));
+                restoreToolbar(true);
+            } else {
+                dockTool(std::move(hidden.mapped()));
+            }
+        }
         if (auto it = panelActions.find(id); it != panelActions.end())
             it->second->setChecked(true);
         if (glw::DockTabs* tabs = area->tabsOf(id))
@@ -1302,11 +1458,21 @@ struct Studio::Impl {
                                else if (!result.files.empty())
                                    open(result.files.front());
                            },
-                           window);
+                           currentWindow());
     }
 
     // Saved, then `then`: into its file, or one chosen (Save As) when it has none.
     void save(std::function<void()> then) {
+        if (options.embedded) {
+            const std::string error = options.embedded->applyScript(doc.script());
+            if (!error.empty()) {
+                glw::showMessage(*area, tr("The script was not saved"), glw::LocalizedText(error), {tr("Close")});
+                return;
+            }
+            doc.markSaved();
+            if (then) then();
+            return;
+        }
         if (doc.path().empty()) {
             saveAs(std::move(then));
             return;
@@ -1334,7 +1500,7 @@ struct Studio::Impl {
                                    path += ".flow";
                                saveTo(path, then);
                            },
-                           window);
+                           currentWindow());
     }
 
     void saveTo(const std::string& path, const std::function<void()>& then) {
@@ -1356,7 +1522,7 @@ struct Studio::Impl {
             then();
             return;
         }
-        const std::string name = doc.path().empty() ? app.translator().resolve(tr("Untitled")) : fileName(doc.path());
+        const std::string name = doc.path().empty() ? doc.title() : fileName(doc.path());
         glw::showMessage(*area, tr("Save the changes?"),
                          tr("The changes to {name} are lost if they are not saved.").arg("name", name),
                          {tr("Save"), tr("Don't Save"), tr("Cancel")},
@@ -1410,7 +1576,7 @@ core::Document& Studio::document() {
 }
 
 glw::Window& Studio::window() {
-    return *impl_->window;
+    return *impl_->currentWindow();
 }
 
 void Studio::newScript() {
@@ -1421,7 +1587,16 @@ bool Studio::open(const std::string& path) {
     return impl_->open(path);
 }
 
+void Studio::refreshProfileTarget() {
+    if (impl_->options.embedded && impl_->options.embedded->debugTarget)
+        impl_->run->setProfileTarget(impl_->options.embedded->debugTarget());
+    if (impl_->profiler) impl_->profiler->sync();
+}
 void Studio::openProfiler() { impl_->openProfiler(); }
+void Studio::whenSaved(std::function<void()> then) { impl_->whenSaved(std::move(then)); }
+bool Studio::isAttached() const { return impl_->run->isAttached(); }
+bool Studio::attach(std::shared_ptr<fg::AsyncExecutor> target) { return impl_->run->attach(std::move(target)); }
+void Studio::detach() { impl_->run->detach(); }
 
 void Studio::runScript() {
     if (!impl_->run->isActive())
