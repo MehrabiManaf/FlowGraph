@@ -10,6 +10,7 @@
 #include <new>
 #include <cstdio>
 #include <exception>
+#include <type_traits>
 
 namespace fg {
 
@@ -20,6 +21,10 @@ struct CurrentScope {
     Instance* prev;
     explicit CurrentScope(Instance* i) : prev(g_current) { g_current = i; }
     ~CurrentScope() { g_current = prev; }
+};
+
+struct NoProfile {
+    NoProfile(ScriptProfile*, const Task&) {}
 };
 
 // Value buffer for the inputs of one node: lives on the stack, and only the values that are needed are constructed.
@@ -488,15 +493,14 @@ bool Task::advanceWait(double dt) {
 }
 
 void Instance::setScriptProfile(std::shared_ptr<ScriptProfile> profile) {
-    if (profile_) {
-        for (const auto& task : tasks_) profile_->endWait(task->id());
-        profile_->publish(true);
-    }
+    if (profile_ == profile) return;
+    if (profile_) profile_->endCapture();
     profile_ = std::move(profile);
     if (!profile_) return;
+    const auto now = ScriptProfile::Clock::now();
     for (const auto& task : tasks_)
-        if (task->isWaiting()) profile_->beginWait(task->id(), profile_->path(*task, task->active_));
-    profile_->publish(true);
+        if (task->isWaiting()) profile_->beginWait(task->id(), profile_->path(*task, task->active_), now);
+    profile_->publish(true, now);
 }
 
 RunResult Task::run(uint64_t maxNodes) {
@@ -515,8 +519,7 @@ RunResult Task::runSlice(uint64_t maxNodes) {
     const bool explicitLimit = maxNodes != 0;
     const uint64_t limit = explicitLimit ? maxNodes : (inst_->stepLimit_ ? inst_->stepLimit_ : UINT64_MAX);
     uint64_t count = 0;
-    [[maybe_unused]] const Frame* cachedFrame = nullptr;
-    [[maybe_unused]] size_t graphRow = 0;
+    std::conditional_t<Profiled, ScriptProfile::Slice, NoProfile> capture(Profiled ? inst_->profile_.get() : nullptr, *this);
     // Limits::maxTaskSeconds: the clock is read when the run starts and every 1024 nodes
     using Clock = std::chrono::steady_clock;
     const double timeLimit = inst_->limits_.maxTaskSeconds;
@@ -551,7 +554,7 @@ RunResult Task::runSlice(uint64_t maxNodes) {
                     f.resuming = true;
                     continue;
                 }
-                if constexpr (Profiled) cachedFrame = nullptr;   // a popped Frame can be reused by the next call
+                if constexpr (Profiled) capture.frameReturned();
                 finishFrame();
                 continue;
             }
@@ -575,18 +578,10 @@ RunResult Task::runSlice(uint64_t maxNodes) {
             skipHook_ = false;
             ++count;
             if constexpr (Profiled) {
-                auto& profile = *inst_->profile_;
-                if (cachedFrame != &f) {
-                    graphRow = profile.path(*this, nullptr);
-                    cachedFrame = &f;
-                }
-                size_t row = profile.child(graphRow, *f.graph, &n);
-                {
-                    ScriptProfile::Scope timing(profile, row);
+                capture.execute(f, *f.graph, n, [&] {
                     executeNode<IncludePure>(f, n);
-                }
-                if (state_ == TaskState::Waiting) profile.beginWait(id_, row);
-                profile.publish(false, profile.lastNodeEnd_);
+                    return isWaiting();
+                });
             } else {
                 executeNode<false>(f, n);
             }
@@ -602,7 +597,7 @@ RunResult Task::runSlice(uint64_t maxNodes) {
     } catch (...) {                        // a native function may throw anything; it must not end the host process
         fail("internal error: a native function threw an unknown exception", active_);
     }
-    if constexpr (Profiled) inst_->profile_->publish(state_ != TaskState::Ready);
+    if constexpr (Profiled) capture.finish();
     if (timeLimit > 0) runSeconds_ = ranFor();
     if (done()) {
         releaseNatives();
@@ -783,8 +778,7 @@ void Task::evalGeneric(Frame& f, const CompiledNode& n) {
 template<bool Profiled>
 void Task::evalNode(Frame& f, const CompiledNode& n) {
     if constexpr (Profiled) {
-        auto& profile = *inst_->profile_;
-        ScriptProfile::Scope timing(profile, profile.child(profile.active_->row, *f.graph, &n));
+        auto timing = inst_->profile_->timePure(f, n);
         evaluateUncached<true>(f, n);
     } else {
         evaluateUncached<false>(f, n);

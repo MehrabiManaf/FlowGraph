@@ -12,6 +12,7 @@
 namespace fg {
 class Task;
 class Instance;
+struct Frame;
 
 // One capture on one interpreter worker. snapshot() may be called from the UI thread.
 class FG_CORE_EXPORT ScriptProfile {
@@ -45,22 +46,57 @@ private:
         Clock::time_point start;
         Clock::duration children{};
         Scope(ScriptProfile& p, size_t index);
+        Scope(const Scope&) = delete;
+        Scope& operator=(const Scope&) = delete;
         ~Scope();
     };
+    // Interpreter-thread state for one run slice. Frame addresses can be reused after a return.
+    class Slice {
+    public:
+        Slice(ScriptProfile* capture, const Task& task) : capture_(capture), task_(task) {}
+        void frameReturned();
+        template<class Execute>
+        void execute(const Frame& frame, const CompiledGraph& graph, const CompiledNode& node, Execute&& executeNode) {
+            if (frame_ != &frame) enterFrame(frame);
+            const auto row = capture_->child(parent_, graph, &node);
+            bool waiting;
+            {
+                Scope timing(*capture_, row);
+                waiting = executeNode();
+            }
+            const auto now = capture_->lastNodeEnd_;
+            if (waiting || now >= capture_->nextPublish_) nodeFinished(row, waiting, now);
+        }
+        void finish();
+
+    private:
+        void enterFrame(const Frame& frame);
+        void nodeFinished(size_t row, bool waiting, Clock::time_point now);
+        ScriptProfile* capture_;
+        const Task& task_;
+        size_t root_ = 0;
+        std::vector<size_t> callers_;
+        const Frame* frame_ = nullptr;
+        size_t parent_ = 0;
+    };
+    Scope timePure(const Frame& frame, const CompiledNode& node);
     size_t child(size_t parent, const CompiledGraph& graph, const CompiledNode* node);
+    size_t callPath(size_t parent, const Task& task, size_t depth);
     size_t path(const Task& task, const CompiledNode* leaf);
-    void beginWait(int task, size_t row);
+    void beginWait(int task, size_t row, Clock::time_point now);
     void endWait(int task);
+    void endCapture();
     void publish(bool force, Clock::time_point now = Clock::now());
     const Mode mode_;
     Clock::time_point lastNodeEnd_{};
+    bool dirty_ = true;
     struct CachedChild { size_t parent = 0; const CompiledNode* node = nullptr; size_t row = 0; };
     std::array<CachedChild, 64> recent_{};
     Scope* active_ = nullptr;
     std::map<std::tuple<size_t, const CompiledGraph*, int>, size_t> indices_;
     std::vector<Row> rows_{Row{}};
     std::map<int, Wait> waits_;
-    Clock::time_point publishedAt_{};
+    Clock::time_point nextPublish_{};
     struct Publication {
         std::vector<Row> rows;
         std::map<int, Wait> waits;

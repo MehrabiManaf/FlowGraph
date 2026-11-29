@@ -522,6 +522,31 @@ TEST(profile_times_overlapping_waits_from_capture_start) {
     CHECK_EQ(profile->snapshot().rows[3].waitMs, after.rows[3].waitMs);
 }
 
+TEST(profile_resolves_each_reused_frame_under_its_own_call_site) {
+    TestRuntime rt;
+    Script s;
+    const NodeId leafEntry = s.addFunction("Leaf").nodes[0].id;
+    Graph& outer = s.addFunction("Outer");
+    const NodeId entry = outer.nodes[0].id, ret = outer.nodes[1].id;
+    const NodeId first = outer.addNode("func.call").id, second = outer.addNode("func.call").id;
+    for (NodeId call : {first, second}) outer.findNode(call)->props["function"] = "Leaf";
+    outer.connections.clear();
+    link(outer, entry, "Then", first, "In");
+    link(outer, first, "Then", second, "In");
+    link(outer, second, "Then", ret, "In");
+
+    Instance inst(build(rt, s));
+    auto profile = std::make_shared<ScriptProfile>();
+    inst.setScriptProfile(profile);
+    CHECK(inst.callFunction("Outer").ok);
+    const auto snapshot = profile->snapshot();
+    std::vector<NodeId> callers;
+    for (const auto& row : snapshot.rows)
+        if (row.graph == "Leaf" && row.node == leafEntry && row.calls == 1)
+            callers.push_back(snapshot.rows[row.parent].node);
+    CHECK((callers == std::vector<NodeId>{first, second}));
+}
+
 TEST(profile_counts_actual_pure_evaluations) {
     TestRuntime rt;
     Script s;
