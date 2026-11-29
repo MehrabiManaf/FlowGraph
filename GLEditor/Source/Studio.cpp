@@ -340,10 +340,8 @@ struct Studio::Impl {
         settings.setNumber("toolbarHeight", bar->size().height);
         const auto* owner = tabs->area();
         settings.setBoolean("toolbarFloating", owner->floating());
-        if (!owner->floating()) {
-            settings.setBoolean("toolbarTabBarHidden", tabs->tabBarHidden());
-            settings.setString("toolbarDockLayout", area->saveLayout());
-        } else if (const auto* root = owner->root()) {
+        if (!owner->floating()) return;
+        if (const auto* root = owner->root()) {
             const auto position = app.docking().windowPosition(*root);
             settings.setString("toolbarFloatingLayout", owner->saveLayout());
             settings.setNumber("toolbarX", position.x);
@@ -363,8 +361,7 @@ struct Studio::Impl {
         }
         // Seed its previous content size before the first layout. Preferred toolbar
         // thickness otherwise starts at the compact default on every launch.
-        if (auto* tabs = area->tabsOf("toolbar")) {
-            if (!tabs->area()->floating()) tabs->setTabBarHidden(settings.boolean("toolbarTabBarHidden", tabs->tabBarHidden()));
+        if (auto* tabs = area->tabsOf("toolbar"); tabs && !tabs->area()->floating()) {
             auto* bar = tabs->panelContent(*tabs->indexOf("toolbar"));
             const float width = static_cast<float>(settings.number("toolbarWidth"));
             const float height = static_cast<float>(settings.number("toolbarHeight"));
@@ -546,28 +543,6 @@ struct Studio::Impl {
         added.emplace_back(glw::DockPanel{.id = "compileResults", .title = tr("Compile Results"), .content = atLeast(std::move(results), bottomPanelLeast)}, "output");
         added.emplace_back(glw::DockPanel{.id = "findResults", .title = tr("Find Results"), .content = atLeast(std::move(findPanel), bottomPanelLeast)}, "output");
         added.emplace_back(glw::DockPanel{.id = "debugger", .title = tr("Debugger"), .content = atLeast(inset(std::move(debugPanel)), debuggerLeast)}, "details");
-        const std::string layout = settings.string("layout");
-        if (settings.boolean("profilerOpen")) openProfiler();
-        const std::vector<std::string> known = glw::DockArea::panelsIn(layout);
-        std::vector<std::pair<glw::DockPanel, const char*>> later;
-        for (auto& [panel, beside] : added) {
-            if (layout.empty() || std::find(known.begin(), known.end(), panel.id) != known.end())
-                area->addPanel(std::move(panel), area->tabsOf(beside));
-            else
-                later.emplace_back(std::move(panel), beside);
-        }
-        if (!layout.empty())
-            area->restoreLayout(layout);
-        for (auto& [panel, beside] : later)
-            area->addPanel(std::move(panel), area->tabsOf(beside));
-        if (layout.empty()) {
-            showPanel("output");
-            showPanel("details");
-        }
-        for (const auto& id : settings.strings("hiddenPanels"))
-            if (std::ranges::any_of(tools, [&](const auto& tool) { return id == tool.id; }))
-                area->closePanel(id);
-
         const auto width = settings.number("windowWidth", normalSize.width);
         const auto height = settings.number("windowHeight", normalSize.height);
         if (width >= 1 && width <= 65535 && height >= 1 && height <= 65535)
@@ -590,6 +565,7 @@ struct Studio::Impl {
         makeRun();
         makeActions();
         makeToolBar();
+        restorePanels(std::move(added));
         rebuildMenus();
         maximized = settings.boolean("windowMaximized");
         if (!page() && maximized && window->windowState() != glw::platform::WindowState::Maximized)
@@ -1159,24 +1135,6 @@ struct Studio::Impl {
         bar->addSeparator();
         bar->addAction(collapseAction);
         area->addToolBar("toolbar", tr("Toolbar"), std::move(bar), nullptr, glw::DockSide::Top, 0.05f, true);
-        const auto saved = settings.string("layout");
-        const auto panels = glw::DockArea::panelsIn(saved);
-        if (std::find(panels.begin(), panels.end(), "toolbar") != panels.end()) area->restoreLayout(saved);
-        const auto hidden = settings.strings("hiddenPanels");
-        if (std::find(hidden.begin(), hidden.end(), "toolbar") != hidden.end()) {
-            // Reconstruct its neighbours once so reopening it later respects the
-            // layout changes the user makes while it is hidden.
-            if (!settings.boolean("toolbarFloating")) {
-                const auto placement = settings.string("toolbarDockLayout");
-                if (!placement.empty()) area->restoreLayout(placement);
-            }
-            area->closePanel("toolbar");
-            if (!saved.empty()) area->restoreLayout(saved);
-        } else {
-            restoreToolbar();
-        }
-        restoringToolbar = false;
-        panelActions.at("toolbar")->setChecked(area->tabsOf("toolbar") != nullptr);
         showGraphActions();
         showLaunches();
     }
@@ -1248,7 +1206,53 @@ struct Studio::Impl {
 
     GraphView* currentGraph() const { return graphView(currentGraphName); }
 
+    void restorePanels(std::vector<std::pair<glw::DockPanel, const char*>> added) {
+        const std::string layout = settings.string("layout");
+        const auto known = glw::DockArea::panelsIn(layout);
+        const auto hidden = settings.strings("hiddenPanels");
+        const auto isHidden = [&](std::string_view id) { return std::ranges::find(hidden, id) != hidden.end(); };
+
+        // Old layouts may be missing tools introduced after they were saved. Put
+        // those next to their default neighbours once the saved tree is in place.
+        std::vector<std::pair<glw::DockPanel, const char*>> later;
+        for (auto& [panel, beside] : added) {
+            if (layout.empty() || isHidden(panel.id) || std::ranges::find(known, panel.id) != known.end())
+                area->addPanel(std::move(panel), area->tabsOf(beside));
+            else
+                later.emplace_back(std::move(panel), beside);
+        }
+        if (settings.boolean("profilerOpen")) openProfiler();
+        if (isHidden("toolbar") && !settings.boolean("toolbarFloating")) {
+            const auto oldPlacement = settings.string("toolbarDockLayout");
+            if (!oldPlacement.empty()) area->restoreLayout(oldPlacement);
+        }
+        settings.remove("toolbarDockLayout");
+        settings.remove("toolbarTabBarHidden");
+        // Close the default panels before restoring the tree. The saved layout
+        // also carries their remembered positions, so it can replace those defaults.
+        for (const auto& id : hidden)
+            if (std::ranges::any_of(tools, [&](const auto& tool) { return id == tool.id; }))
+                area->closePanel(id);
+        if (!layout.empty()) area->restoreLayout(layout);
+        for (auto& [panel, beside] : later) {
+            if (auto* tabs = area->tabsOf(beside)) area->addPanel(std::move(panel), tabs);
+            else dockTool(std::move(panel));
+        }
+        if (layout.empty()) {
+            if (!isHidden("output")) showPanel("output");
+            if (!isHidden("details")) showPanel("details");
+        }
+        if (!isHidden("toolbar")) restoreToolbar();
+        restoringToolbar = false;
+        for (auto& [id, action] : panelActions)
+            action->setChecked(area->tabsOf(id) != nullptr);
+    }
+
     void dockTool(glw::DockPanel panel) {
+        if (area->hasRememberedPlacement(panel.id)) {
+            area->reopenPanel(std::move(panel));
+            return;
+        }
         const auto tool = std::ranges::find(tools, panel.id, &ToolPanel::id);
         for (const auto& neighbor : tools) {
             if (neighbor.side == tool->side)
