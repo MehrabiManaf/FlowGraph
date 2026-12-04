@@ -72,6 +72,8 @@ public:
     void newScript();
     // The script of `path` (UTF-8), at once; false, and a message in the window, when it cannot be read.
     bool open(const std::string& path);
+    // Opens a graph and reveals a node in it, for navigation from an embedding host.
+    void focusNode(const std::string& graph, fg::NodeId node);
     // What the Debug menu's Run does: the application's event started (the run's state in the status bar, what it prints in
     // the Output Log).
     void runScript();

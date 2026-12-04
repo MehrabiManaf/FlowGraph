@@ -1591,6 +1591,8 @@ bool Studio::open(const std::string& path) {
     return impl_->open(path);
 }
 
+void Studio::focusNode(const std::string& graph, fg::NodeId node) { impl_->focusNode(graph, node); }
+
 void Studio::refreshProfileTarget() {
     if (impl_->options.embedded && impl_->options.embedded->debugTarget)
         impl_->run->setProfileTarget(impl_->options.embedded->debugTarget());

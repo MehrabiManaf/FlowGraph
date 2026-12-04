@@ -13,7 +13,8 @@ target_link_libraries(FlowGraphGLEditor PUBLIC FlowGraphEditorCore GLWidgets::GL
 # the built-in nodes, Core/Translations/<code>.json (Source/Language.cpp). After texts of the sources changed:
 #   python ThirdParty/GLWidgets/Tools/UpdateCatalog.py --language <code> --catalog GLEditor/Translations/<code>.json #          GLEditor/Source ThirdParty/GLWidgets/Library/Source ThirdParty/GLWidgets/Library/Include
 file(GLOB FGGLED_CATALOGS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Translations/*.json)
-file(GLOB FGGLED_NODE_CATALOGS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Core/Translations/*.json)
+get_filename_component(FGGLED_FLOWGRAPH_DIR "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
+file(GLOB FGGLED_NODE_CATALOGS CONFIGURE_DEPENDS "${FGGLED_FLOWGRAPH_DIR}/Core/Translations/*.json")
 set(FGGLED_CATALOG_LIST "")
 foreach(catalog ${FGGLED_CATALOGS})
     list(APPEND FGGLED_CATALOG_LIST "editor=${catalog}")
@@ -29,8 +30,8 @@ set(FGGLED_ICONS new open save save-as exit undo redo cut copy paste duplicate d
     toolbar move-up move-down variable local-variable struct dock-float dock-dock dock-close tabbar-hide output-log compile-results profiler)
 set(FGGLED_ICON_FILES "")
 foreach(icon ${FGGLED_ICONS})
-    list(APPEND FGGLED_CATALOG_LIST "icon=${CMAKE_SOURCE_DIR}/Editor/Resources/Icons/${icon}.svg")
-    list(APPEND FGGLED_ICON_FILES ${CMAKE_SOURCE_DIR}/Editor/Resources/Icons/${icon}.svg)
+    list(APPEND FGGLED_CATALOG_LIST "icon=${FGGLED_FLOWGRAPH_DIR}/Editor/Resources/Icons/${icon}.svg")
+    list(APPEND FGGLED_ICON_FILES "${FGGLED_FLOWGRAPH_DIR}/Editor/Resources/Icons/${icon}.svg")
 endforeach()
 list(JOIN FGGLED_CATALOG_LIST "|" FGGLED_CATALOG_ARG)        # (a list through a command line)
 set(FGGLED_EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/EmbeddedCatalogs.cpp)
