@@ -432,6 +432,7 @@ public:
     void command(Task& task, Command cmd);
     // Pause every task before its next node (also those that have not started yet).
     void pauseNext() { pauseAll_ = true; }
+    void cancelPause() { pauseAll_ = false; }
 
     bool shouldBreak(Task& task, const CompiledGraph& graph, const CompiledNode& node) override;
     void onExecLink(Task& task, const CompiledGraph& graph, int fromNode, int execOutOrdinal, int toNode) override;

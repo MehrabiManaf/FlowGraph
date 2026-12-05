@@ -319,6 +319,7 @@ void RunSession::detach() {
     if (state_ == RunState::Paused && handle_) stopped.push_back(handle_);
     fg::DebugHooks* previous = previousHooks_;
     ax->inspect([&](fg::Executor& ex) {
+        dbg->cancelPause();
         for (auto h : stopped)
             if (auto t = ex.task(h)) {
                 dbg->command(*t, fg::Debugger::Command::Continue);

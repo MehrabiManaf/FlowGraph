@@ -27,6 +27,12 @@ class Widget;
 
 namespace fged::gl {
 
+struct EmbeddedPreview {
+    std::function<void()> open;
+    std::function<void()> close;
+    std::function<void()> revealDebugger;
+};
+
 // For a host-owned document, Save applies the edit to the host (empty result on success).
 // The debugger attaches to the executor currently processing that document.
 struct EmbeddedHost {
@@ -36,6 +42,8 @@ struct EmbeddedHost {
     std::function<void(const std::string& language, fg::Translations& nodes)> loadNodeTexts;
     // An attached, empty vertical container owned by the host. It must outlive the Studio.
     glw::Widget* page = nullptr;
+    // A host-owned run. The host attaches the debugger when it opens its preview.
+    std::optional<EmbeddedPreview> preview;
 };
 
 struct StudioOptions {

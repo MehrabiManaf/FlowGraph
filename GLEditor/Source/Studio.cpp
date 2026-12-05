@@ -678,17 +678,20 @@ struct Studio::Impl {
         runAction = action(tr("&Run"), [this] {
             if (run->state() == core::RunState::Paused)
                 run->resume();
-            else if (!run->isActive())
+            else if (!run->isActive() || hasPreview())
                 startRun();
         }, {Key::F5});
         pauseAction = action(tr("&Pause"), [this] { run->pause(); }, {Key::F6});
         runPauseAction = action(tr("&Run"), [this] {
-            if (run->state() == core::RunState::Running || run->state() == core::RunState::Waiting)
+            if (!hasPreview() && (run->state() == core::RunState::Running || run->state() == core::RunState::Waiting))
                 run->pause();
             else
                 runAction->trigger();
         });          // (no shortcut of its own: F5 and F6 are the menu's)
-        stopAction = action(tr("S&top"), [this] { run->stop(); }, {Key::F5, glw::platform::KeyModifiers::Shift});
+        stopAction = action(tr("S&top"), [this] {
+            if (hasPreview()) options.embedded->preview->close();
+            else run->stop();
+        }, {Key::F5, glw::platform::KeyModifiers::Shift});
         stepOverAction = action(tr("Step &Over"), [this] { run->stepOver(); }, {Key::F10});
         stepIntoAction = action(tr("Step &Into"), [this] { run->stepInto(); }, {Key::F11});
         stepOutAction = action(tr("Step O&ut"), [this] { run->stepOut(); }, {Key::F11, glw::platform::KeyModifiers::Shift});
@@ -1029,6 +1032,8 @@ struct Studio::Impl {
             }
             showPanel("debugger");
             status->showMessage(tr("Paused at '{graph}'").arg("graph", graph), 5s);
+            if (hasPreview() && options.embedded->preview->revealDebugger)
+                options.embedded->preview->revealDebugger();
         });
         run->resumed.connect([this] {
             for (GraphView* g : graphViews())
@@ -1060,8 +1065,15 @@ struct Studio::Impl {
         });
     }
 
+    bool hasPreview() const { return options.embedded && options.embedded->preview.has_value(); }
+
     void startRun() {
+        if (hasPreview()) {
+            options.embedded->preview->open();
+            return;
+        }
         if (options.embedded) {
+            if (!options.embedded->debugTarget) return;
             if (doc.isDirty()) {
                 status->showMessage(tr("Save the script before attaching."), 4s);
                 return;
@@ -1175,25 +1187,29 @@ struct Studio::Impl {
         const bool active = state != core::RunState::Idle, paused = state == core::RunState::Paused;
         const bool stopping = state == core::RunState::Stopping;
         if (runAction) {
-            const auto idleAction = options.embedded ? tr("Attach") : tr("&Run");
+            const bool previews = hasPreview();
+            const bool attaches = options.embedded && options.embedded->debugTarget && !previews;
+            const auto idleAction = previews ? tr("Preview") : options.embedded ? tr("Attach") : tr("&Run");
             runAction->setText(paused ? tr("&Continue") : idleAction);
             if (options.embedded) {
-                stopAction->setText(tr("Detach"));
-                stopAction->setIcon(studioIcon("detach"));
-                runAction->setIcon(studioIcon(paused ? "continue" : "attach"));
+                stopAction->setText(previews ? tr("Close Preview") : tr("Detach"));
+                stopAction->setIcon(studioIcon(previews ? "stop" : "detach"));
+                runAction->setIcon(studioIcon(!paused && attaches ? "attach" : "continue"));
             }
-            runAction->setEnabled(!active || paused);
+            const bool canStart = previews || !options.embedded || attaches;
+            runAction->setEnabled(!stopping && (paused || previews || (!active && canStart)));
             pauseAction->setEnabled(active && !paused && !stopping);
             stopAction->setEnabled(active && !stopping);
             stepOverAction->setEnabled(paused);
             stepIntoAction->setEnabled(paused);
             stepOutAction->setEnabled(paused);
             // the toolbar's: Pause while it runs, Continue while it is paused, Run otherwise
-            const bool pauses = active && !paused && !stopping;
-            runPauseAction->setEnabled(!stopping);
+            const bool pauses = !previews && active && !paused && !stopping;
+            runPauseAction->setEnabled(!stopping && (active || canStart));
             runPauseAction->setText(pauses ? tr("&Pause") : paused ? tr("&Continue") : idleAction);
-            runPauseAction->setToolTip(pauses ? tr("Pause (F6)") : paused ? tr("Continue (F5)") : options.embedded ? tr("Attach") : tr("Run (F5)"));
-            runPauseAction->setIcon(studioIcon(pauses ? "interrupt" : paused || !options.embedded ? "continue" : "attach"));
+            runPauseAction->setToolTip(pauses ? tr("Pause (F6)") : paused ? tr("Continue (F5)") :
+                                      options.embedded ? idleAction : tr("Run (F5)"));
+            runPauseAction->setIcon(studioIcon(pauses ? "interrupt" : !paused && attaches ? "attach" : "continue"));
         }
         switch (state) {
         case core::RunState::Idle: runState->setText(tr("Idle")); break;
