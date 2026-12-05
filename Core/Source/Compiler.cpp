@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <functional>
 #include <set>
+#include <string_view>
 
 namespace fg {
 
@@ -43,6 +44,10 @@ struct Work {
     std::vector<CompiledPin> pins;
 };
 
+bool accessesObject(const PinDef& pin, const TypeDesc* type) {
+    return (pin.access == PinAccess::Read || pin.access == PinAccess::Modify) && type && type->isClass();
+}
+
 void resolvePins(const TypeScope& types, Work& w) {
     const Registry& reg = types.registry();
     w.pins.clear();
@@ -75,7 +80,7 @@ void resolvePins(const TypeScope& types, Work& w) {
         }
         cp.type = types.resolveType(e.substitute(eff));
         if (!cp.type) cp.type = reg.tAny();
-        if (pd.access != PinAccess::Value && (cp.type->isContainer() || cp.type->isStruct())) {   // the node refers to what it is connected to
+        if (pd.access != PinAccess::Value && (cp.type->isContainer() || cp.type->isStruct() || accessesObject(pd, cp.type))) {
             cp.byRef = true;
             if (pd.access == PinAccess::Read) cp.isConst = true;
         }
@@ -200,6 +205,7 @@ struct GraphCompiler {
         const Graph& g = script.graphs[gi];
         CompiledGraph& cg = prog.graphs[gi];
         NodeBuildCtx bctx{reg, &script, &g, &types};
+        constexpr std::string_view hostVariablePrefix = Registry::hostVariablePrefix;
 
         std::vector<Work> work(g.nodes.size());
         for (size_t i = 0; i < g.nodes.size(); ++i) {
@@ -210,6 +216,8 @@ struct GraphCompiler {
             w.args = n.typeArgs;
             if (!w.def) {
                 if (n.def.rfind("event:", 0) == 0) diag(Severity::Error, g.name, n.id, "This application does not provide the event '" + n.def.substr(6) + "'");
+                else if (n.def.starts_with(hostVariablePrefix))
+                    diag(Severity::Error, g.name, n.id, "Host reference '" + n.def.substr(hostVariablePrefix.size()) + "' is unavailable");
                 else diag(Severity::Error, g.name, n.id, "Unknown node type '" + n.def + "' (missing plugin?)");
             } else {
                 w.raw = collectPinDefs(n, *w.def, reg, &script, &g, &types);
@@ -237,6 +245,12 @@ struct GraphCompiler {
             }
             Work& fw = work[static_cast<size_t>(fi->second)];
             Work& tw = work[static_cast<size_t>(ti->second)];
+            if (!fw.def && tw.def && fw.node->def.starts_with(hostVariablePrefix)) {
+                const int input = pinIndex(tw.pins, c.toPin, PinDir::In);
+                if (input < 0 || !accessesObject(tw.raw[static_cast<size_t>(input)], tw.pins[static_cast<size_t>(input)].type))
+                    diag(Severity::Error, g.name, c.toNode, "Input '" + c.toPin + "' refers to unavailable host reference '" +
+                         fw.node->def.substr(hostVariablePrefix.size()) + "'");
+            }
             if (!fw.def || !tw.def) continue;
             int fp = pinIndex(fw.pins, c.fromPin, PinDir::Out);
             int tp = pinIndex(tw.pins, c.toPin, PinDir::In);
@@ -382,7 +396,7 @@ struct GraphCompiler {
             }
         }
 
-        validate(gi);
+        validate(gi, work);
     }
 
     // ------------------------------------------------------------------ references
@@ -529,7 +543,7 @@ struct GraphCompiler {
         return {};
     }
 
-    void validate(size_t gi) {
+    void validate(size_t gi, const std::vector<Work>& work) {
         const Graph& g = script.graphs[gi];
         CompiledGraph& cg = prog.graphs[gi];
         auto isConstParam = [&](const CompiledNode& v) {
@@ -537,6 +551,13 @@ struct GraphCompiler {
         };
         for (auto& cn : cg.nodes) {
             if (!cn.def) continue;
+            const auto& declarations = work[static_cast<size_t>(cn.index)].raw;
+            for (const int input : cn.dataIn) {
+                const size_t index = static_cast<size_t>(input);
+                const auto& pin = cn.pins[index];
+                if (!pin.connected && accessesObject(declarations[index], pin.type))
+                    diag(Severity::Error, g.name, cn.id, "Input '" + pin.name + "' requires a connected object reference");
+            }
             // by-reference arguments must be variables
             if (cn.op == NodeOp::CallFunction && cn.resolved >= 0) {
                 for (size_t i = 0; i < cn.dataIn.size(); ++i) {

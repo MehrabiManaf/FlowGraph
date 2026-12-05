@@ -35,6 +35,7 @@ namespace fged::gl {
 // "global|name" / "local|name" for a variable.
 inline constexpr const char* functionDragFormat = "flowgraph/function";
 inline constexpr const char* variableDragFormat = "flowgraph/variable";
+inline constexpr const char* hostVariableDragFormat = "flowgraph/host-variable";
 
 class MyScriptPanel final : public glw::Widget {
 public:
@@ -64,6 +65,7 @@ public:
     void setOnEventChosen(std::function<void(const std::string&, fg::NodeId, bool show)> handler) { onEventChosen_ = std::move(handler); }
     void setOnSelectionChanged(std::function<void()> handler) { onSelectionChanged_ = std::move(handler); }
     void setOnMessage(std::function<void(glw::LocalizedText)> handler) { onMessage_ = std::move(handler); }
+    void setOnFindHostReferences(std::function<void(const std::string&)> handler) { onFindHostReferences_ = std::move(handler); }
     // Find References chosen in a member's menu: what refers to it (an event: its handlers; `name` the event's).
     void setOnFindReferences(std::function<void(core::Member, const std::string& owner, const std::string& name)> handler) {
         onFindReferences_ = std::move(handler);
@@ -102,6 +104,7 @@ private:
     glw::SearchField* search_ = nullptr;
     glw::Button* addButton_ = nullptr;          // beside the search: a menu of what can be added
     std::vector<std::unique_ptr<Section>> sections_;            // events, functions, variables, locals, structs
+    Section* hostVariables_ = nullptr;
     std::optional<Selection> selected_;
     std::string shown_;                 // the signature of what the tables show
     bool rebuilt_ = false;              // once: its sections close and open eased from then on
@@ -113,6 +116,7 @@ private:
     std::function<void(const std::string&, fg::NodeId, bool)> onEventChosen_;
     std::function<void()> onSelectionChanged_;
     std::function<void(glw::LocalizedText)> onMessage_;
+    std::function<void(const std::string&)> onFindHostReferences_;
     std::function<void(core::Member, const std::string&, const std::string&)> onFindReferences_;
 };
 

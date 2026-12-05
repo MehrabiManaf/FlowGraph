@@ -527,6 +527,7 @@ struct Studio::Impl {
             }
             showReferences(target);
         });
+        myScript->setOnFindHostReferences([this](const std::string& id) { showReferences({fg::RefTarget::Kind::Definition, id, {}}); });
         // the debugger: the call stack, the variables and the watches of the run (the session made for it now)
         run = std::make_unique<core::RunSession>(doc, uiThread);
         auto debugPanel = std::make_unique<DebugPanel>(doc, *run);

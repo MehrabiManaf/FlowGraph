@@ -468,7 +468,55 @@ std::unique_ptr<NodeDef> Registry::takeFunction(const std::string& id) {
     return takeGenerated("fn:" + id);
 }
 
+void Registry::addHostVariable(const std::string& key, const std::string& label, const std::string& type,
+                               std::function<Value(Instance&)> read, const std::string& typeLabel) {
+    std::lock_guard lock(typeMu_);
+    const auto id = hostVariablePrefix + key;
+    if (plugin_ || key.empty() || !read || nodes_.contains(id))
+        throw std::logic_error("Cannot register host variable '" + key + "'");
+    auto node = std::make_unique<NodeDef>();
+    node->id = id;
+    node->title = label;
+    node->category = "Form Controls";
+    node->keywords = key;
+    node->source = source_;
+    node->style = NodeStyle::Variable;
+    node->pure = true;
+    node->pins = {dataOut("Value", type)};
+    node->pins.front().doc = typeLabel;
+    node->run = [read = std::move(read)](NodeCtx& context) { context.out(0, read(context.instance())); };
+    nodes_.emplace(id, std::move(node));
+}
+
+bool Registry::renameHostVariable(const std::string& key, const std::string& label) {
+    std::lock_guard lock(typeMu_);
+    const auto node = nodes_.find(hostVariablePrefix + key);
+    if (plugin_ || node == nodes_.end() || node->second->title == label) return false;
+    node->second->title = label;
+    return true;
+}
+
+std::unique_ptr<NodeDef> Registry::takeHostVariable(const std::string& key) {
+    std::lock_guard lock(typeMu_);
+    const auto node = nodes_.find(hostVariablePrefix + key);
+    if (plugin_ || node == nodes_.end()) return {};
+    auto removed = std::move(node->second);
+    nodes_.erase(node);
+    return removed;
+}
+
+std::vector<const NodeDef*> Registry::hostVariables() const {
+    std::lock_guard lock(typeMu_);
+    std::vector<const NodeDef*> result;
+    for (auto node = nodes_.lower_bound(hostVariablePrefix);
+         node != nodes_.end() && node->first.starts_with(hostVariablePrefix); ++node)
+        result.push_back(node->second.get());
+    return result;
+}
+
 NodeDef& Registry::addNode(NodeDef def) {
+    if (def.id.starts_with(hostVariablePrefix))
+        throw std::logic_error("Use addHostVariable for host references");
     if (plugin_ && def.op == NodeOp::Event)
         throw std::logic_error("it adds the event node '" + def.id + "': events are declared by the application that raises them");
     std::lock_guard lk(typeMu_);
@@ -526,6 +574,7 @@ void Registry::rebuildGenerated() const {
         nd.doc = fd->doc;
         nd.keywords = fd->keywords;
         nd.source = fd->source;
+        nd.userCreatable = fd->userCreatable;
         const bool latent = fd->latent && fd->start;
         const bool pure = fd->pure && !latent;           // a pure node cannot wait (makePure() of an asynchronous function is ignored)
         nd.pure = pure;
@@ -539,6 +588,7 @@ void Registry::rebuildGenerated() const {
         }
         if (fd->isMethod()) {
             PinDef t = dataIn("Target", fd->owner->name);
+            t.access = fd->isConst ? PinAccess::Read : PinAccess::Modify;
             t.doc = "The object the method is called on";
             nd.pins.push_back(t);
         }
@@ -590,7 +640,7 @@ void Registry::rebuildGenerated() const {
                 g.source = td->source;
                 g.pure = true;
                 g.style = NodeStyle::Pure;
-                g.pins.push_back(dataIn("Target", td->name));
+                g.pins.push_back(reads(dataIn("Target", td->name)));
                 g.pins.push_back(dataOut(p.name, p.type->name));
                 g.run = [pd](NodeCtx& c) {
                     auto* h = c.in(0).objectPtr();
@@ -608,7 +658,7 @@ void Registry::rebuildGenerated() const {
                     s.mutatesFirstInput = true;
                     s.pins.push_back(execIn());
                     s.pins.push_back(execOut());
-                    s.pins.push_back(dataIn("Target", td->name));
+                    s.pins.push_back(modifies(dataIn("Target", td->name)));
                     s.pins.push_back(dataIn(p.name, p.type->name, defaultValue(p.type)));
                     s.run = [pd](NodeCtx& c) {
                         auto* h = c.in(0).objectPtr();

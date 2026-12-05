@@ -21,6 +21,7 @@ namespace fg {
 
 template <class T> class ClassBuilder;
 template <class E> class EnumBuilder;
+class Instance;
 
 // An event the host raises (BeginPlay, Tick, ...). Scripts get one entry node per declared event.
 struct EventDesc {
@@ -90,6 +91,13 @@ public:
     // Keep the returned definition alive while programs compiled with it are still in use.
     std::unique_ptr<NodeDef> takeTransientEvent(const std::string& name);
     std::unique_ptr<NodeDef> takeFunction(const std::string& id);
+    // A typed, read-only reference provided by the host. The key stays stable when its label changes.
+    static constexpr const char* hostVariablePrefix = "hostvar:";
+    void addHostVariable(const std::string& key, const std::string& label, const std::string& type,
+                         std::function<Value(Instance&)> read, const std::string& typeLabel = {});
+    bool renameHostVariable(const std::string& key, const std::string& label);
+    std::unique_ptr<NodeDef> takeHostVariable(const std::string& key);
+    std::vector<const NodeDef*> hostVariables() const;
     // Register a completely custom node definition.
     NodeDef& addNode(NodeDef def);
 

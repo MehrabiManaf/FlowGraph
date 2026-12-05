@@ -412,6 +412,18 @@ TEST(reflection_methods_properties_and_inheritance) {
     CHECK_EQ(inst.getVariable("Said").toString(), std::string("Woof"));     // virtual dispatch through the base method
     auto dog = rt.registry().unwrap<Dog>(inst.getVariable("Pet"));
     CHECK(dog && dog->fetched == 3);
+
+    const auto* compiledGraph = prog->findGraph(g.name);
+    const auto* constTarget = compiledGraph->findNode(speak)->findPin("Target", PinDir::In, PinKind::Data);
+    const auto* target = compiledGraph->findNode(fetch)->findPin("Target", PinDir::In, PinKind::Data);
+    CHECK(constTarget && constTarget->byRef && constTarget->isConst);
+    CHECK(target && target->byRef && !target->isConst);
+    std::erase_if(g.connections, [&](const Connection& c) { return c.toNode == fetch && c.toPin == "Target"; });
+    const auto disconnected = rt.compile(s);
+    CHECK(!disconnected->ok());
+    CHECK(std::ranges::any_of(disconnected->diagnostics, [&](const Diagnostic& d) {
+        return d.severity == Diagnostic::Severity::Error && d.node == fetch && d.message.find("Target") != std::string::npos;
+    }));
 }
 
 TEST(host_event_with_arguments_and_generics) {
@@ -1010,6 +1022,34 @@ TEST(palette_search_and_pin_filter) {
     Node& n = instantiate(g, vars[0], 5, 6);
     CHECK_EQ(n.def, std::string("var.get"));
     CHECK_EQ(n.prop("name"), std::string("Score"));
+}
+
+TEST(make_array_palette_starts_with_one_element) {
+    TestRuntime rt;
+    Script s;
+    auto& g = s.addFunction("Arrays", {}, {{"Single", "array<int>"}, {"Existing", "array<int>"}});
+    const auto templates = buildPalette({rt.registry(), &s, &g});
+    const auto entry = std::ranges::find(templates, "array.make", &NodeTemplate::defId);
+    CHECK(entry != templates.end());
+    if (entry == templates.end()) return;
+    CHECK_EQ(entry->pins.size(), size_t(2));
+
+    const auto ret = g.nodes[1].id;
+    auto& single = instantiate(g, *entry, 0, 0);
+    single.defaults["[0]"] = Value(42);
+    link(g, single.id, "Array", ret, "Single");
+    auto& legacy = g.addNode("array.make");
+    legacy.defaults["[0]"] = Value(11);
+    legacy.defaults["[1]"] = Value(22);
+    link(g, legacy.id, "Array", ret, "Existing");
+    Instance instance(build(rt, s));
+    const auto result = instance.callFunction("Arrays");
+    CHECK(result.ok && result.returns.size() == 2);
+    if (!result.ok || result.returns.size() != 2) return;
+    const auto* one = result.returns[0].arrayPtr();
+    const auto* two = result.returns[1].arrayPtr();
+    CHECK(one && one->items.size() == 1 && one->items.front().toInt() == 42);
+    CHECK(two && two->items.size() == 2 && two->items.back().toInt() == 22);
 }
 
 TEST(inspect_values_and_frames) {

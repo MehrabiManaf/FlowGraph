@@ -49,6 +49,7 @@ struct FunctionDesc {
     bool latent = false;
     std::function<Value(Value* args)> invoke;
     std::function<PendingCall(Value* args)> start;     // latent functions only
+    bool userCreatable = true;
 
     bool isMethod() const { return owner != nullptr; }
     FunctionDesc& makePure(bool p = true) { pure = p; return *this; }

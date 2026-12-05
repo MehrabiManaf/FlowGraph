@@ -151,7 +151,8 @@ void GraphView::openPalette(glw::Point at, const core::PinEnd* from) {
 // ---- what is dropped on it ----
 
 glw::DropAction GraphView::onDragOver(const glw::DragEvent& event) {
-    const bool ours = event.data.format == functionDragFormat || event.data.format == variableDragFormat;
+    const bool ours = event.data.format == functionDragFormat || event.data.format == variableDragFormat ||
+                      event.data.format == hostVariableDragFormat;
     return ours ? glw::DropAction::Copy : glw::DropAction::None;
 }
 
@@ -168,6 +169,20 @@ glw::DropAction GraphView::onDrop(const glw::DragEvent& event) {
         if (const fg::NodeId made = edits_.addCall(event.data.content, at.x, at.y, label, step)) {
             if (link)
                 edits_.insertIntoLink(*link, made, label, step);
+            select({made});
+            focus();
+        }
+        return glw::DropAction::Copy;
+    }
+    if (event.data.format == hostVariableDragFormat) {
+        const auto* definition = registry().findNode(event.data.content);
+        if (!definition || !definition->id.starts_with(fg::Registry::hostVariablePrefix)) return glw::DropAction::None;
+        const auto to = dataInputAt(dropped);
+        const bool connected = to.valid() && (to.wildcard || registry().canConnect(doc_.types()->typeOrAny(definition->pins.front().type), to.type));
+        if (connected)
+            if (const auto target = pinPoint(to.node, to.pin, fg::PinDir::In)) at = {target->x - 200, target->y - 14};
+        const fg::NodeTemplate entry{.defId = definition->id, .pins = definition->pins};
+        if (const auto made = edits_.addNode(entry, at.x, at.y, connected ? &to : nullptr, words(tr("Add Get variable")))) {
             select({made});
             focus();
         }
@@ -204,21 +219,20 @@ glw::DropAction GraphView::onDrop(const glw::DragEvent& event) {
     return glw::DropAction::Copy;
 }
 
-bool GraphView::getInto(const std::string& scope, const std::string& name, glw::Point at, const std::string& step) {
-    // the input under the point
-    NodeView* view = nullptr;
-    std::optional<NodeView::PinHit> pin;
+core::PinEnd GraphView::dataInputAt(glw::Point at) const {
+    core::PinEnd result;
     for (const auto& [id, v] : nodes_) {
         if (!itemRect(*v).inflated(4).contains(at))
             continue;
         if (const std::optional<NodeView::PinHit> hit = v->pinAt(at - itemPosition(*v)); hit && hit->dir == fg::PinDir::In && hit->kind == fg::PinKind::Data) {
-            view = v;
-            pin = hit;
+            result = core::PinEnd::of(v->compiled(), hit->name, fg::PinDir::In);
         }
     }
-    if (!view || !pin)
-        return false;
-    const core::PinEnd to = core::PinEnd::of(view->compiled(), pin->name, fg::PinDir::In);
+    return result;
+}
+
+bool GraphView::getInto(const std::string& scope, const std::string& name, glw::Point at, const std::string& step) {
+    const auto to = dataInputAt(at);
     // the variable's type, and whether it fits the input
     const fg::Script& s = doc_.script();
     const fg::VariableDecl* variable = nullptr;

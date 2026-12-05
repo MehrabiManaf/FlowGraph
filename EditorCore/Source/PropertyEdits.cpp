@@ -395,13 +395,15 @@ std::string PropertyEdits::addCustomPin(const std::string& graph, fg::NodeId nod
     if (!n)
         return {};
     const auto& list = inputs ? n->inputs : n->outputs;
+    const auto* definition = doc_.registry().findNode(n->def);
+    const std::string type = inputs && definition && !definition->customInputType.empty() ? definition->customInputType : "any";
     const std::string name = freeName(inputs ? "Input" : "Output", [&](const std::string& x) {
         return fixed.count(x) > 0 || std::any_of(list.begin(), list.end(), [&](const fg::ParamDecl& p) { return p.name == x; });
     });
     doc_.edit(label, [&](fg::Script& s) {
         if (fg::Graph* gr = s.findGraph(graph))
             if (fg::Node* nn = gr->findNode(node))
-                (inputs ? nn->inputs : nn->outputs).push_back({name, "any", false, false, fg::Value()});
+                (inputs ? nn->inputs : nn->outputs).push_back({name, type, false, false, fg::Value()});
     });
     return name;
 }

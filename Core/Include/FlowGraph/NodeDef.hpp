@@ -22,8 +22,8 @@ enum class PinDir : uint8_t { In, Out };
 // not affected, so the same annotation serves "array<T>" pins and "T" pins that may or may not resolve to a container.
 enum class PinAccess : uint8_t {
     Value,      // an ordinary value
-    Read,       // input: reads the connected container without copying it - a const reference
-    Modify,     // input: modifies the connected container in place - a reference
+    Read,       // input: reads the connected value in place - a const reference
+    Modify,     // input: modifies the connected value in place - a reference
     Alias,      // output: refers to a container that exists elsewhere (an element, a variable, an input) instead of a new one - a reference
 };
 
@@ -142,6 +142,7 @@ struct NodeDef {
     // after the fixed ones). Definitions without these flags are not affected in any way.
     bool customInputs = false;
     bool customOutputs = false;
+    std::string customInputType;       // initial type of a user-added input; empty means any
     bool userCreatable = true;        // shown in the palette
     // Its string inputs are for showing any value (Print String). Every value converts to a string, but the palette offers that
     // conversion only for bool / int / float; for the other types (a class, an enum, a container) only on nodes with this flag.

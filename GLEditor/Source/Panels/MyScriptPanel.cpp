@@ -169,6 +169,7 @@ private:
 struct MyScriptPanel::Section {
     core::Member member = core::Member::Function;
     bool events = false;                    // the events the event graphs handle (none renamed, added, dragged)
+    bool hostVariables = false;
     glw::CollapsiblePanel* panel = nullptr;
     glw::TableView* table = nullptr;
     std::shared_ptr<MemberModel> model;
@@ -278,13 +279,14 @@ MyScriptPanel::MyScriptPanel(core::Document& doc) : doc_(doc), edits_(doc) {
     auto list = std::make_unique<glw::Widget>();
     glw::Widget& column = *list;
     column.setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 4.0f));
-    const auto section = [&](glw::LocalizedText title, core::Member member, bool events, bool adds) {
+    const auto section = [&](glw::LocalizedText title, core::Member member, bool events, bool adds, bool hostVariables = false) {
         auto s = std::make_unique<Section>();
         s->member = member;
         s->events = events;
+        s->hostVariables = hostVariables;
         // what is not a function, an event: what it is, in a second column
         const bool details = member == core::Member::Variable || member == core::Member::Local || member == core::Member::Struct;
-        s->model = std::make_shared<MemberModel>(!events, details);
+        s->model = std::make_shared<MemberModel>(!events && !hostVariables, details);
         auto panel = std::make_unique<glw::CollapsiblePanel>(glw::CollapsiblePanel::Props{.title = std::move(title), .expanded = true});
         if (adds) {
             auto plus = std::make_shared<glw::Action>(glw::LocalizedText(), [this, member] { addMember(member); });
@@ -324,8 +326,10 @@ MyScriptPanel::MyScriptPanel(core::Document& doc) : doc_(doc), edits_(doc) {
         s->panel = &column.add(std::move(panel));
         s->panel->addContent(std::make_unique<SectionTable>(*this, *raw, std::move(table)));
         sections_.push_back(std::move(s));
+        return raw;
     };
     section(tr("Event Graphs"), core::Member::EventGraph, true, false);
+    hostVariables_ = section(tr("Form Controls"), core::Member::Variable, false, false, true);
     section(tr("Functions"), core::Member::Function, false, true);
     section(tr("Variables"), core::Member::Variable, false, true);
     section(tr("Local Variables"), core::Member::Local, false, true);
@@ -401,6 +405,8 @@ std::string MyScriptPanel::signature() const {
     }
     for (const fg::VariableDecl& v : s.variables)
         sig += "v:" + v.name + ":" + v.type + "\n";
+    for (const auto* variable : doc_.registry().hostVariables())
+        sig += "h:" + variable->id + ":" + variable->title + "\n";
     for (const fg::StructDecl& st : s.structs) {
         sig += "s:" + st.name;
         for (const fg::FieldDecl& f : st.fields)
@@ -412,7 +418,7 @@ std::string MyScriptPanel::signature() const {
 
 MyScriptPanel::Section* MyScriptPanel::sectionOf(core::Member member) const {
     for (const auto& s : sections_) {
-        if (s->member == member)
+        if (s->member == member && !s->hostVariables)
             return s.get();
     }
     return nullptr;
@@ -423,7 +429,13 @@ void MyScriptPanel::rebuild() {
     const fg::Script& s = doc_.script();
     const fg::Registry& reg = doc_.registry();
     const auto types = doc_.types();
-    std::vector<Entry> events, functions, variables, locals, structs;
+    std::vector<Entry> events, functions, variables, locals, structs, hostVariables;
+    for (const auto* variable : reg.hostVariables()) {
+        const auto& output = variable->pins.front();
+        const auto label = output.doc.empty() ? output.type : words(tr(output.doc));
+        hostVariables.push_back({.name = variable->title, .detail = label, .color = rgb(reg.typeColor(types->typeOrAny(output.type))),
+                                 .dragFormat = hostVariableDragFormat, .dragContent = variable->id});
+    }
     for (const fg::Graph& g : s.graphs) {
         if (g.kind == fg::GraphKind::Function) {
             functions.push_back({.name = g.name, .color = headerColor(fg::NodeStyle::Function), .dragFormat = functionDragFormat, .dragContent = g.name});
@@ -465,14 +477,16 @@ void MyScriptPanel::rebuild() {
     sectionOf(core::Member::Variable)->model->set(std::move(variables));
     sectionOf(core::Member::Local)->model->set(std::move(locals));
     sectionOf(core::Member::Struct)->model->set(std::move(structs));
+    hostVariables_->model->set(std::move(hostVariables));
+    hostVariables_->panel->setVisible(!hostVariables_->model->rows.empty());
     // a section with nothing in it: closed, not to be opened (what it had chosen comes back when it has rows again)
     for (const auto& section : sections_)
         section->panel->setExpandable(!section->model->rows.empty(), rebuilt_);
     rebuilt_ = true;
     // a variable's name: at least as wide as the widest (as the Details' tables), its type giving way first
     if (const glw::UiContext* ui = context())
-        for (core::Member member : {core::Member::Variable, core::Member::Local}) {
-            Section& section = *sectionOf(member);
+        for (Section* variableSection : {sectionOf(core::Member::Variable), sectionOf(core::Member::Local), hostVariables_}) {
+            Section& section = *variableSection;
             float widest = glw::TableView::minimumColumnWidth;
             for (const Entry& e : section.model->rows) {
                 const glw::text::TextLayout text(e.name, glw::text::TextStyle{{&ui->fonts.defaultFont()}, ui->theme.fontSize});
@@ -570,6 +584,11 @@ void MyScriptPanel::selected(Section& section) {
     }
     selecting_ = false;
     const Entry& entry = section.model->rows[*row];
+    if (section.hostVariables) {
+        selected_.reset();
+        if (onSelectionChanged_) onSelectionChanged_();
+        return;
+    }
     if (section.events) {
         selected_.reset();
         if (onEventChosen_)
@@ -598,6 +617,13 @@ void MyScriptPanel::menu(Section& section, std::size_t row, glw::Point at) {
     if (row >= section.model->rows.size())
         return;
     const Entry entry = section.model->rows[row];
+    if (section.hostVariables) {
+        if (onFindHostReferences_)
+            glw::showContextMenu(*section.table, at, {{.text = tr("Find References"), .onTriggered = [this, id = entry.dragContent] {
+                onFindHostReferences_(id);
+            }}});
+        return;
+    }
     Section* s = &section;
     std::vector<glw::MenuItem> items;
     if (section.events) {

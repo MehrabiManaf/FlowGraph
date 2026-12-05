@@ -953,6 +953,15 @@ void registerContainers(Registry& r) {
             for (int i = 0; i < count; ++i) pins.push_back(dataIn("[" + std::to_string(i) + "]", "T"));
             pins.push_back(dataOut("Array", "array<T>"));
         };
+        d.expand = [pins = d.dynamicPins](const NodeBuildCtx& ctx, std::vector<NodeTemplate>& out) {
+            // Existing nodes without a stored count keep their original two elements.
+            NodeTemplate entry;
+            entry.props["count"] = "1";
+            Node probe;
+            probe.props = entry.props;
+            pins(probe, ctx, entry.pins);
+            out.push_back(std::move(entry));
+        };
         d.run = [](NodeCtx& c) {
             auto a = std::make_shared<ArrayData>();
             // the element type of the output (array<T>, as the compiler resolved it: also a struct of the script)
