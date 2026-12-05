@@ -393,17 +393,28 @@ std::vector<const FunctionDesc*> Registry::functions() const {
 }
 
 EventDesc& Registry::addEvent(const std::string& name, std::vector<std::pair<std::string, std::string>> params) {
+    return registerEvent(name, params, false);
+}
+
+EventDesc& Registry::addTransientEvent(const std::string& name, std::vector<std::pair<std::string, std::string>> params) {
+    return registerEvent(name, params, true);
+}
+
+EventDesc& Registry::registerEvent(const std::string& name, const std::vector<std::pair<std::string, std::string>>& params,
+                                  bool transient) {
     if (plugin_)
         throw std::logic_error("it declares the event '" + name + "': events are declared by the application that raises them, a plugin " +
                                "adds classes, functions, enums and nodes");
+    std::lock_guard lk(typeMu_);
     auto it = eventByName_.find(name);
-    EventDesc* ed;
-    if (it != eventByName_.end()) ed = it->second;
-    else {
+    if (transient && (it != eventByName_.end() || nodes_.contains("event:" + name)))
+        throw std::logic_error("event '" + name + "' is already registered");
+    if (it == eventByName_.end()) {
         events_.emplace_back();
-        ed = &events_.back();
-        eventByName_[name] = ed;
+        it = eventByName_.emplace(name, EventRegistration{&events_.back(), transient}).first;
     }
+    auto* ed = it->second.descriptor;
+    it->second.transient = transient;
     ed->name = name;
     ed->source = source_;
     ed->params.clear();
@@ -420,12 +431,41 @@ EventDesc& Registry::addEvent(const std::string& name, std::vector<std::pair<std
 
 const EventDesc* Registry::findEvent(const std::string& name) const {
     auto it = eventByName_.find(name);
-    return it == eventByName_.end() ? nullptr : it->second;
+    return it == eventByName_.end() ? nullptr : it->second.descriptor;
+}
+
+bool Registry::isTransientEvent(const std::string& name) const {
+    const auto it = eventByName_.find(name);
+    return it != eventByName_.end() && it->second.transient;
 }
 std::vector<const EventDesc*> Registry::events() const {
     std::vector<const EventDesc*> out;
-    for (auto& [n, e] : eventByName_) out.push_back(e);
+    for (auto& [n, e] : eventByName_) out.push_back(e.descriptor);
     return out;
+}
+
+std::unique_ptr<NodeDef> Registry::takeGenerated(const std::string& id) {
+    const auto node = nodes_.find(id);
+    if (node == nodes_.end() || !node->second->generated) return {};
+    auto owned = std::move(node->second);
+    nodes_.erase(node);
+    return owned;
+}
+
+std::unique_ptr<NodeDef> Registry::takeTransientEvent(const std::string& name) {
+    std::lock_guard lk(typeMu_);
+    const auto event = eventByName_.find(name);
+    if (plugin_ || event == eventByName_.end() || !event->second.transient) return {};
+    eventByName_.erase(event);
+    return takeGenerated("event:" + name);
+}
+
+std::unique_ptr<NodeDef> Registry::takeFunction(const std::string& id) {
+    std::lock_guard lk(typeMu_);
+    const auto function = funcById_.find(id);
+    if (function == funcById_.end() || function->second->isMethod()) return {};
+    funcById_.erase(function);
+    return takeGenerated("fn:" + id);
 }
 
 NodeDef& Registry::addNode(NodeDef def) {
@@ -654,8 +694,8 @@ void Registry::rebuildGenerated() const {
     }
 
     // ---- host events
-    for (auto& [name, edp] : eventByName_) {
-        const EventDesc* ed = edp;
+    for (auto& [name, registration] : eventByName_) {
+        const EventDesc* ed = registration.descriptor;
         NodeDef n;
         n.id = "event:" + name;
         n.title = name;

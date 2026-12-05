@@ -70,6 +70,9 @@ public:
     // `coalesceKey` that follow each other quickly share one step (typing in a field).
     void edit(const std::string& label, const std::function<void(fg::Script&)>& fn, EditKind kind = EditKind::Structural,
               const std::string& coalesceKey = {});
+    // Synchronizes an edit made by an embedding host with the script and its undo history.
+    // Undoing a graph edit must not restore references to host objects that no longer exist.
+    void synchronizeHostEdit(const std::function<void(fg::Script&)>& fn);
 
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }

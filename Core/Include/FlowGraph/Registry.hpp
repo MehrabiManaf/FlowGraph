@@ -82,6 +82,14 @@ public:
     // Declare an event the host will raise: addEvent("Tick", {{"DeltaTime", "float"}}). Only the application declares events (it
     // raises them): a plugin that tries is refused (std::logic_error while Runtime::loadPlugin registers it).
     EventDesc& addEvent(const std::string& name, std::vector<std::pair<std::string, std::string>> params = {});
+    // An application may give a dynamic object an event for the lifetime of that object.
+    // Transient events cannot replace an existing declaration.
+    EventDesc& addTransientEvent(const std::string& name, std::vector<std::pair<std::string, std::string>> params = {});
+    bool isTransientEvent(const std::string& name) const;
+    // Withdraw a transient event or a free function on the registry's editing thread.
+    // Keep the returned definition alive while programs compiled with it are still in use.
+    std::unique_ptr<NodeDef> takeTransientEvent(const std::string& name);
+    std::unique_ptr<NodeDef> takeFunction(const std::string& id);
     // Register a completely custom node definition.
     NodeDef& addNode(NodeDef def);
 
@@ -120,6 +128,8 @@ private:
     const uint64_t uid_;
     void ensureBuilt() const;
     void rebuildGenerated() const;
+    std::unique_ptr<NodeDef> takeGenerated(const std::string& id);
+    EventDesc& registerEvent(const std::string& name, const std::vector<std::pair<std::string, std::string>>& params, bool transient);
     TypeDesc* newType(const std::string& name);
     void registerBuiltinTypes();
 
@@ -131,7 +141,11 @@ private:
     std::deque<FunctionDesc> functions_;
     std::map<std::string, FunctionDesc*> funcById_;
     std::deque<EventDesc> events_;
-    std::map<std::string, EventDesc*> eventByName_;
+    struct EventRegistration {
+        EventDesc* descriptor;
+        bool transient;
+    };
+    std::map<std::string, EventRegistration> eventByName_;
     mutable std::map<std::string, std::unique_ptr<NodeDef>> nodes_;
     std::string source_ = "core";
     bool plugin_ = false;                       // a plugin is registering (no events)

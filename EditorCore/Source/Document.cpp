@@ -138,6 +138,24 @@ void Document::edit(const std::string& label, const std::function<void(fg::Scrip
     undoStateChanged();
 }
 
+void Document::synchronizeHostEdit(const std::function<void(fg::Script&)>& fn) {
+    const auto update = [&](std::vector<std::string>& history) {
+        for (auto& text : history) {
+            auto snapshot = fg::Script::parse(text);
+            fn(snapshot);
+            text = snapshot.toText(0);
+        }
+    };
+    update(undo_);
+    update(redo_);
+    lastKey_.clear();
+    fn(script_);
+    markDirty(true);
+    recompile();
+    changed(true);
+    undoStateChanged();
+}
+
 void Document::undo() {
     if (undo_.empty()) return;
     redo_.push_back(script_.toText(0));
