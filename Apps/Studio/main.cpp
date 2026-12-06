@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Abdolmanaf Mehrabi Sisakht
 // SPDX-License-Identifier: GPL-3.0-only
-// flowstudio: FlowGraph Studio, the editor and debugger of the standard applications (the ones `flow` runs), on GLWidgets.
+// flowstudio: FlowGraph Studio, the editor and debugger for command-line scripts and graphical forms.
 //
-//   flowstudio [script.flow] [options]
+//   flowstudio [script.flow | form.flowui] [options]
 //
 // Plugins are loaded like `flow` does: FLOW_PLUGIN_PATH and the plugins folder next to the program. The options are aids
 // for tests and for the pictures of the documentation:
@@ -21,6 +21,11 @@
 #include <FlowGraphGLEditor/Studio.hpp>
 #include <GLWidgets/Widgets/Animation.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
+#include "ProjectBrowser.hpp"
+
+#ifdef FG_STUDIO_FLOWGUI
+#include "FormWorkspace.hpp"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -29,6 +34,7 @@
 #include <exception>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -214,38 +220,81 @@ int main(int argc, char** argv) {
         attachConsole();
     try {
         glw::Application app;
+        const auto pluginPath = (std::filesystem::absolute(pathOf(args.empty() ? std::string() : args[0])).parent_path() / "plugins").u8string();
+        const std::string plugins(pluginPath.begin(), pluginPath.end());
+#ifdef FG_STUDIO_FLOWGUI
+        constexpr bool formsAvailable = true;
+        std::unique_ptr<flowgui::FormWorkspace> form;
+#else
+        constexpr bool formsAvailable = false;
+#endif
+        flowstudio::ProjectBrowser browser(app, formsAvailable);
+        std::unique_ptr<fg::Runtime> scriptRuntime;
+        std::unique_ptr<fged::gl::Studio> scriptEditor;
+        glw::Window* window = nullptr;
+        const auto recent = [&browser](const std::string& path) { browser.remember(path); };
+        const auto openProject = [&](flowstudio::ProjectType type, const std::string& path) {
+            fged::gl::Studio* editor = nullptr;
+            if (type == flowstudio::ProjectType::Form) {
+#ifdef FG_STUDIO_FLOWGUI
+                form = std::make_unique<flowgui::FormWorkspace>(app, path, plugins, recent);
+                editor = &form->logic();
+                window = &form->window();
+#else
+                throw std::runtime_error("This build of FlowStudio does not include FlowGUI projects.");
+#endif
+            } else {
+                auto runtime = std::make_unique<fg::Runtime>();
+                fg::standard::registerStandardApp(runtime->registry());
+                std::vector<std::string> errors;
+                runtime->loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
+                if (std::filesystem::exists(pathOf(plugins))) runtime->loadPluginsFrom(plugins, &errors);
+                for (const auto& error : errors)
+                    std::fprintf(stderr, "flowstudio: plugin: %s\n", error.c_str());
 
-        fg::Runtime rt;
-        fg::standard::registerStandardApp(rt.registry());
-        std::vector<std::string> errors;
-        rt.loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
-        const std::filesystem::path plugins = std::filesystem::absolute(pathOf(args.empty() ? std::string() : args[0])).parent_path() / "plugins";
-        if (std::filesystem::exists(plugins)) {
-            const std::u8string folder = plugins.u8string();
-            rt.loadPluginsFrom(std::string(folder.begin(), folder.end()), &errors);
+                auto& registry = runtime->registry();
+                auto studio = std::make_unique<fged::gl::Studio>(app, *runtime, fged::gl::StudioOptions{
+                    .newScript = [&registry](fg::Script& s) { fg::standard::createMainTemplate(s, registry); },
+                    .runEntry = fg::standard::kMainEvent,
+                    .runArguments = [&registry] { return std::vector<fg::Value>{fg::standard::argsValue(registry, {})}; },
+                    .launchConfigurations = true,
+                    .onProjectPath = recent
+                });
+                std::string error;
+                if (!path.empty() && !studio->open(path, &error)) {
+                    studio->window().close();
+                    app.setOnQuitRequested({});
+                    app.setOnQuitting({});
+                    throw std::runtime_error(error);
+                }
+                scriptRuntime = std::move(runtime);
+                scriptEditor = std::move(studio);
+                editor = scriptEditor.get();
+                window = &editor->window();
+            }
+            for (const auto& [graph, node] : breakpoints)
+                editor->document().debugger().setBreakpoint(graph, node, true);
+            if (profile) editor->openProfiler();
+            if (runAtStart) editor->runScript();
+        };
+
+        const auto showBrowser = [&](const std::string& error) {
+            fged::gl::applyStudioPreferences(app, {});
+            window = &browser.show(openProject, error);
+        };
+        const bool executionRequested = runAtStart || profile || !breakpoints.empty();
+        if (!script.empty() || executionRequested) {
+            try {
+                openProject(flowstudio::projectType(script), script);
+            } catch (const std::exception& error) {
+                if (unattended || executionRequested) throw;
+                showBrowser(error.what());
+            }
+        } else {
+            showBrowser({});
         }
-        for (const std::string& e : errors)
-            std::fprintf(stderr, "flowstudio: plugin: %s\n", e.c_str());
 
-        fged::gl::Studio studio(app, rt,
-                                {.applicationName = "FlowGraph Studio",
-                                 .settingsName = "FlowGraph Studio",
-                                 .newScript = [&rt](fg::Script& s) { fg::standard::createMainTemplate(s, rt.registry()); },
-                                 // Run: Main, with the arguments of the launch configuration chosen (none: no arguments)
-                                 .runEntry = fg::standard::kMainEvent,
-                                 .runArguments = [&rt] { return std::vector<fg::Value>{fg::standard::argsValue(rt.registry(), {})}; },
-                                 .launchConfigurations = true});
-        if (!script.empty() && !studio.open(script) && unattended) {
-            std::fprintf(stderr, "flowstudio: %s cannot be opened\n", script.c_str());
-            return 1;
-        }
-        for (const auto& [graph, node] : breakpoints)
-            studio.document().debugger().setBreakpoint(graph, node, true);
-        if (profile) studio.openProfiler();
-        if (runAtStart)
-            studio.runScript();
-
-        Pictures pictures(app, studio.window());
+        Pictures pictures(app, *window);
         if (!screenshot.empty())
             pictures.screenshot(screenshot, delay);
         else if (!record.empty())

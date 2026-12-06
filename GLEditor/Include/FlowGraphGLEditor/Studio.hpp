@@ -60,6 +60,7 @@ struct StudioOptions {
     // with the arguments, working directory, environment and plugins of the configuration chosen in the toolbar.
     bool launchConfigurations = false;
     std::optional<EmbeddedHost> embedded;
+    std::function<void(const std::string&)> onProjectPath;  // a successfully opened or saved script
 };
 
 // Apply the same saved appearance and language to a host before opening its own windows.
@@ -79,7 +80,7 @@ public:
     // A new script, at once (what was not saved is lost: the menu asks first).
     void newScript();
     // The script of `path` (UTF-8), at once; false, and a message in the window, when it cannot be read.
-    bool open(const std::string& path);
+    bool open(const std::string& path, std::string* error = nullptr);
     // Opens a graph and reveals a node in it, for navigation from an embedding host.
     void focusNode(const std::string& graph, fg::NodeId node);
     // What the Debug menu's Run does: the application's event started (the run's state in the status bar, what it prints in

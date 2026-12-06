@@ -1,0 +1,505 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "Designer.hpp"
+#include "FormWorkspace.hpp"
+#include "FileIo.hpp"
+#include "PersianCatalog.hpp"
+#include <FlowGraphGLEditor/Studio.hpp>
+#include <GLWidgets/Widgets/Application.hpp>
+#include <GLWidgets/Widgets/Dialog.hpp>
+#include <GLWidgets/Widgets/DockingHost.hpp>
+#include <GLWidgets/Widgets/Layout.hpp>
+#include <GLWidgets/Widgets/MajorTabs.hpp>
+#include <GLWidgets/Widgets/MenuBar.hpp>
+#include <GLWidgets/Widgets/WindowFrame.hpp>
+#include <algorithm>
+#include <iostream>
+#include <string_view>
+#include <unordered_set>
+#include <utility>
+
+namespace flowgui {
+namespace {
+using glw::tr;
+using Continuation = std::function<void()>;
+
+std::string_view controlBindingId(std::string_view definition) {
+    constexpr std::string_view hostVariablePrefix = fg::Registry::hostVariablePrefix;
+    if (definition.starts_with(hostVariablePrefix)) return definition.substr(hostVariablePrefix.size());
+    if (definition.starts_with("event:")) definition.remove_prefix(6);
+    else if (definition.starts_with("fn:")) definition.remove_prefix(3);
+    else return {};
+    const auto dot = definition.find('.');
+    return dot == std::string_view::npos ? std::string_view{} : definition.substr(0, dot);
+}
+
+void stack(glw::Widget& widget, glw::Orientation direction = glw::Orientation::Vertical) {
+    widget.setLayout(std::make_unique<glw::StackLayout>(direction, 6.0f));
+}
+
+fged::gl::StudioOptions editorOptions() {
+    fged::gl::StudioOptions options;
+    options.applicationName = "FlowGUI";
+    options.organization = "FlowGUI";
+    options.settingsName = "Graph Editor";
+    return options;
+}
+
+class DocumentPage final : public glw::MajorTabPage {
+public:
+    DocumentPage(DocumentPage*& slot, std::function<void()> attached)
+        : slot_(slot), attached_(std::move(attached)) { slot_ = this; }
+    ~DocumentPage() override { slot_ = nullptr; }
+
+    glw::MajorTabs* tabs() const { return dynamic_cast<glw::MajorTabs*>(parent()); }
+    glw::Window* window() const { return root() ? dynamic_cast<glw::Window*>(root()->host()) : nullptr; }
+    size_t index() const {
+        const auto* group = tabs();
+        for (size_t i = 0; i < group->count(); ++i)
+            if (group->content(i) == this) return i;
+        return group->count();
+    }
+private:
+    void onRootChanged() override { if (window()) attached_(); }
+    DocumentPage*& slot_;
+    std::function<void()> attached_;
+};
+
+class DocumentSession {
+public:
+    DocumentSession(Form form, std::string path, glw::Application& app, std::string plugins)
+        : app_(app), form_(std::move(form)), path_(std::move(path)), plugins_(std::move(plugins)) {}
+
+    ~DocumentSession() {
+        closePreview();
+        alive_.reset();
+        editor_.reset();
+        for (auto* page : {logic_, designer_}) {
+            if (!page || !page->tabs()) continue;
+            auto* group = page->tabs();
+            auto* window = page->window();
+            group->removeTab(page->index());
+            if (window && !group->count()) window->close();
+        }
+    }
+
+    void attach(glw::MajorTabs& tabs, Continuation attached, Continuation saveRequested,
+                std::vector<glw::MenuItem> fileMenu) {
+        for (const auto& error : configureRuntime(runtime_, path_, plugins_)) std::cerr << error << '\n';
+        const auto& catalog = standardControls();
+        form_.forEachItem([&](const FormItem& item) { bindItem(runtime_.registry(), item); });
+
+        auto workspace = makeDesigner(app_, form_, catalog, {
+            .persist = [this](const Form& form) {
+                if (path_.empty()) dirty_ = true;
+                else form.save(path_);
+                closePreview();
+                bool renamed = false;
+                form.forEachItem([&](const FormItem& item) {
+                    const auto& label = item.displayTitle().empty() ? item.id : item.displayTitle();
+                    renamed |= runtime_.registry().renameHostVariable(item.id, label);
+                });
+                if (renamed) editor_->document().refresh();
+            },
+            .itemAdded = [this](const FormItem& item) {
+                bindItem(runtime_.registry(), item);
+                editor_->document().refresh();
+            },
+            .isIdReserved = [this](const std::string& id) { return reservedIds_.contains(id); },
+            .editEvent = [this](const std::string& id, const std::string& event) { showEvent(id, event); },
+            .hasBindings = [this](const RemovedItem& removed) {
+                const auto definitions = bindingDefinitions(removed);
+                return std::ranges::any_of(editor_->document().script().graphs, [&](const fg::Graph& graph) {
+                    return std::ranges::any_of(graph.nodes, [&](const fg::Node& node) { return definitions.contains(node.def); });
+                });
+            },
+            .remove = [this](Form changed, const RemovedItem& removed) { remove(std::move(changed), removed); }
+        });
+        auto designer = std::make_unique<DocumentPage>(designer_, attached);
+        designer->add(std::move(workspace.view));
+        auto previewAction = std::make_shared<glw::Action>(tr("Preview"), [this] { openPreview(*designer_); });
+        previewAction->setShortcut({glw::platform::Key::F5});
+        designer->setMenus({
+            {.text = tr("&File"), .items = std::move(fileMenu)},
+            {.text = tr("F&orm"), .items = {{.action = std::move(workspace.rootLayout)}, {.action = std::move(previewAction)},
+                glw::MenuItem::separatorItem(), {.shortcut = tr("Delete"), .action = std::move(workspace.deleteItem)}}}
+        });
+        tabs.addTab(tr("Form Designer"), std::move(designer), false);
+
+        auto logic = std::make_unique<DocumentPage>(logic_, std::move(attached));
+        auto* page = logic.get();
+        stack(*logic);
+        tabs.addTab(tr("Logic"), std::move(logic), false);
+
+        auto options = editorOptions();
+        options.embedded = fged::gl::EmbeddedHost{
+            .applyScript = [this, saveRequested = std::move(saveRequested)](const fg::Script& script) {
+                auto changed = withLogic(script);
+                try {
+                    if (!path_.empty()) changed.save(path_);
+                } catch (const std::exception& e) {
+                    return std::string(e.what());
+                }
+                form_ = std::move(changed);
+                if (path_.empty()) {
+                    dirty_ = true;
+                    app_.post([keep = std::weak_ptr<int>(alive_), saveRequested] { if (!keep.expired()) saveRequested(); });
+                }
+                return std::string{};
+            },
+            .debugTarget = [this] { return previewExecutor_.lock(); },
+            .editorClosed = [this] { activate(*designer_); },
+            .page = page,
+            .preview = fged::gl::EmbeddedPreview{
+                .open = [this] { openPreview(*logic_); },
+                .close = [this] { closePreview(); },
+                .revealDebugger = [this] { activate(*logic_); }
+            }
+        };
+        editor_ = std::make_unique<fged::gl::Studio>(app_, runtime_, std::move(options));
+        editor_->document().setScript(form_.logic, form_.logic.name);
+        reserveReferencedIds(editor_->document().script());
+        editor_->document().changed.connect([this](bool structural) {
+            if (!structural) return;
+            reserveReferencedIds(editor_->document().script());
+            closePreview();
+        });
+        activate(*designer_);
+    }
+
+    DocumentPage& designer() const { return *designer_; }
+    DocumentPage& logic() const { return *logic_; }
+    fged::gl::Studio& editor() const { return *editor_; }
+
+    bool split() const { return designer_->window() != logic_->window(); }
+    void rejoin(glw::Window* closing) {
+        if (!split()) return;
+        auto* page = designer_->window() == closing ? designer_ : logic_->window() == closing ? logic_ : nullptr;
+        if (!page) return;
+        auto* other = page == designer_ ? logic_ : designer_;
+        auto& source = *page->tabs();
+        auto& target = *other->tabs();
+        const auto index = page->index();
+        auto title = source.title(index);
+        const auto insertion = page == designer_ ? size_t{0} : target.count();
+        target.insertTab(insertion, std::move(title), source.removeTab(index), false);
+        target.setActive(insertion);
+        closing->close();
+        activate(*page);
+    }
+
+    const std::string& path() const { return path_; }
+    bool dirty() const { return dirty_ || editor_->document().isDirty(); }
+
+    void save(std::string path) {
+        auto updated = withLogic(editor_->document().script());
+        updated.save(path);
+        form_ = std::move(updated);
+        path_ = std::move(path);
+        editor_->document().markSaved();
+        dirty_ = false;
+    }
+
+private:
+    void openPreview(DocumentPage& owner) {
+        if (previewWindow_) {
+            app_.docking().raiseWindow(previewWindow_->ui());
+            return;
+        }
+        try {
+            std::weak_ptr<fg::AsyncExecutor> executor;
+            auto preview = makeFormView(withLogic(editor_->document().script()), path_, plugins_,
+                                        [&app = app_](auto action) { app.post(std::move(action)); }, &executor);
+            previewWindow_ = &app_.openWindow({.title = tr("FlowGUI Preview")}, std::move(preview));
+            previewExecutor_ = std::move(executor);
+            previewWindow_->setOnCloseRequested([this, alive = std::weak_ptr<int>(alive_)] {
+                if (!alive.expired()) closePreview();
+                return true;
+            });
+            if (!editor_->attach(previewExecutor_.lock()))
+                throw std::runtime_error("Could not attach the debugger to Preview.");
+            editor_->refreshProfileTarget();
+        } catch (const std::exception& e) {
+            closePreview();
+            glw::showMessage(owner, tr("FlowGUI Preview"), glw::LocalizedText(e.what()), {tr("Close")});
+        }
+    }
+
+    void closePreview() {
+        auto* window = std::exchange(previewWindow_, nullptr);
+        if (!window) return;
+        auto executor = previewExecutor_.lock();
+        if (executor) executor->abortAll();
+        previewExecutor_.reset();
+        editor_->detach();
+        editor_->refreshProfileTarget();
+        if (executor) executor->stop();
+        window->close();
+    }
+
+    void activate(DocumentPage& page) {
+        page.tabs()->setActive(page.index());
+        if (page.window()) app_.docking().raiseWindow(*page.root());
+    }
+
+    void reserveReferencedIds(const fg::Script& script) {
+        // An undo can restore a reference that is absent from the current graph.
+        for (const auto& graph : script.graphs)
+            for (const auto& node : graph.nodes)
+                if (const auto id = controlBindingId(node.def); !id.empty()) reservedIds_.emplace(id);
+    }
+
+    std::unordered_set<std::string> bindingDefinitions(const RemovedItem& removed) const {
+        const auto belongs = [&](const std::string& name) {
+            const auto dot = name.find('.');
+            if (dot == std::string::npos) return false;
+            const auto id = name.substr(0, dot);
+            return std::ranges::find(removed.controls, id) != removed.controls.end() ||
+                   std::ranges::find(removed.layouts, id) != removed.layouts.end();
+        };
+        std::unordered_set<std::string> definitions;
+        for (const auto* group : {&removed.controls, &removed.layouts})
+            for (const auto& id : *group) definitions.insert(fg::Registry::hostVariablePrefix + id);
+        for (const auto* event : runtime_.registry().events())
+            if (event->source == controlBindingSource && belongs(event->name) && runtime_.registry().isTransientEvent(event->name))
+                definitions.insert("event:" + event->name);
+        for (const auto* function : runtime_.registry().functions())
+            if (function->source == controlBindingSource && !function->isMethod() && belongs(function->name))
+                definitions.insert("fn:" + function->name);
+        return definitions;
+    }
+
+    void remove(Form changed, const RemovedItem& removed) {
+        const auto definitions = bindingDefinitions(removed);
+        auto& document = editor_->document();
+        changed.logic = document.script();
+        if (!path_.empty()) changed.save(path_);
+        form_ = std::move(changed);
+        closePreview();
+        for (const auto& definition : definitions) {
+            auto& registry = runtime_.registry();
+            std::unique_ptr<fg::NodeDef> node;
+            if (definition.starts_with(fg::Registry::hostVariablePrefix))
+                node = registry.takeHostVariable(definition.substr(std::string_view(fg::Registry::hostVariablePrefix).size()));
+            else if (definition.starts_with("event:")) node = registry.takeTransientEvent(definition.substr(6));
+            else node = registry.takeFunction(definition.substr(3));
+            if (node) retiredBindings_.push_back(std::move(node));
+        }
+        if (!definitions.empty()) document.refresh();
+        if (path_.empty()) dirty_ = true;
+        else document.markSaved();
+    }
+
+    Form withLogic(const fg::Script& script) const {
+        auto form = form_;
+        form.logic = script;
+        // Preserve declared requirements, including plugins that only supply types.
+        for (const auto& plugin : runtime_.loadedPlugins()) {
+            if (std::ranges::find(form.requiredPlugins, plugin) != form.requiredPlugins.end()) continue;
+            const auto usesPlugin = [&](const fg::Graph& graph) {
+                return std::ranges::any_of(graph.nodes, [&](const fg::Node& node) {
+                    const auto* definition = runtime_.registry().findNode(node.def);
+                    return definition && definition->source == plugin;
+                });
+            };
+            if (std::ranges::any_of(script.graphs, usesPlugin)) form.requiredPlugins.push_back(plugin);
+        }
+        return form;
+    }
+
+    void showEvent(const std::string& id, const std::string& event) {
+        const auto definition = "event:" + id + "." + event;
+        auto& doc = editor_->document();
+        activate(*logic_);
+        for (const auto& graph : doc.script().graphs) {
+            for (const auto& node : graph.nodes) {
+                if (node.def == definition) {
+                    editor_->focusNode(graph.name, node.id);
+                    return;
+                }
+            }
+        }
+        const auto name = doc.script().uniqueGraphName(id);
+        fg::NodeId entry = 0;
+        doc.edit("Add event handler", [&](fg::Script& script) { entry = script.addEventGraph(name).addNode(definition).id; });
+        editor_->focusNode(name, entry);
+    }
+
+    glw::Application& app_;
+    Form form_;
+    std::string path_;
+    std::string plugins_;
+    bool dirty_ = false;
+    DocumentPage* designer_ = nullptr;
+    DocumentPage* logic_ = nullptr;
+    fg::Runtime runtime_;
+    std::unordered_set<std::string> reservedIds_;
+    std::vector<std::unique_ptr<fg::NodeDef>> retiredBindings_;
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    std::unique_ptr<fged::gl::Studio> editor_;
+    glw::Window* previewWindow_ = nullptr;
+    std::weak_ptr<fg::AsyncExecutor> previewExecutor_;
+};
+}
+
+class FormWorkspace::Impl {
+public:
+    Impl(glw::Application& app, const std::string& path, std::string plugins, PathChanged pathChanged)
+        : app_(app), plugins_(std::move(plugins)), pathChanged_(std::move(pathChanged)) {
+        auto form = path.empty() ? Form::blank() : Form::load(path, standardControls());
+        app_.translator().loadCatalog(persianCatalog);
+        fged::gl::applyStudioPreferences(app_, editorOptions());
+        auto tabs = std::make_unique<glw::MajorTabs>();
+        auto* group = tabs.get();
+        auto strip = group->makeStrip();
+        auto& window = app_.openWindow({.title = tr("FlowStudio"), .size = {1140, 760}}, std::move(tabs));
+        window.frame()->titleBar().setCenter(std::move(strip));
+        window.setMenuBar(std::make_unique<glw::MenuBar>(), glw::MenuBarPlacement::TitleBar);
+        try {
+            setDocument(std::move(form), path, *group);
+        } catch (...) {
+            window.close();
+            throw;
+        }
+        const auto quit = [this, alive = std::weak_ptr(alive_)] {
+            if (alive.expired()) return true;
+            requestQuit();
+            return false;
+        };
+        app_.setOnQuitRequested(quit);
+        updateWindows();
+    }
+
+    glw::Window& window() const { return *document_->designer().window(); }
+    fged::gl::Studio& logic() const { return document_->editor(); }
+
+private:
+    static glw::MenuItem command(glw::LocalizedText label, Continuation run, glw::Shortcut shortcut) {
+        auto action = std::make_shared<glw::Action>(std::move(label), std::move(run));
+        action->setShortcut(shortcut);
+        return {.action = std::move(action)};
+    }
+
+    std::vector<glw::MenuItem> fileMenu() {
+        using glw::platform::Key;
+        using glw::platform::KeyModifiers;
+        using glw::platform::shortcutModifier;
+        return {
+            command(tr("New Form"), [this] {
+                whenSaved([this] { setDocument(Form::blank(), {}); });
+            }, {Key::N, shortcutModifier}),
+            command(tr("Open"), [this] { whenSaved([this] { open(); }); }, {Key::O, shortcutModifier}),
+            glw::MenuItem::separatorItem(),
+            command(tr("Save"), [this] { save({}); }, {Key::S, shortcutModifier}),
+            command(tr("Save As"), [this] { chooseSave({}); }, {Key::S, shortcutModifier | KeyModifiers::Shift}),
+            glw::MenuItem::separatorItem(),
+            command(tr("Quit"), [this] { requestQuit(); }, {Key::Q, shortcutModifier})
+        };
+    }
+
+    void requestQuit() { whenSaved([this] { app_.quit(); }); }
+
+    void setDocument(Form form, const std::string& path, glw::MajorTabs& tabs) {
+        auto next = std::make_unique<DocumentSession>(std::move(form), path, app_, plugins_);
+        next->attach(tabs, [this, alive = std::weak_ptr<int>(alive_)] {
+            // A page may be attaching during construction of a tear-off window.
+            app_.post([this, alive] { if (!alive.expired()) updateWindows(); });
+        }, [this] { save({}); }, fileMenu());
+        document_ = std::move(next);
+        updateWindows();
+        if (!path.empty() && pathChanged_) pathChanged_(path);
+    }
+
+    void setDocument(Form form, const std::string& path) {
+        setDocument(std::move(form), path, *document_->designer().tabs());
+    }
+
+    void updateWindows() {
+        if (!document_) return;
+        auto* designerWindow = document_->designer().window();
+        auto* logicWindow = document_->logic().window();
+        for (auto* view : {designerWindow, logicWindow}) {
+            if (!view) continue;
+            view->setOnCloseRequested([this, alive = std::weak_ptr<int>(alive_), view] {
+                if (alive.expired()) return true;
+                if (document_->split()) {
+                    app_.post([this, alive, view] {
+                        if (!alive.expired()) document_->rejoin(view);
+                    });
+                } else {
+                    requestQuit();
+                }
+                return false;
+            });
+        }
+        const auto file = document_->path().empty() ? std::string("Untitled") : fg::file::utf8(fg::file::path(document_->path()).filename());
+        if (designerWindow) designerWindow->setTitle(tr("{file} - FlowStudio · Form Designer").arg("file", file));
+        if (logicWindow && logicWindow != designerWindow) logicWindow->setTitle(tr("{file} - FlowStudio · Logic").arg("file", file));
+    }
+
+    void warn(const std::string& error) {
+        glw::showMessage(document_->designer(), tr("FlowGUI Designer"), glw::LocalizedText(error), {tr("Close")});
+    }
+
+    void open() {
+        app_.showFileDialog({.kind = glw::platform::FileDialogKind::Open, .title = "Open Form",
+                             .location = document_->path(), .filters = {{"FlowGUI forms", "flowui"}}},
+            [this, alive = std::weak_ptr<int>(alive_)](glw::platform::FileDialogResult result) {
+                if (alive.expired()) return;
+                if (result.failed()) { warn(result.error); return; }
+                if (result.files.empty()) return;
+                try { setDocument(Form::load(result.files.front(), standardControls()), result.files.front()); }
+                catch (const std::exception& e) { warn(e.what()); }
+            }, &window());
+    }
+
+    void chooseSave(Continuation then) {
+        app_.showFileDialog({.kind = glw::platform::FileDialogKind::Save, .title = "Save Form",
+                             .location = document_->path().empty() ? "Form.flowui" : document_->path(),
+                             .filters = {{"FlowGUI forms", "flowui"}}},
+            [this, alive = std::weak_ptr<int>(alive_), then = std::move(then)](glw::platform::FileDialogResult result) {
+                if (alive.expired()) return;
+                if (result.failed()) { warn(result.error); return; }
+                if (result.files.empty()) return;
+                auto path = result.files.front();
+                if (fg::file::path(path).extension().empty()) path += ".flowui";
+                saveTo(std::move(path), then);
+            }, &window());
+    }
+
+    void save(Continuation then) {
+        if (document_->path().empty()) chooseSave(std::move(then));
+        else saveTo(document_->path(), then);
+    }
+
+    void saveTo(std::string path, const Continuation& then) {
+        try {
+            document_->save(std::move(path));
+            updateWindows();
+            if (pathChanged_) pathChanged_(document_->path());
+        } catch (const std::exception& e) { warn(e.what()); return; }
+        if (then) then();
+    }
+
+    void whenSaved(Continuation then) {
+        if (!document_->dirty()) { then(); return; }
+        glw::showMessage(document_->designer(), tr("Save the changes?"), tr("Save the form and its logic before closing it."),
+            {tr("Save"), tr("Don't Save"), tr("Cancel")}, [this, then = std::move(then)](auto choice) {
+                if (choice == 0u) save(then);
+                else if (choice == 1u) then();
+            });
+    }
+
+    glw::Application& app_;
+    std::string plugins_;
+    PathChanged pathChanged_;
+    std::unique_ptr<DocumentSession> document_;
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+};
+
+FormWorkspace::FormWorkspace(glw::Application& app, const std::string& path, std::string plugins, PathChanged pathChanged)
+    : impl_(std::make_unique<Impl>(app, path, std::move(plugins), std::move(pathChanged))) {}
+
+FormWorkspace::~FormWorkspace() = default;
+glw::Window& FormWorkspace::window() const { return impl_->window(); }
+fged::gl::Studio& FormWorkspace::logic() const { return impl_->logic(); }
+}

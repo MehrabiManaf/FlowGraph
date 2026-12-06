@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+#include <GLWidgets/Widgets/Settings.hpp>
+#include <functional>
+#include <memory>
+#include <string>
+
+namespace glw { class Application; class Window; }
+
+namespace flowstudio {
+
+enum class ProjectType { Script, Form };
+ProjectType projectType(const std::string& path);
+
+class ProjectBrowser {
+public:
+    using OpenProject = std::function<void(ProjectType, const std::string&)>;
+
+    ProjectBrowser(glw::Application& app, bool formsAvailable);
+    glw::Window& show(OpenProject openProject, const std::string& error = {});
+    void remember(const std::string& path);
+
+private:
+    void chooseFile();
+    void open(ProjectType type, std::string path);
+    void warn(const std::string& error);
+
+    glw::Application& app_;
+    bool formsAvailable_;
+    OpenProject openProject_;
+    glw::Settings settings_;
+    glw::Window* window_ = nullptr;
+    std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
+};
+
+}

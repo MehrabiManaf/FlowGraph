@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+add_executable(flowgui main.cpp)
+target_link_libraries(flowgui PRIVATE FlowGUI::Runtime)
+target_compile_definitions(flowgui PRIVATE FG_VERSION="${PROJECT_VERSION}")
+if(TARGET FileSystem)
+    add_dependencies(flowgui FileSystem)
+endif()
+if(MINGW)
+    target_link_options(flowgui PRIVATE -municode)
+endif()

@@ -1,0 +1,520 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "Form.hpp"
+#include "FormLayoutView.hpp"
+#include <FlowGraph/Intellisense.hpp>
+#include <GLWidgets/Charts/LineChart.hpp>
+#include <GLWidgets/Charts/PieChart.hpp>
+#include <GLWidgets/Widgets/Button.hpp>
+#include <GLWidgets/Widgets/ScrollArea.hpp>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <iostream>
+#include <mutex>
+
+namespace {
+void check(bool value, const char* message) {
+    if (!value) throw std::runtime_error(message);
+}
+
+void checkTrackSizing() {
+    using namespace flowgui;
+    FormLayout model{.rows = 3, .columns = 2, .margins = {}, .rowWeights = {automaticWeight, 1, 3}, .columnWeights = {1, 3}, .spacing = 6};
+    model.items = {
+        {.id = "Fixed", .cell = {0, 0}, .placement = {.height = glw::SizePolicy::Fixed}},
+        {.id = "Left", .cell = {1, 0}}, {.id = "Right", .cell = {1, 1}},
+        {.id = "BottomLeft", .cell = {2, 0}}, {.id = "BottomRight", .cell = {2, 1}}
+    };
+    glw::Widget grid;
+    buildLayout(grid, model, [](const FormItem& item) {
+        auto widget = std::make_unique<glw::Widget>();
+        widget->setMinimumSize({80, item.id == "Fixed" ? 25.0f : 40.0f});
+        widget->setStretch(1);
+        return widget;
+    });
+    const glw::Size room{806, 517};
+    grid.measure(room);
+    grid.arrange({0, 0, room.width, room.height});
+    const auto& cells = grid.children();
+    const auto close = [](float actual, float expected) { return std::abs(actual - expected) < 0.01f; };
+    check(close(cells[0]->size().height, 25) && close(cells[1]->size().height, 25), "fixed row should fit its content, including empty cells");
+    check(close(cells[2]->size().height, 120) && close(cells[4]->size().height, 360), "row heights must be in the configured ratio");
+    check(close(cells[2]->size().width, 200) && close(cells[3]->size().width, 600), "column widths must be in the configured ratio");
+    grid.arrange({0, 0, 206, room.height});
+    check(close(cells[2]->size().width, 80) && close(cells[3]->size().width, 120),
+          "a weighted column at its minimum must release the remaining space to other columns");
+
+    model.columnWeights[0] = 0;
+    model.rowWeights[2] = 0;
+    glw::Widget fit;
+    buildLayout(fit, model, [](const FormItem& item) {
+        auto widget = std::make_unique<glw::Widget>();
+        widget->setMinimumSize({80, item.id == "Fixed" ? 25.0f : 40.0f});
+        widget->setStretch(1);
+        return widget;
+    });
+    fit.measure(room);
+    fit.arrange({0, 0, room.width, room.height});
+    check(close(fit.children()[0]->size().width, 80) && close(fit.children()[4]->size().height, 40),
+          "fit-to-content tracks must not receive extra room");
+
+    FormLayout stack{.kind = LayoutKind::Horizontal, .margins = {}, .spacing = 6};
+    stack.items = {{.placement = {.stretch = 1}}, {.placement = {.stretch = 3}}};
+    glw::Widget row;
+    buildLayout(row, stack, [](const FormItem&) {
+        auto widget = std::make_unique<glw::Widget>();
+        widget->setMinimumSize({20, 20});
+        return widget;
+    });
+    row.measure({406, 100});
+    row.arrange({0, 0, 406, 100});
+    check(close(row.children()[0]->size().width, 100) && close(row.children()[1]->size().width, 300),
+          "horizontal layouts must honor item stretch weights");
+
+    stack.items[0].placement.width = glw::SizePolicy::Expanding;
+    stack.items[0].placement.stretch = 0;
+    glw::Widget fitRow;
+    buildLayout(fitRow, stack, [](const FormItem&) {
+        auto widget = std::make_unique<glw::Widget>();
+        widget->setMinimumSize({20, 20});
+        return widget;
+    });
+    fitRow.arrange({0, 0, 406, 100});
+    check(close(fitRow.children()[0]->size().width, 20) && close(fitRow.children()[1]->size().width, 380),
+          "an explicit fit-to-content slot must override a widget's automatic expansion");
+
+    class WideItem final : public glw::Widget {
+        glw::Size measureContent(glw::Size) override { return {400, 260}; }
+    };
+    FormLayout responsive{.rows = 1, .columns = 2, .margins = {}, .columnWeights = {1, 3}, .spacing = 6};
+    responsive.items = {{.cell = {0, 0}}, {.cell = {0, 1}}};
+    auto canvas = std::make_unique<glw::Widget>();
+    auto* content = canvas.get();
+    buildLayout(*canvas, responsive, [](const FormItem&) {
+        auto widget = std::make_unique<WideItem>();
+        widget->setMinimumSize({80, 30});
+        return widget;
+    });
+    glw::ScrollArea viewport({.horizontal = glw::ScrollBarPolicy::Auto, .fitViewport = true});
+    viewport.setContent(std::move(canvas));
+    viewport.arrange({0, 0, 606, 100});
+    check(close(viewport.maximumOffset().x, 0) && close(viewport.maximumOffset().y, 0) &&
+            close(content->children()[0]->size().width, 150) && close(content->children()[1]->size().width, 450),
+          "weighted grid should use the viewport when minimum sizes fit");
+    viewport.arrange({0, 0, 110, 100});
+    check(close(viewport.maximumOffset().x, 56) && close(content->children()[0]->size().width, 80) &&
+            close(content->children()[1]->size().width, 80), "viewport should scroll if the minimum width cannot fit");
+    viewport.arrange({0, 0, 606, 20});
+    check(close(viewport.maximumOffset().y, 10), "viewport should scroll if the minimum height cannot fit");
+}
+
+class UiQueue {
+public:
+    flowgui::UiDispatch dispatcher() {
+        return [this](std::function<void()> update) {
+            {
+                std::lock_guard lock(mutex_);
+                updates_.push_back(std::move(update));
+            }
+            ready_.notify_one();
+        };
+    }
+
+    void applyNext() {
+        std::unique_lock lock(mutex_);
+        check(ready_.wait_for(lock, std::chrono::seconds(5), [this] { return !updates_.empty(); }),
+              "no update arrived from the script");
+        auto update = std::move(updates_.front());
+        updates_.pop_front();
+        lock.unlock();
+        update();
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable ready_;
+    std::deque<std::function<void()>> updates_;
+};
+
+void checkControlDashboard(const std::string& path) {
+    using namespace flowgui;
+    auto form = Form::load(path, standardControls());
+    check(form.find("Refresh")->placement.columnSpan == 2 && form.root.itemAt({0, 1})->id == "Refresh",
+          "a spanned cell must be occupied by its anchor item");
+    check(!form.canAdd({.cell = {0, 1}}) && !form.canMove("Trend", {.cell = {0, 1}}),
+          "a grid drop cannot overwrite a span");
+    form.save("ControlDashboard-roundtrip.flowui");
+    form = Form::load("ControlDashboard-roundtrip.flowui", standardControls());
+    check(form.root.spacing == 12 && form.root.rowSizes == std::vector<float>{46} && form.find("Trend")->name == "Sales trend",
+          "control name, spacing, and fixed row sizes must round-trip");
+
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> target;
+    auto view = makeFormView(form, path, {}, queue.dispatcher(), &target);
+    view->measure({1000, 640});
+    view->arrange({0, 0, 1000, 640});
+    const auto& cells = view->children();
+    check(std::abs(cells[0]->size().width - 990) < .01f && cells[1]->size().width == 0 &&
+          cells[0]->size().height == 46 && cells[2]->bounds().y == 63, "grid must honor the span, fixed size, spacing, and margins");
+    auto& button = dynamic_cast<glw::Button&>(*cells[0]->children().front());
+    auto& trend = dynamic_cast<glw::LineChart&>(*cells[2]->children().front());
+    auto& pie = dynamic_cast<glw::PieChart&>(*cells[3]->children().front());
+    const auto executor = target.lock();
+    check(bool(executor), "a form view must expose its executor to Designer");
+    executor->postEvent("Form.Opened");
+    for (int i = 0; i < 3; ++i) queue.applyNext();
+    check(trend.series().size() == 2 && trend.series()[0]->data().x(4) == 5 && trend.series()[1]->data().y(2) == 18,
+          "Set Named Series must replace each named series with its own XY data");
+    check(pie.sliceCount() == 3 && pie.slice(1).id == "online" && pie.slice(1).value == 35,
+          "Set Named Slices must preserve slice keys and update their values");
+    check(button.text().source == "Reset chart view", "Logic did not update the button text");
+    executor->postEvent("Breakdown.Slice Clicked", {"online", "Online", 35.0});
+    queue.applyNext();
+    check(button.text().source == "Online", "slice event did not expose its label to Logic");
+    executor->postEvent("Trend.Point Clicked", {"target", 3.0, 18.0});
+    queue.applyNext();
+    check(button.text().source == "target", "point event did not expose its series key to Logic");
+
+    glw::PieSlice group{.label = "Group", .children = {{.label = "Leaf", .value = 5, .id = "leaf"}}, .id = "group"};
+    const glw::PieSlice other{.label = "Other", .value = 7, .id = "other"};
+    pie.setSlices({other, group});
+    pie.setFocus({1});
+    group.label = "Renamed";
+    pie.setSlices({group, other});
+    check(pie.focus() == std::vector<std::size_t>{0}, "renaming and reordering a slice must preserve its focused identity");
+}
+
+void checkReusableTargets() {
+    using namespace flowgui;
+    Form form;
+    form.root.rows = 1;
+    form.root.items = {{.id = "First", .title = "1", .cell = {0, 0}, .content = Control{"Button"}},
+                       {.id = "Second", .title = "2", .cell = {0, 1}, .content = Control{"Button"}}};
+    auto& function = form.logic.addFunction("Update caption", {{"Button", "FormButton"}, {"Text", "string"}}, {});
+    const auto entry = function.nodes.front().id;
+    const auto leave = function.nodes.back().id;
+    const auto write = function.addNode("m:FormButton.Set Text").id;
+    auto& visibility = function.addNode("m:FormControl.Set Visible");
+    visibility.defaults["Visible"] = false;
+    function.connections = {{entry, "Then", write, "In"}, {entry, "Button", write, "Target"},
+                            {entry, "Text", write, "Text"}, {write, "Then", visibility.id, "In"},
+                            {entry, "Button", visibility.id, "Target"}, {visibility.id, "Then", leave, "In"}};
+    for (const std::string id : {"First", "Second"}) {
+        auto& graph = form.logic.addEventGraph(id);
+        const auto event = graph.addNode("event:" + id + ".Clicked").id;
+        const auto ref = graph.addNode(fg::Registry::hostVariablePrefix + id).id;
+        auto& call = graph.addNode("func.call");
+        call.props["function"] = "Update caption";
+        call.defaults["Text"] = id + " updated";
+        graph.connections = {{event, "Then", call.id, "In"}, {ref, "Value", call.id, "Button"}};
+    }
+    UiQueue queue;
+    auto view = makeFormView(form, {}, {}, queue.dispatcher());
+    auto& first = dynamic_cast<glw::Button&>(*view->children()[0]->children()[0]);
+    auto& second = dynamic_cast<glw::Button&>(*view->children()[1]->children()[0]);
+    first.click();
+    queue.applyNext();
+    queue.applyNext();
+    check(first.text().source == "First updated" && second.text().source == "2" && !first.visible() && second.visible(),
+          "the function or its inherited method updated the wrong Target");
+    second.click();
+    queue.applyNext();
+    queue.applyNext();
+    check(second.text().source == "Second updated" && !second.visible(), "the same function must accept a second control");
+
+    fg::Runtime editor;
+    auto& registry = editor.registry();
+    registerFormNodes(registry);
+    form.forEachItem([&](const FormItem& item) { bindItem(registry, item); });
+    const auto* reference = registry.findNode("hostvar:First");
+    check(reference && registry.hostVariables().size() == 2 && registry.renameHostVariable("First", "New name") &&
+          registry.findNode("hostvar:First") == reference && reference->title == "New name", "renaming must preserve the reference");
+    check(!registry.findNode("fn:First.Set Text")->userCreatable && registry.findNode("m:FormButton.Set Text")->userCreatable,
+          "the palette should offer generic methods and keep old nodes available to existing forms");
+    const auto retired = registry.takeHostVariable("First");
+    check(retired.get() == reference && !registry.findNode("hostvar:First") && registry.hostVariables().size() == 1,
+          "removing a control must withdraw the corresponding reference");
+}
+
+void checkDeletedTarget() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    check(form.root.kind == LayoutKind::Vertical && form.root.items.empty() && form.logic.graphs.empty(),
+          "new forms should start with an empty vertical layout");
+    check(form.root.spacing == 5.0f && form.root.margins == glw::Insets::all(5.0f),
+          "new layouts must use 5 pixels of spacing and margins");
+    checkForm(form, {}, {});
+    form.root.items = {{.id = "Trigger", .content = Control{"Button"}},
+                       {.id = "TargetButton", .content = Control{"Button"}}};
+    auto& graph = form.logic.addEventGraph();
+    const auto click = graph.addNode("event:Trigger.Clicked").id;
+    const auto target = graph.addNode("hostvar:TargetButton").id;
+    const auto update = graph.addNode("m:FormButton.Set Text").id;
+    graph.connections = {{click, "Then", update, "In"}, {target, "Value", update, "Target"}};
+    checkForm(form, {}, {});
+
+    check(form.remove("TargetButton").has_value(), "could not remove the target button");
+    form.save("DeletedTarget-roundtrip.flowui");
+    const auto restored = Form::load("DeletedTarget-roundtrip.flowui", standardControls());
+    check(restored.logic.toText() == form.logic.toText() && restored.logic.graphs.front().connections.size() == 2,
+          "saving the form must preserve its broken reference and connections");
+
+    fg::Runtime runtime;
+    registerFormNodes(runtime.registry());
+    restored.forEachItem([&](const FormItem& item) { bindItem(runtime.registry(), item); });
+    const auto program = runtime.compile(restored.logic);
+    const auto hasError = [&](fg::NodeId node, const std::string& input) {
+        return std::ranges::any_of(program->diagnostics, [&](const fg::Diagnostic& diagnostic) {
+            return diagnostic.severity == fg::Diagnostic::Severity::Error && diagnostic.node == node &&
+                   diagnostic.message.find(input) != std::string::npos;
+        });
+    };
+    check(!program->ok() && hasError(target, "Host reference 'TargetButton'") &&
+          hasError(update, "Input 'Target' requires a connected object reference"),
+          "the missing reference and the method that uses it must both report errors");
+}
+
+void checkAppendSinglePoint() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {{.id = "Trend", .content = Control{"LineChart"}}};
+    auto& graph = form.logic.addEventGraph();
+    const auto opened = graph.addNode("event:Form.Opened").id;
+    const auto target = graph.addNode("hostvar:Trend").id;
+    auto& point = graph.addNode("fn:Charts.Make Point");
+    point.defaults = {{"X", 7.0}, {"Y", 42.0}};
+    const auto pointId = point.id;
+    fg::Runtime editor;
+    registerFormNodes(editor.registry());
+    const auto palette = fg::buildPalette({editor.registry(), &form.logic, &graph});
+    const auto makeArray = std::ranges::find(palette, "array.make", &fg::NodeTemplate::defId);
+    check(makeArray != palette.end(), "Make Array must be available in Logic");
+    const auto points = fg::instantiate(graph, *makeArray, 0, 0).id;
+    const auto append = graph.addNode("m:FormLineChart.Append Points").id;
+    graph.connections = {{opened, "Then", append, "In"}, {target, "Value", append, "Target"},
+                         {pointId, "Point", points, "[0]"}, {points, "Array", append, "Points"}};
+
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> executor;
+    auto view = makeFormView(form, {}, {}, queue.dispatcher(), &executor);
+    executor.lock()->postEvent("Form.Opened");
+    queue.applyNext();
+    const auto& chart = dynamic_cast<glw::LineChart&>(*view->children().front());
+    check(chart.series().size() == 1 && chart.series().front()->data().size() == 1 &&
+          chart.series().front()->data().x(0) == 7 && chart.series().front()->data().y(0) == 42,
+          "Append Points must append exactly the one point produced by Make Array");
+}
+
+void checkChartDecorationAndColors() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {
+        {.id = "Trend", .title = "Trend", .content = Control{"LineChart", fg::Json::parse(
+            R"({"titleLocation":1,"titleAlignment":1,"legendLocation":3,"legendAlignment":2})")}},
+        {.id = "Share", .title = "Share", .content = Control{"PieChart", fg::Json::parse(
+            R"({"titleAlignment":2,"legendLocation":1,"legendAlignment":1})")}}
+    };
+    auto& graph = form.logic.addEventGraph();
+    const auto opened = graph.addNode("event:Form.Opened").id;
+    const auto trend = graph.addNode("hostvar:Trend").id;
+    const auto share = graph.addNode("hostvar:Share").id;
+    auto& palette = graph.addNode("fn:Charts.Theme Color");
+    palette.defaults["Index"] = fg::Value(12);
+    const auto picked = palette.id;
+    const auto random = graph.addNode("fn:Charts.Random Theme Color").id;
+    auto& slice = graph.addNode("fn:Charts.Make Slice");
+    slice.defaults = {{"Key", "online"}, {"Label", "Online"}, {"Value", 10.0}};
+    const auto sliceId = slice.id;
+    auto& slices = graph.addNode("array.make");
+    slices.props["count"] = "1";
+    const auto slicesId = slices.id;
+    const auto setPie = graph.addNode("m:FormPieChart.Set Slices").id;
+    const auto setLine = graph.addNode("m:FormLineChart.Set Series Color").id;
+    graph.connections = {{opened, "Then", setPie, "In"}, {share, "Value", setPie, "Target"},
+                         {picked, "Color", sliceId, "Color"}, {sliceId, "Slice", slicesId, "[0]"}, {slicesId, "Array", setPie, "Slices"},
+                         {setPie, "Then", setLine, "In"}, {trend, "Value", setLine, "Target"}, {random, "Color", setLine, "Color"}};
+    form.save("ChartDecoration-roundtrip.flowui");
+    const auto restored = Form::load("ChartDecoration-roundtrip.flowui", standardControls());
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> target;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &target);
+    const auto executor = target.lock();
+    check(bool(executor), "chart appearance test needs a live form executor");
+    executor->postEvent("Form.Opened");
+    queue.applyNext();
+    queue.applyNext();
+
+    const auto& line = dynamic_cast<const glw::LineChart&>(*view->children()[0]);
+    const auto& pie = dynamic_cast<const glw::PieChart&>(*view->children()[1]);
+    check(line.titleLocation() == glw::Chart::TitleLocation::Bottom && line.titleAlignment() == glw::Alignment::Center &&
+          line.legendLocation() == glw::Chart::LegendLocation::End && line.legendAlignment() == glw::Alignment::End &&
+          pie.titleLocation() == glw::Chart::TitleLocation::Top && pie.titleAlignment() == glw::Alignment::End &&
+          pie.legendLocation() == glw::Chart::LegendLocation::Bottom && pie.legendAlignment() == glw::Alignment::Center,
+          "chart decoration placement must round-trip and reach the live chart");
+    check(pie.sliceCount() == 1 && !pie.slice(0).color && pie.slice(0).themeColorIndex == 2,
+          "Theme Color must select the wrapped palette entry for Make Slice");
+    check(line.series().size() == 1 && line.series()[0]->props().themeColorIndex &&
+          *line.series()[0]->props().themeColorIndex < line.style().series.size(),
+          "Random Theme Color must provide a valid palette entry to Set Series Color");
+}
+}
+
+int main(int argc, char** argv) {
+    using namespace flowgui;
+    try {
+        check(argc == 6, "expected the plugin directory and the dashboard examples");
+        checkTrackSizing();
+        checkControlDashboard(argv[4]);
+        checkReusableTargets();
+        checkDeletedTarget();
+        checkAppendSinglePoint();
+        checkChartDecorationAndColors();
+        auto form = Form::load(argv[5], standardControls());
+        form.find("PriceChart")->title = "Renamed";
+        form.find("PriceChart")->control()->properties.set("legend", false);
+        form.root.columns = 3;
+        form.root.rowWeights = {0, 3};
+        form.root.columnWeights = {automaticWeight, 2};
+        check(form.move("PriceChart", {.cell = {0, 0}}), "chart did not move to the first cell");
+        const auto* swapped = form.root.itemAt({1, 0});
+        check(swapped && swapped->id == "RefreshButton", "occupied drop did not swap the cells");
+        check(!form.move("PriceChart", {.cell = {0, 0}}), "drop onto itself should preserve the grid");
+        form.save("Dashboard.flowui");
+        const auto& catalog = standardControls();
+        auto loaded = Form::load("Dashboard.flowui", catalog);
+        auto* chart = loaded.find("PriceChart");
+        check(loaded.root.rows == 2 && loaded.root.columns == 3 && chart && chart->cell == Cell{0, 0}, "layout lost on save");
+        check(loaded.root.rowWeights == form.root.rowWeights && loaded.root.columnWeights == form.root.columnWeights,
+              "grid weights lost on save");
+        check(chart->title == "Renamed" && !chart->control()->properties["legend"].asBool(true),
+              "control properties lost on save");
+        UiQueue queue;
+        for (const std::string type : {"LineChart", "PieChart"}) {
+            chart->control()->type = type;
+            auto preview = makeFormView(loaded, {}, {}, queue.dispatcher());
+            auto independent = makeFormView(loaded, {}, {}, queue.dispatcher());
+            const auto view = preview->children()[0]->children().front().get();
+            auto& refresh = dynamic_cast<glw::Button&>(*preview->children()[3]->children().front());
+            for (int click = 0; click < 2; ++click) {
+                refresh.click();
+                queue.applyNext();
+                if (auto* line = dynamic_cast<glw::LineChart*>(view)) {
+                    check(line->series().size() == 1 && line->series()[0]->data().size() == 5, "line series was not replaced");
+                    check(line->series()[0]->data().y(0) == (click == 0 ? 10 : 15), "wrong line data after click");
+                } else {
+                    auto& pie = dynamic_cast<glw::PieChart&>(*view);
+                    check(pie.sliceCount() == 5 && pie.slice(0).value == (click == 0 ? 10 : 15), "wrong data after click");
+                }
+            }
+            auto& otherButton = dynamic_cast<glw::Button&>(*independent->children()[3]->children().front());
+            otherButton.click();
+            queue.applyNext();
+            const auto otherView = independent->children()[0]->children().front().get();
+            if (auto* line = dynamic_cast<glw::LineChart*>(otherView))
+                check(line->series()[0]->data().y(0) == 10, "line preview shares script state");
+            else
+                check(dynamic_cast<glw::PieChart&>(*otherView).slice(0).value == 10, "pie preview shares script state");
+        }
+        auto fileDashboard = Form::load(argv[2], catalog);
+        check(fileDashboard.requiredPlugins == std::vector<std::string>{"FileSystem"}, "missing FileSystem dependency");
+        auto view = makeFormView(fileDashboard, argv[2], argv[1], queue.dispatcher());
+        auto& load = dynamic_cast<glw::Button&>(*view->children()[0]->children().front());
+        auto& line = dynamic_cast<glw::LineChart&>(*view->children()[1]->children().front());
+        for (int click = 0; click < 2; ++click) {
+            load.click();
+            queue.applyNext();
+            check(line.series().size() == 1 && line.series()[0]->data().size() == 6, "wrong number of prices from the file");
+            check(line.series()[0]->data().y(0) == 10.5 && line.series()[0]->data().y(5) == 19.25, "wrong prices from the file");
+        }
+
+        auto nested = Form::load(argv[3], catalog);
+        check(nested.find("LoadButton")->placement.width == glw::SizePolicy::Fixed, "nested placement did not load");
+        check(!nested.move("Dashboard", {.container = "Charts"}), "moving a layout into its descendant must be rejected");
+        check(!nested.move("LoadButton", {.container = "Charts"}), "moving into an occupied cell in another grid must be rejected");
+        const DropLocation beforeActions{.container = "Dashboard"};
+        check(nested.move("Charts", beforeActions), "could not reorder stack items");
+        check(nested.layout("Dashboard")->items.front().id == "Charts", "stack order did not change");
+        check(nested.move("Charts", {.container = "Dashboard", .index = 2}), "could not move stack item to the end");
+        check(nested.move("LoadButton", beforeActions), "could not move between containers");
+        check(nested.layout("Actions")->items.empty(), "source container still holds moved widget");
+        check(nested.move("LoadButton", {.container = "Actions"}), "could not move into an earlier sibling");
+        auto* actions = nested.layout("Actions");
+        actions->setKind(LayoutKind::Grid);
+        check(actions->itemAt({0, 0})->id == "LoadButton", "grid conversion did not place the first child");
+        actions->setKind(LayoutKind::Vertical);
+        actions->margins = {12, 23, 34, 45};
+        nested.root.margins = {0, 12, 0, 8};
+        nested.find("Actions")->title = " ";
+        nested.save("NestedDashboard-roundtrip.flowui");
+        const auto restored = Form::load("NestedDashboard-roundtrip.flowui", catalog);
+        auto secondView = makeFormView(restored, argv[3], argv[1], queue.dispatcher());
+        auto& dashboard = *secondView->children()[0]->children()[0];
+        auto& actionContents = *dashboard.children()[0];
+        auto& chartContents = *dashboard.children()[1];
+        auto& nestedButton = dynamic_cast<glw::Button&>(*actionContents.children()[0]);
+        auto& nestedChart = dynamic_cast<glw::LineChart&>(*chartContents.children()[0]->children()[0]);
+        secondView->measure({1000, 720});
+        secondView->arrange({0, 0, 1000, 720});
+        check(secondView->padding() == glw::Insets{0, 12, 0, 8} && actionContents.padding() == glw::Insets{12, 23, 34, 45},
+              "layout margins did not round-trip to the root and nested layout");
+        check(restored.find("Actions")->title == "Actions" && dashboard.children().size() == 2 &&
+              actionContents.children().size() == 1, "layout names must stay in the model without adding displayed controls");
+        check(nestedButton.bounds().top() >= 23 && nestedButton.bounds().left() >= 12,
+              "nested control did not respect the layout margins");
+        check(nestedButton.horizontalSizePolicy() == glw::SizePolicy::Fixed &&
+              nestedButton.verticalAlignment() == glw::Alignment::Start &&
+              nestedChart.horizontalSizePolicy() == glw::SizePolicy::Expanding, "placement lost on save or render");
+        check(nestedChart.size().width > nestedButton.size().width, "expanding chart did not get the space in the stack");
+        nestedButton.click();
+        queue.applyNext();
+        check(nestedChart.series()[0]->data().y(5) == 19.25, "nested controls did not keep their script bindings");
+
+        auto removing = restored;
+        check(!removing.remove(""), "root layout must remain in the form");
+        const auto removed = removing.remove("Actions");
+        check(removed && removed->parent == "Dashboard" && removed->controls == std::vector<std::string>{"LoadButton"} &&
+              !removing.find("LoadButton") && removing.find("PriceChart"), "removing a layout must remove only its own subtree");
+
+        fg::Runtime authoring;
+        auto& registry = authoring.registry();
+        registerFormNodes(registry);
+        restored.forEachControl([&](const FormItem& item) { findControl(catalog, item.control()->type).bind(registry, item); });
+        const auto* eventDef = registry.findNode("event:LoadButton.Clicked");
+        const auto* functionDef = registry.findNode("fn:PriceChart.SetSeries");
+        registry.beginSource(controlBindingSource);
+        registry.addEvent("Main");
+        fg::NodeDef nativeEvent;
+        nativeEvent.id = "event:Native";
+        nativeEvent.op = fg::NodeOp::Event;
+        registry.addNode(std::move(nativeEvent));
+        registry.endSource();
+        bool refusedPermanent = false;
+        try { registry.addTransientEvent("Main"); } catch (const std::logic_error&) { refusedPermanent = true; }
+        check(refusedPermanent && !registry.takeTransientEvent("Main") && !registry.takeTransientEvent("Native") &&
+              registry.findNode("event:Main") && registry.findNode("event:Native"),
+              "permanent events must remain protected even when tagged as form controls");
+        registry.beginPluginSource("test-plugin");
+        bool refusedPlugin = false;
+        try { registry.addTransientEvent("Plugin"); } catch (const std::logic_error&) { refusedPlugin = true; }
+        check(refusedPlugin && !registry.takeTransientEvent("LoadButton.Clicked") && registry.findEvent("LoadButton.Clicked"),
+              "plugins must not be able to register or withdraw host events");
+        registry.endSource();
+        const auto retiredEvent = registry.takeTransientEvent("LoadButton.Clicked");
+        const auto retiredFunction = registry.takeFunction("PriceChart.SetSeries");
+        check(eventDef && eventDef == retiredEvent.get() && functionDef && functionDef == retiredFunction.get(),
+              "existing programs need their original control definitions");
+        check(!registry.findNode("event:LoadButton.Clicked") && !registry.findNode("fn:PriceChart.SetSeries"),
+              "deleted control bindings still appear in the registry");
+        auto replacement = *restored.find("PriceChart");
+        std::vector<std::unique_ptr<fg::NodeDef>> remainingBindings;
+        for (const auto* event : registry.events())
+            if (event->name.starts_with("PriceChart.")) remainingBindings.push_back(registry.takeTransientEvent(event->name));
+        for (const auto* function : registry.functions())
+            if (function->name.starts_with("PriceChart.")) remainingBindings.push_back(registry.takeFunction(function->name));
+        findControl(catalog, replacement.control()->type).bind(registry, replacement);
+        check(registry.findNode("fn:PriceChart.SetSeries") != functionDef, "replacement must get a new definition");
+    } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+    return 0;
+}

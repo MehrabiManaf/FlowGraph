@@ -391,6 +391,7 @@ struct Studio::Impl {
         settings.setStrings("recentFiles", recent);
         saveSettings();
         rebuildMenus();
+        if (options.onProjectPath) options.onProjectPath(path);
     }
 
     // ---- the window ----
@@ -1433,7 +1434,7 @@ struct Studio::Impl {
         status->showMessage(tr("A new script"), 3s);
     }
 
-    bool open(const std::string& given) {
+    bool open(const std::string& given, std::string* failure = nullptr) {
         // by its whole path: what the document and the files opened lately keep (a command line's may be relative)
         std::error_code ec;
         const std::filesystem::path whole = std::filesystem::absolute(std::filesystem::path(std::u8string(given.begin(), given.end())), ec);
@@ -1441,7 +1442,8 @@ struct Studio::Impl {
         const std::string path(text.begin(), text.end());
         std::string error;
         if (!doc.load(path, &error)) {
-            glw::showMessage(*area, tr("The script was not opened"), glw::LocalizedText(error), {tr("Close")});
+            if (failure) *failure = error;
+            else glw::showMessage(*area, tr("The script was not opened"), glw::LocalizedText(error), {tr("Close")});
             return false;
         }
         // its launch configurations, and the plugins they name (the script compiled again when they bring nodes)
@@ -1604,8 +1606,8 @@ void Studio::newScript() {
     impl_->newScript();
 }
 
-bool Studio::open(const std::string& path) {
-    return impl_->open(path);
+bool Studio::open(const std::string& path, std::string* error) {
+    return impl_->open(path, error);
 }
 
 void Studio::focusNode(const std::string& graph, fg::NodeId node) { impl_->focusNode(graph, node); }

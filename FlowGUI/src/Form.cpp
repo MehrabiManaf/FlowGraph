@@ -1,0 +1,456 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "Form.hpp"
+#include "FormChoices.hpp"
+#include "FileIo.hpp"
+#include <algorithm>
+#include <set>
+#include <sstream>
+#include <utility>
+
+namespace flowgui {
+const ControlType& findControl(const ControlCatalog& catalog, const std::string& type) {
+    auto it = std::ranges::find(catalog, type, &ControlType::type);
+    if (it == catalog.end()) throw std::runtime_error("Missing form control provider: " + type);
+    return *it;
+}
+
+Form Form::blank() {
+    Form form;
+    form.root.kind = LayoutKind::Vertical;
+    form.logic.name = "Untitled";
+    return form;
+}
+
+namespace {
+template<class T, size_t N>
+T readChoice(const fg::Json& field, const std::array<FormChoice<T>, N>& choices) {
+    if (field.isNull()) return choices.front().value;
+    const auto key = field.asString();
+    const auto choice = std::ranges::find(choices, key, &FormChoice<T>::key);
+    if (choice == choices.end()) throw std::runtime_error("Invalid form layout value: " + key);
+    return choice->value;
+}
+
+template<class T, size_t N>
+void writeChoice(fg::Json& object, const char* field, T value, const std::array<FormChoice<T>, N>& choices) {
+    if (value != choices.front().value)
+        object.set(field, std::ranges::find(choices, value, &FormChoice<T>::value)->key);
+}
+
+bool validId(const std::string& id) {
+    return !id.empty() && id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789") == std::string::npos;
+}
+
+constexpr int formVersion = 3;
+
+float readWeight(const fg::Json& value, float maximum = maxLayoutWeight) {
+    if (value.isNull()) return automaticWeight;
+    const auto weight = value.asFloat(-1);
+    if (!(weight >= 0 && weight <= maximum)) throw std::runtime_error("Invalid layout track sizing.");
+    return static_cast<float>(weight);
+}
+
+std::vector<float> readWeights(const fg::Json& values, int count, float maximum = maxLayoutWeight) {
+    if (values.isNull()) return {};
+    if (!values.isArray() || values.size() > static_cast<std::size_t>(count))
+        throw std::runtime_error("Invalid grid weights.");
+    std::vector<float> weights;
+    for (const auto& value : values.items()) weights.push_back(readWeight(value, maximum));
+    return weights;
+}
+
+void writeWeights(fg::Json& view, const char* field, const std::vector<float>& weights, int count) {
+    auto end = std::min(weights.size(), static_cast<std::size_t>(count));
+    while (end > 0 && weights[end - 1] == automaticWeight) --end;
+    if (end == 0) return;
+    auto values = fg::Json::array();
+    for (std::size_t i = 0; i < end; ++i)
+        values.push(weights[i] == automaticWeight ? fg::Json{} : fg::Json(double(weights[i])));
+    view.set(field, std::move(values));
+}
+
+glw::Insets readMargins(const fg::Json& json, glw::Insets defaults) {
+    if (json.isNull()) return defaults;
+    if (!json.isObject()) throw std::runtime_error("Invalid layout margins.");
+    const auto edge = [&](const char* name, float fallback) {
+        const auto& field = json[name];
+        if (field.isNull()) return fallback;
+        const auto value = field.asFloat(-1);
+        if (!(value >= 0 && value <= FormLayout::maxMargin)) throw std::runtime_error("Invalid layout margin: " + std::string(name));
+        return static_cast<float>(value);
+    };
+    return {edge("start", defaults.start), edge("top", defaults.top), edge("end", defaults.end), edge("bottom", defaults.bottom)};
+}
+
+struct FormReader {
+    const ControlCatalog& catalog;
+    std::set<std::string> ids;
+
+    void readItems(FormLayout& layout, const fg::Json& items, int depth) {
+        if (!items.isArray() || depth > Form::maxDepth || items.size() > Form::maxItems)
+            throw std::runtime_error("Invalid form layout items.");
+
+        std::set<std::pair<int, int>> occupied;
+        for (const auto& entry : items.items()) {
+            FormItem item{.id = entry["id"].asString(), .title = entry["title"].asString()};
+            item.name = entry["name"].asString();
+            if (ids.size() >= Form::maxItems || !validId(item.id) || !ids.insert(item.id).second)
+                throw std::runtime_error("Invalid or duplicate form item ID: " + item.id);
+            if (layout.kind == LayoutKind::Grid) {
+                const auto row = entry["row"].asInt(-1);
+                const auto column = entry["column"].asInt(-1);
+                if (!entry["row"].isInt() || !entry["column"].isInt() ||
+                    row < 0 || row >= layout.rows || column < 0 || column >= layout.columns ||
+                    !occupied.emplace(static_cast<int>(row), static_cast<int>(column)).second)
+                    throw std::runtime_error("Invalid or occupied cell for " + item.id);
+                item.cell = {static_cast<int>(row), static_cast<int>(column)};
+            }
+            const auto& placement = entry["placement"];
+            if (!placement.isNull() && !placement.isObject()) throw std::runtime_error("Invalid placement for " + item.id);
+            item.placement = {readChoice(placement["horizontal"], alignmentChoices), readChoice(placement["vertical"], alignmentChoices),
+                              readChoice(placement["width"], sizeChoices), readChoice(placement["height"], sizeChoices),
+                              readWeight(placement["stretch"]), placement["visible"].asBool(true)};
+            if (layout.kind == LayoutKind::Grid) {
+                const auto span = [&](const char* field) {
+                    const auto& value = placement[field];
+                    if (value.isNull()) return 1;
+                    if (!value.isInt() || value.asInt() < 1 || value.asInt() > Form::maxTracks)
+                        throw std::runtime_error("Invalid grid span for " + item.id);
+                    return static_cast<int>(value.asInt());
+                };
+                item.placement.rowSpan = span("rowSpan");
+                item.placement.columnSpan = span("columnSpan");
+                if (!layout.canPlace(item.cell, item.placement.rowSpan, item.placement.columnSpan))
+                    throw std::runtime_error("Overlapping or out of bounds grid span for " + item.id);
+            }
+            if (const auto& child = entry["layout"]; !child.isNull()) {
+                if (!entry["type"].isNull()) throw std::runtime_error("A form item cannot be both a layout and a control.");
+                item.content = readLayout(child, depth + 1);
+                if (item.title.find_first_not_of(" \t\n\r") == std::string::npos) item.title = item.id;
+            } else {
+                Control control{entry["type"].asString()};
+                findControl(catalog, control.type);
+                if (const auto& properties = entry["properties"]; properties.isObject()) control.properties = properties;
+                item.content = std::move(control);
+            }
+            layout.items.push_back(std::move(item));
+        }
+    }
+
+    static void readTracks(FormLayout& result, const fg::Json& layout) {
+        const auto rows = layout["rows"].isInt() ? layout["rows"].asInt() : 0;
+        const auto columns = layout["columns"].isInt() ? layout["columns"].asInt() : 0;
+        if (rows < 1 || rows > Form::maxTracks || columns < 1 || columns > Form::maxTracks)
+            throw std::runtime_error("Invalid grid dimensions.");
+        result.rows = static_cast<int>(rows);
+        result.columns = static_cast<int>(columns);
+        result.rowWeights = readWeights(layout["rowWeights"], result.rows);
+        result.columnWeights = readWeights(layout["columnWeights"], result.columns);
+        result.rowSizes = readWeights(layout["rowSizes"], result.rows, FormLayout::maxMargin);
+        result.columnSizes = readWeights(layout["columnSizes"], result.columns, FormLayout::maxMargin);
+    }
+
+    FormLayout readLayout(const fg::Json& json, int depth) {
+        if (!json.isObject()) throw std::runtime_error("Invalid form layout.");
+        FormLayout result{.kind = readChoice(json["kind"], layoutChoices)};
+        if (result.kind == LayoutKind::Grid) readTracks(result, json);
+        result.margins = readMargins(json["margins"], result.margins);
+        if (!json["spacing"].isNull()) result.spacing = readWeight(json["spacing"], FormLayout::maxMargin);
+        result.stackAlignment = readChoice(json["stackAlignment"], stackAlignments);
+        readItems(result, json["items"], depth);
+        return result;
+    }
+};
+
+fg::Json writeLayout(const FormLayout& layout) {
+    auto json = fg::Json::object();
+    json.set("kind", std::ranges::find(layoutChoices, layout.kind, &FormChoice<LayoutKind>::value)->key);
+    if (layout.kind == LayoutKind::Grid) {
+        json.set("rows", layout.rows);
+        json.set("columns", layout.columns);
+        writeWeights(json, "rowWeights", layout.rowWeights, layout.rows);
+        writeWeights(json, "columnWeights", layout.columnWeights, layout.columns);
+        writeWeights(json, "rowSizes", layout.rowSizes, layout.rows);
+        writeWeights(json, "columnSizes", layout.columnSizes, layout.columns);
+    }
+    if (layout.spacing != FormLayout::defaultSpacing) json.set("spacing", double(layout.spacing));
+    if (layout.kind != LayoutKind::Grid) writeChoice(json, "stackAlignment", layout.stackAlignment, stackAlignments);
+    auto margins = fg::Json::object();
+    margins.set("start", double(layout.margins.start));
+    margins.set("top", double(layout.margins.top));
+    margins.set("end", double(layout.margins.end));
+    margins.set("bottom", double(layout.margins.bottom));
+    json.set("margins", std::move(margins));
+    auto items = fg::Json::array();
+    for (const auto& item : layout.items) {
+        auto entry = fg::Json::object();
+        entry.set("id", item.id);
+        entry.set("title", item.title);
+        if (!item.name.empty()) entry.set("name", item.name);
+        if (layout.kind == LayoutKind::Grid) {
+            entry.set("row", item.cell.row);
+            entry.set("column", item.cell.column);
+        }
+        auto placement = fg::Json::object();
+        writeChoice(placement, "horizontal", item.placement.horizontal, alignmentChoices);
+        writeChoice(placement, "vertical", item.placement.vertical, alignmentChoices);
+        writeChoice(placement, "width", item.placement.width, sizeChoices);
+        writeChoice(placement, "height", item.placement.height, sizeChoices);
+        if (item.placement.stretch != automaticWeight) placement.set("stretch", double(item.placement.stretch));
+        if (!item.placement.visible) placement.set("visible", false);
+        if (layout.kind == LayoutKind::Grid) {
+            if (item.placement.rowSpan != 1) placement.set("rowSpan", item.placement.rowSpan);
+            if (item.placement.columnSpan != 1) placement.set("columnSpan", item.placement.columnSpan);
+        }
+        if (placement.size()) entry.set("placement", std::move(placement));
+        if (const auto* control = item.control()) {
+            entry.set("type", control->type);
+            if (control->properties.size()) entry.set("properties", control->properties);
+        } else {
+            entry.set("layout", writeLayout(*item.layout()));
+        }
+        items.push(std::move(entry));
+    }
+    json.set("items", std::move(items));
+    return json;
+}
+
+struct ItemLocation {
+    const FormLayout* parent = nullptr;
+    size_t index = 0;
+    int depth = 0;
+    const FormItem* owner = nullptr;
+    const FormItem* item() const { return parent ? &parent->items[index] : nullptr; }
+};
+
+ItemLocation locate(const FormLayout& layout, const std::string& id, int depth = 1, const FormItem* owner = nullptr) {
+    for (size_t i = 0; i < layout.items.size(); ++i) {
+        const auto& item = layout.items[i];
+        if (item.id == id) return {&layout, i, depth, owner};
+        if (auto* nested = item.layout()) {
+            const auto found = locate(*nested, id, depth + 1, &item);
+            if (found.parent) return found;
+        }
+    }
+    return {};
+}
+
+struct LayoutExtent {
+    int count = 0;
+    int depth = 1;
+};
+
+LayoutExtent extent(const FormLayout& layout) {
+    LayoutExtent result;
+    for (const auto& item : layout.items) {
+        ++result.count;
+        if (const auto* nested = item.layout()) {
+            const auto children = extent(*nested);
+            result.count += children.count;
+            result.depth = std::max(result.depth, children.depth + 1);
+        }
+    }
+    return result;
+}
+
+void visitControls(const FormLayout& layout, const std::function<void(const FormItem&)>& visitor) {
+    for (const auto& item : layout.items) {
+        if (const auto* nested = item.layout()) visitControls(*nested, visitor);
+        else visitor(item);
+    }
+}
+
+void visitItems(const FormLayout& layout, const std::function<void(const FormItem&)>& visitor) {
+    for (const auto& item : layout.items) {
+        visitor(item);
+        if (const auto* nested = item.layout()) visitItems(*nested, visitor);
+    }
+}
+
+bool validDestination(const FormLayout& layout, const DropLocation& to) {
+    return layout.kind == LayoutKind::Grid ? layout.contains(to.cell) : to.index <= layout.items.size();
+}
+
+void insertItem(FormLayout& layout, FormItem item, const DropLocation& to) {
+    if (layout.kind == LayoutKind::Grid) {
+        item.cell = to.cell;
+        layout.items.push_back(std::move(item));
+    } else {
+        item.cell = {};
+        item.placement.rowSpan = item.placement.columnSpan = 1;
+        layout.items.insert(layout.items.begin() + to.index, std::move(item));
+    }
+}
+}
+
+Form Form::load(const std::string& path, const ControlCatalog& catalog) {
+    std::ifstream input(fg::file::path(path), std::ios::binary);
+    if (!input) throw std::runtime_error("Cannot open " + path);
+    std::ostringstream bytes;
+    bytes << input.rdbuf();
+    const auto json = fg::Json::parse(bytes.str());
+    if (json["format"].asString() != "flowgraph-form" || !json["version"].isInt() || json["version"].asInt() != formVersion)
+        throw std::runtime_error("Unrecognized form format or version.");
+
+    Form form;
+    FormReader reader{catalog};
+    form.root = reader.readLayout(json["layout"], 1);
+    form.logic = fg::Script::fromJson(json["logic"]);
+    const auto& plugins = json["requires"];
+    if (!plugins.isNull() && !plugins.isArray()) throw std::runtime_error("Invalid form plugin requirements.");
+    for (const auto& plugin : plugins.items()) {
+        if (!plugin.isString() || plugin.asString().empty()) throw std::runtime_error("Invalid form plugin name.");
+        form.requiredPlugins.push_back(plugin.asString());
+    }
+    return form;
+}
+
+void Form::save(const std::string& path) const {
+    fg::Json json = fg::Json::object();
+    json.set("format", "flowgraph-form");
+    json.set("version", formVersion);
+    json.set("layout", writeLayout(root));
+    json.set("logic", logic.toJson());
+    if (!requiredPlugins.empty()) {
+        auto plugins = fg::Json::array();
+        for (const auto& plugin : requiredPlugins) plugins.push(plugin);
+        json.set("requires", std::move(plugins));
+    }
+    fg::file::replace(path, json.dump(2));
+}
+
+const std::string& FormItem::displayTitle() const {
+    if (!name.empty()) return name;
+    if (layout() && title.find_first_not_of(" \t\n\r") == std::string::npos) return id;
+    return title;
+}
+
+bool FormLayout::contains(Cell cell) const {
+    return cell.row >= 0 && cell.column >= 0 && cell.row < rows && cell.column < columns;
+}
+
+const FormItem* FormLayout::itemAt(Cell cell) const {
+    const auto it = std::ranges::find_if(items, [&](const FormItem& item) {
+        return cell.row >= item.cell.row && cell.row < item.cell.row + item.placement.rowSpan &&
+               cell.column >= item.cell.column && cell.column < item.cell.column + item.placement.columnSpan;
+    });
+    return it == items.end() ? nullptr : &*it;
+}
+
+bool FormLayout::canPlace(Cell cell, int rowCount, int columnCount, const FormItem* except) const {
+    if (!contains(cell) || rowCount < 1 || columnCount < 1 || rowCount > rows - cell.row || columnCount > columns - cell.column)
+        return false;
+    return std::ranges::none_of(items, [&](const FormItem& item) {
+        return &item != except && cell.row < item.cell.row + item.placement.rowSpan && item.cell.row < cell.row + rowCount &&
+               cell.column < item.cell.column + item.placement.columnSpan && item.cell.column < cell.column + columnCount;
+    });
+}
+
+void FormLayout::setKind(LayoutKind next) {
+    if (kind == next) return;
+    if (kind == LayoutKind::Grid) {
+        std::ranges::sort(items, {}, [](const FormItem& item) { return std::pair{item.cell.row, item.cell.column}; });
+        for (auto& item : items) item.placement.rowSpan = item.placement.columnSpan = 1;
+    } else if (next == LayoutKind::Grid) {
+        const auto count = static_cast<int>(items.size());
+        columns = std::max(columns, (count + Form::maxTracks - 1) / Form::maxTracks);
+        rows = std::max(rows, (count + columns - 1) / columns);
+        for (int i = 0; i < count; ++i) items[i].cell = {i / columns, i % columns};
+    }
+    kind = next;
+}
+
+const FormItem* Form::find(const std::string& id) const { return locate(root, id).item(); }
+FormItem* Form::find(const std::string& id) { return const_cast<FormItem*>(std::as_const(*this).find(id)); }
+
+const FormLayout* Form::layout(const std::string& id) const {
+    if (id.empty()) return &root;
+    if (const auto* item = find(id)) return item->layout();
+    return nullptr;
+}
+FormLayout* Form::layout(const std::string& id) { return const_cast<FormLayout*>(std::as_const(*this).layout(id)); }
+
+const FormLayout* Form::parentLayout(const std::string& id) const { return locate(root, id).parent; }
+
+std::optional<LayoutKind> Form::parentLayoutKind(const std::string& id) const {
+    if (const auto* parent = parentLayout(id)) return parent->kind;
+    return {};
+}
+
+void Form::forEachControl(const std::function<void(const FormItem&)>& visitor) const { visitControls(root, visitor); }
+void Form::forEachItem(const std::function<void(const FormItem&)>& visitor) const { visitItems(root, visitor); }
+
+bool Form::canAdd(const DropLocation& to) const {
+    const auto* target = layout(to.container);
+    return target && validDestination(*target, to) && (target->kind != LayoutKind::Grid || !target->itemAt(to.cell)) &&
+           (to.container.empty() || locate(root, to.container).depth < maxDepth) && extent(root).count < maxItems;
+}
+
+bool Form::canMove(const std::string& id, const DropLocation& to) const {
+    const auto source = locate(root, id);
+    const auto* target = layout(to.container);
+    if (!source.parent || !target || !validDestination(*target, to)) return false;
+    if (const auto* nested = source.item()->layout()) {
+        if (id == to.container || locate(*nested, to.container).parent) return false;
+        const int parentDepth = to.container.empty() ? 0 : locate(root, to.container).depth;
+        if (parentDepth + extent(*nested).depth >= maxDepth) return false;
+    }
+    if (target->kind == LayoutKind::Grid) {
+        const auto* occupied = target->itemAt(to.cell);
+        const auto* item = source.item();
+        if (occupied && occupied != item)
+            return source.parent == target && item->placement.rowSpan == 1 && item->placement.columnSpan == 1 &&
+                   occupied->placement.rowSpan == 1 && occupied->placement.columnSpan == 1;
+        return (source.parent != target || item->cell != to.cell) &&
+               target->canPlace(to.cell, item->placement.rowSpan, item->placement.columnSpan, item);
+    }
+    return source.parent != target || (to.index != source.index && to.index != source.index + 1);
+}
+
+bool Form::add(FormItem item, const DropLocation& to) {
+    if (!validId(item.id) || find(item.id) || !canAdd(to)) return false;
+    const auto& target = *layout(to.container);
+    if (target.kind == LayoutKind::Grid && !target.canPlace(to.cell, item.placement.rowSpan, item.placement.columnSpan)) return false;
+    if (const auto* nested = item.layout(); nested && (!nested->items.empty() ||
+        (!to.container.empty() && locate(root, to.container).depth + 1 >= maxDepth))) return false;
+    insertItem(*layout(to.container), std::move(item), to);
+    return true;
+}
+
+bool Form::move(const std::string& id, const DropLocation& to) {
+    if (!canMove(id, to)) return false;
+    const auto source = locate(root, id);
+    auto& from = *const_cast<FormLayout*>(source.parent);
+    auto& target = *layout(to.container);
+    auto& current = from.items[source.index];
+    if (&from == &target && target.kind == LayoutKind::Grid) {
+        if (const auto* occupied = target.itemAt(to.cell); occupied && occupied != &current)
+            const_cast<FormItem*>(occupied)->cell = current.cell;
+        current.cell = to.cell;
+        return true;
+    }
+
+    auto destination = to;
+    if (&from == &target && source.index < destination.index) --destination.index;
+    auto item = std::move(current);
+    from.items.erase(from.items.begin() + source.index);
+    // Erasing an earlier sibling can relocate the destination layout.
+    insertItem(*layout(destination.container), std::move(item), destination);
+    return true;
+}
+
+std::optional<RemovedItem> Form::remove(const std::string& id) {
+    const auto location = locate(root, id);
+    if (!location.parent) return {};
+    RemovedItem removed{.parent = location.owner ? location.owner->id : std::string{}};
+    if (const auto* nested = location.item()->layout()) {
+        removed.layouts.push_back(id);
+        visitItems(*nested, [&](const FormItem& child) {
+            (child.layout() ? removed.layouts : removed.controls).push_back(child.id);
+        });
+    } else removed.controls.push_back(id);
+    auto& items = layout(removed.parent)->items;
+    items.erase(items.begin() + location.index);
+    return removed;
+}
+}

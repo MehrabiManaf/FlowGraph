@@ -85,10 +85,11 @@ with `--load Examples/Embedded/Scripts/list.flow` to see incoming messages popul
 * **Executor / AsyncExecutor** (`Core/`): run scripts without blocking the host.
 * **ScriptEditor** (`Editor/`): the Qt editor as a library, for Qt applications that let their users create, change, run and
   debug scripts.
-* **flow** and **flowstudio** (`Apps/`): the *standard applications*. Their only event is `Main(Args: array<string>)` and scripts
-  may end them with the **Exit** node. flowstudio is built on [GLWidgets](https://github.com/MehrabiManaf/GLWidgets) (`GLEditor/`:
-  its own widgets, drawn on the GPU through SDL3; no Qt).
-* **FileSystem** (`Plugins/FileSystem/`): the plugin for files and folders, loaded by `flow` and `flowstudio`.
+* **flow** (`Apps/Flow/`) runs command-line scripts with `Main(Args: array<string>)` as the entry point.
+* **FlowStudio** (`Apps/Studio/`) edits and debugs command-line scripts and graphical forms. It uses
+  [GLWidgets](https://github.com/MehrabiManaf/GLWidgets) and the graph editor in `GLEditor/`.
+* **FlowGUI** (`FlowGUI/`) provides the form runtime and the designer workspace. The standalone `flowgui` runner opens saved forms.
+* **FileSystem** (`Plugins/FileSystem/`) provides file and folder nodes for scripts and graphical forms.
 
 Also: `Examples/` (sample scripts, `flowstudio-qt` - FlowGraph Studio on the Qt editor library - and the embedded example),
 `Tests/`, `Docs/`.
@@ -105,17 +106,19 @@ cmake --preset windows-release      # or linux-release; core-only: the runtime a
 cmake --build --preset windows-release
 ctest --preset windows-release
 ```
-The programs are in `build/<preset>/bin`. `FG_BUILD_GLEDITOR` (flowstudio), `FG_BUILD_EDITOR` (the Qt editor: `AUTO`, `ON`,
+The programs are in `build/<preset>/bin`. `FG_BUILD_GLEDITOR` (flowstudio), `FG_BUILD_FLOWGUI` (graphical projects and their runner), `FG_BUILD_EDITOR` (the Qt editor: `AUTO`, `ON`,
 `OFF`), `FG_BUILD_TESTS`, `FG_BUILD_EXAMPLES` and `FG_BUILD_PLUGINS` switch parts on or off. To use FlowGraph from another CMake project, install it and `find_package(FlowGraph)`: see
 [Docs/Embedding.md](Docs/Embedding.md#building-against-flowgraph).
 
-## flow and flowstudio
+## flow, flowgui and FlowStudio
 
 `flow script.flow [arguments...]` runs a script: its `Main` event gets the arguments, the **Exit** node gives the exit code. It
 loads the plugins in the `plugins` folder next to it and in `FLOW_PLUGIN_PATH`; `flow --help` lists its options.
 
-`flowstudio [script.flow]` edits, runs and debugs a script. What *Run* does (arguments, working directory, environment,
-plugins) is kept in **launch configurations** next to the script (`script.flowlaunch`, *Debug > Launch Configurations...*).
+Start `flowstudio` to create or open a project from the **Project Browser**. Pass `script.flow` or `form.flowui` on the command line to open it directly.
+For scripts, **Run** uses the launch configuration stored beside the script (`script.flowlaunch`, **Debug → Launch Configurations**).
+For graphical forms, **Form Designer** edits the UI, **Logic** edits its event graphs, and **Run** opens a debug Preview.
+Use `flowgui form.flowui` to run a saved form. See the [FlowGUI guide](FlowGUI/README.md).
 
 Open **View > Panels > Script Profiler** before or during a Studio run.
 Sibling blocks follow the order of their first appearance in the capture.
@@ -146,7 +149,7 @@ FlowGraph has two licenses; `LICENSE` lists which part has which, and every sour
 | Part | License |
 |-|-|
 | `Core/` (FlowGraphCore), `EditorCore/` (what the editors share), `Apps/Flow/` (`flow`), `Plugins/FileSystem/`, the tests, tools and build files | **MIT** (`LICENSES/MIT.txt`) |
-| `GLEditor/` and `Apps/Studio/` (`flowstudio`, the editor on GLWidgets), `Editor/` (FlowGraphEditor, the Qt ScriptEditor library), `Examples/QtStudio/` (`flowstudio-qt`), `Examples/Embedded/` | **GPL-3.0-only** (`LICENSES/GPL-3.0.txt`) |
+| `GLEditor/` and `Apps/Studio/` (`flowstudio`), `FlowGUI/` and `Apps/FlowGUI/` (`flowgui`), `Editor/` (the Qt ScriptEditor library), `Examples/QtStudio/` (`flowstudio-qt`), `Examples/Embedded/` | **GPL-3.0-only** (`LICENSES/GPL-3.0.txt`) |
 
 The runtime can be used in any application, closed source included, and plugins may have any license. The Qt editor is GPL
 because it is built on KDDockWidgets (GPL-2.0-only or GPL-3.0-only, `ThirdParty/KDDockWidgets`): an application that embeds

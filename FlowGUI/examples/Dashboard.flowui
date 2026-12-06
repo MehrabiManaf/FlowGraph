@@ -1,0 +1,95 @@
+{
+  "format": "flowgraph-form",
+  "version": 3,
+  "layout": {
+    "kind": "grid",
+    "rows": 2,
+    "columns": 2,
+    "items": [
+      {
+        "id": "RefreshButton",
+        "type": "Button",
+        "title": "Refresh",
+        "row": 0,
+        "column": 0
+      },
+      {
+        "id": "PriceChart",
+        "type": "LineChart",
+        "title": "Prices",
+        "row": 1,
+        "column": 0
+      }
+    ]
+  },
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Dashboard",
+    "variables": [],
+    "graphs": [
+      {
+        "name": "EventGraph",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:RefreshButton.Clicked",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "flow.flipflop",
+            "x": 260,
+            "y": 0
+          },
+          {
+            "id": 3,
+            "def": "fn:PriceChart.SetSeries",
+            "x": 510,
+            "y": 0,
+            "defaults": {
+              "Values": [
+                10,
+                14,
+                12,
+                17,
+                15
+              ]
+            }
+          },
+          {
+            "id": 4,
+            "def": "fn:PriceChart.SetSeries",
+            "x": 510,
+            "y": 150,
+            "defaults": {
+              "Values": [
+                15,
+                11,
+                13,
+                9,
+                14
+              ]
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [1, "Then"],
+            "to": [2, "In"]
+          },
+          {
+            "from": [2, "A"],
+            "to": [3, "In"]
+          },
+          {
+            "from": [2, "B"],
+            "to": [4, "In"]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,284 @@
+{
+  "format": "flowgraph-form",
+  "version": 3,
+  "requires": [
+    "FileSystem"
+  ],
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Nested Dashboard",
+    "variables": [
+      {
+        "name": "Prices",
+        "type": "array<float>"
+      }
+    ],
+    "graphs": [
+      {
+        "name": "EventGraph",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:LoadButton.Clicked",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "fn:Form.Asset Path",
+            "x": 0,
+            "y": 160,
+            "defaults": {
+              "Path": "prices.csv"
+            }
+          },
+          {
+            "id": 3,
+            "def": "filesystem.open",
+            "x": 260,
+            "y": 0
+          },
+          {
+            "id": 4,
+            "def": "filesystem.file.readtext",
+            "x": 510,
+            "y": 0
+          },
+          {
+            "id": 5,
+            "def": "filesystem.file.close",
+            "x": 750,
+            "y": 0
+          },
+          {
+            "id": 6,
+            "def": "array.clear",
+            "x": 990,
+            "y": 0
+          },
+          {
+            "id": 7,
+            "def": "flow.foreach",
+            "x": 1280,
+            "y": 0
+          },
+          {
+            "id": 8,
+            "def": "fn:String.Split",
+            "x": 990,
+            "y": 210,
+            "defaults": {
+              "Separator": ","
+            }
+          },
+          {
+            "id": 9,
+            "def": "fn:String.Parse Float",
+            "x": 1520,
+            "y": 290
+          },
+          {
+            "id": 10,
+            "def": "var.get",
+            "x": 770,
+            "y": 330,
+            "props": {
+              "name": "Prices",
+              "scope": "global"
+            }
+          },
+          {
+            "id": 11,
+            "def": "array.add",
+            "x": 1770,
+            "y": 190
+          },
+          {
+            "id": 12,
+            "def": "fn:PriceChart.SetSeries",
+            "x": 1530,
+            "y": 0
+          },
+          {
+            "id": 13,
+            "def": "util.print",
+            "x": 510,
+            "y": -185
+          },
+          {
+            "id": 14,
+            "def": "util.print",
+            "x": 750,
+            "y": -185
+          }
+        ],
+        "connections": [
+          {
+            "from": [1, "Then"],
+            "to": [3, "In"]
+          },
+          {
+            "from": [2, "Filename"],
+            "to": [3, "Path"]
+          },
+          {
+            "from": [3, "Then"],
+            "to": [4, "In"]
+          },
+          {
+            "from": [3, "File"],
+            "to": [4, "Target"]
+          },
+          {
+            "from": [3, "File"],
+            "to": [5, "Target"]
+          },
+          {
+            "from": [4, "Then"],
+            "to": [5, "In"]
+          },
+          {
+            "from": [5, "Then"],
+            "to": [6, "In"]
+          },
+          {
+            "from": [6, "Then"],
+            "to": [7, "In"]
+          },
+          {
+            "from": [4, "Text"],
+            "to": [8, "String"]
+          },
+          {
+            "from": [8, "Result"],
+            "to": [7, "Array"]
+          },
+          {
+            "from": [7, "Element"],
+            "to": [9, "String"]
+          },
+          {
+            "from": [7, "Loop Body"],
+            "to": [11, "In"]
+          },
+          {
+            "from": [9, "Result"],
+            "to": [11, "Item"]
+          },
+          {
+            "from": [10, "Value"],
+            "to": [6, "Array"]
+          },
+          {
+            "from": [10, "Value"],
+            "to": [11, "Array"]
+          },
+          {
+            "from": [10, "Value"],
+            "to": [12, "Values"]
+          },
+          {
+            "from": [7, "Completed"],
+            "to": [12, "In"]
+          },
+          {
+            "from": [3, "Failed"],
+            "to": [13, "In"]
+          },
+          {
+            "from": [3, "Error"],
+            "to": [13, "String"]
+          },
+          {
+            "from": [4, "Failed"],
+            "to": [14, "In"]
+          },
+          {
+            "from": [4, "Error"],
+            "to": [14, "String"]
+          }
+        ]
+      }
+    ]
+  },
+  "layout": {
+    "kind": "grid",
+    "rows": 1,
+    "columns": 1,
+    "items": [
+      {
+        "id": "Dashboard",
+        "title": "Dashboard",
+        "row": 0,
+        "column": 0,
+        "layout": {
+          "kind": "horizontal",
+          "items": [
+            {
+              "id": "Actions",
+              "title": "Actions",
+              "placement": {
+                "width": "preferred"
+              },
+              "layout": {
+                "kind": "vertical",
+                "items": [
+                  {
+                    "id": "LoadButton",
+                    "type": "Button",
+                    "title": "Load Prices",
+                    "placement": {
+                      "horizontal": "center",
+                      "vertical": "start",
+                      "width": "fixed",
+                      "height": "fixed"
+                    }
+                  }
+                ],
+                "margins": {
+                  "start": 12,
+                  "top": 12,
+                  "end": 12,
+                  "bottom": 8
+                }
+              }
+            },
+            {
+              "id": "Charts",
+              "title": "Charts",
+              "placement": {
+                "width": "expanding"
+              },
+              "layout": {
+                "kind": "grid",
+                "rows": 1,
+                "columns": 1,
+                "items": [
+                  {
+                    "id": "PriceChart",
+                    "type": "LineChart",
+                    "title": "Prices from CSV",
+                    "placement": {
+                      "width": "expanding",
+                      "height": "expanding"
+                    },
+                    "row": 0,
+                    "column": 0
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "margins": {
+      "start": 14,
+      "top": 12,
+      "end": 14,
+      "bottom": 12
+    }
+  }
+}

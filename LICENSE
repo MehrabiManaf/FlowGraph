@@ -16,6 +16,8 @@ GPL-3.0-only (LICENSES/GPL-3.0.txt) - the editors (the Qt editor because it is b
 is licensed under GPL-2.0-only or GPL-3.0-only):
   GLEditor/                FlowGraphGLEditor, the editor on GLWidgets
   Apps/Studio/             flowstudio, FlowGraph Studio
+  FlowGUI/                the FlowGUI runtime and form designer
+  Apps/FlowGUI/           flowgui, the standalone form runner
   Editor/                  FlowGraphEditor (the ScriptEditor library, on Qt), its icons and resources
   Examples/QtStudio/       flowstudio-qt, FlowGraph Studio on the Qt editor library
   Examples/Embedded/       the example of an application that embeds the Qt editor
@@ -29,7 +31,7 @@ Third-party components
                   linked into the editor only
   GLWidgets       ThirdParty/GLWidgets, MIT (its LICENSE), with what it builds in (SDL3, FreeType, HarfBuzz,
                   SheenBidi, libunibreak, ThorVG, the Vazirmatn font: their licenses in its folder and, in the
-                  packages, in share/doc/FlowGraph/GLWidgets); linked into flowstudio only
+                  packages, in share/doc/FlowGraph/GLWidgets); linked into flowstudio and flowgui
   Qt              LGPL-3.0 (LICENSES/LGPL-3.0.txt, which supplements LICENSES/GPL-3.0.txt); used by the Qt editor
                   only, as shared libraries
 The runtime uses only the C++ standard library and the operating system. Its calendar arithmetic

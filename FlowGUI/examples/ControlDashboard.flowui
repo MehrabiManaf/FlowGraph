@@ -1,0 +1,541 @@
+{
+  "format": "flowgraph-form",
+  "version": 3,
+  "layout": {
+    "kind": "grid",
+    "rows": 2,
+    "columns": 2,
+    "spacing": 12,
+    "rowSizes": [
+      46
+    ],
+    "columnWeights": [
+      3,
+      2
+    ],
+    "items": [
+      {
+        "id": "Refresh",
+        "type": "Button",
+        "name": "Refresh button",
+        "title": "Load dashboard",
+        "row": 0,
+        "column": 0,
+        "placement": {
+          "columnSpan": 2
+        },
+        "properties": {
+          "appearance": 3,
+          "color": "#397FBC",
+          "tooltip": "Reset the chart view"
+        }
+      },
+      {
+        "id": "Trend",
+        "type": "LineChart",
+        "name": "Sales trend",
+        "title": "Actual and target",
+        "row": 1,
+        "column": 0,
+        "properties": {
+          "series": [
+            {
+              "id": "actual",
+              "label": "Actual",
+              "markers": true,
+              "values": [
+                12,
+                16,
+                14,
+                23,
+                25
+              ]
+            },
+            {
+              "id": "target",
+              "label": "Target",
+              "markers": true,
+              "values": [
+                10,
+                15,
+                18,
+                21,
+                24
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "Breakdown",
+        "type": "PieChart",
+        "title": "Sales by channel",
+        "row": 1,
+        "column": 1,
+        "properties": {
+          "hole": 40,
+          "totalLabel": "Sales",
+          "slices": [
+            {
+              "id": "retail",
+              "label": "Retail",
+              "value": 40
+            },
+            {
+              "id": "online",
+              "label": "Online",
+              "value": 35
+            },
+            {
+              "id": "partners",
+              "label": "Partners",
+              "value": 25
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Control Dashboard",
+    "variables": [],
+    "graphs": [
+      {
+        "name": "Opened",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Form.Opened",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "form.chart.set-named-series",
+            "x": 350,
+            "y": 0,
+            "inputs": [
+              {
+                "name": "actual",
+                "type": "array<ChartPoint>"
+              },
+              {
+                "name": "target",
+                "type": "array<ChartPoint>"
+              }
+            ]
+          },
+          {
+            "id": 3,
+            "def": "form.chart.set-named-slices",
+            "x": 700,
+            "y": 0,
+            "defaults": {
+              "retail": 40,
+              "online": 35,
+              "partners": 25
+            },
+            "inputs": [
+              {
+                "name": "retail",
+                "type": "float"
+              },
+              {
+                "name": "online",
+                "type": "float"
+              },
+              {
+                "name": "partners",
+                "type": "float"
+              }
+            ]
+          },
+          {
+            "id": 4,
+            "def": "m:FormButton.Set Text",
+            "x": 1030,
+            "y": 0,
+            "defaults": {
+              "Text": "Reset chart view"
+            }
+          },
+          {
+            "id": 5,
+            "def": "hostvar:Trend",
+            "x": 0,
+            "y": 150
+          },
+          {
+            "id": 6,
+            "def": "hostvar:Breakdown",
+            "x": 460,
+            "y": 178
+          },
+          {
+            "id": 7,
+            "def": "hostvar:Refresh",
+            "x": 805,
+            "y": 178
+          },
+          {
+            "id": 8,
+            "def": "fn:Charts.Points From Columns",
+            "x": 0,
+            "y": 250,
+            "defaults": {
+              "X": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "Y": [
+                12,
+                16,
+                14,
+                23,
+                25
+              ]
+            }
+          },
+          {
+            "id": 9,
+            "def": "fn:Charts.Points From Columns",
+            "x": 0,
+            "y": 410,
+            "defaults": {
+              "X": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "Y": [
+                10,
+                15,
+                18,
+                21,
+                24
+              ]
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              3,
+              "Then"
+            ],
+            "to": [
+              4,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Value"
+            ],
+            "to": [
+              2,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              6,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              7,
+              "Value"
+            ],
+            "to": [
+              4,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              8,
+              "Points"
+            ],
+            "to": [
+              2,
+              "actual"
+            ]
+          },
+          {
+            "from": [
+              9,
+              "Points"
+            ],
+            "to": [
+              2,
+              "target"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Reset",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Refresh.Clicked",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "m:FormLineChart.Reset View",
+            "x": 325,
+            "y": 0
+          },
+          {
+            "id": 3,
+            "def": "m:FormPieChart.Set Focus",
+            "x": 640,
+            "y": 0,
+            "defaults": {
+              "Key": ""
+            }
+          },
+          {
+            "id": 4,
+            "def": "m:FormButton.Set Text",
+            "x": 955,
+            "y": 0,
+            "defaults": {
+              "Text": "Reset chart view"
+            }
+          },
+          {
+            "id": 5,
+            "def": "hostvar:Trend",
+            "x": 60,
+            "y": 170
+          },
+          {
+            "id": 6,
+            "def": "hostvar:Breakdown",
+            "x": 400,
+            "y": 170
+          },
+          {
+            "id": 7,
+            "def": "hostvar:Refresh",
+            "x": 725,
+            "y": 170
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              3,
+              "Then"
+            ],
+            "to": [
+              4,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Value"
+            ],
+            "to": [
+              2,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              6,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              7,
+              "Value"
+            ],
+            "to": [
+              4,
+              "Target"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Show selected slice",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Breakdown.Slice Clicked",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "m:FormButton.Set Text",
+            "x": 340,
+            "y": 0
+          },
+          {
+            "id": 3,
+            "def": "hostvar:Refresh",
+            "x": 25,
+            "y": 160
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "Label"
+            ],
+            "to": [
+              2,
+              "Text"
+            ]
+          },
+          {
+            "from": [
+              3,
+              "Value"
+            ],
+            "to": [
+              2,
+              "Target"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Show selected series",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Trend.Point Clicked",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "m:FormButton.Set Text",
+            "x": 340,
+            "y": 0
+          },
+          {
+            "id": 3,
+            "def": "hostvar:Refresh",
+            "x": 25,
+            "y": 160
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "Series"
+            ],
+            "to": [
+              2,
+              "Text"
+            ]
+          },
+          {
+            "from": [
+              3,
+              "Value"
+            ],
+            "to": [
+              2,
+              "Target"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
