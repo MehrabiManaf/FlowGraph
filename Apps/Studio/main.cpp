@@ -35,6 +35,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -109,14 +110,108 @@ void fail(const std::string& message, bool quiet) {
 #endif
 }
 
+class StudioProjects {
+public:
+    StudioProjects(glw::Application& app, std::string plugins)
+        : app_(app), plugins_(std::move(plugins)), browser_(app, formsAvailable) {}
+
+    fged::gl::Studio& open(flowstudio::ProjectType type, const std::string& path) {
+        const auto recent = [this](const std::string& file) { browser_.remember(file); };
+        const auto browse = [this] { returnToBrowser(); };
+        if (type == flowstudio::ProjectType::Form) {
+#ifdef FG_STUDIO_FLOWGUI
+            form_ = std::make_unique<flowgui::FormWorkspace>(app_, path, plugins_, flowgui::FormWorkspaceOptions{
+                .onProjectPath = recent,
+                .onProjectBrowserRequested = browse
+            });
+            return form_->logic();
+#else
+            throw std::runtime_error("This build of FlowStudio does not include FlowGUI projects.");
+#endif
+        }
+
+        auto runtime = std::make_unique<fg::Runtime>();
+        fg::standard::registerStandardApp(runtime->registry());
+        std::vector<std::string> errors;
+        runtime->loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
+        if (std::filesystem::exists(pathOf(plugins_))) runtime->loadPluginsFrom(plugins_, &errors);
+        for (const auto& error : errors)
+            std::fprintf(stderr, "flowstudio: plugin: %s\n", error.c_str());
+
+        auto& registry = runtime->registry();
+        auto editor = std::make_unique<fged::gl::Studio>(app_, *runtime, fged::gl::StudioOptions{
+            .newScript = [&registry](fg::Script& script) { fg::standard::createMainTemplate(script, registry); },
+            .runEntry = fg::standard::kMainEvent,
+            .runArguments = [&registry] { return std::vector<fg::Value>{fg::standard::argsValue(registry, {})}; },
+            .launchConfigurations = true,
+            .onProjectPath = recent,
+            .onProjectBrowserRequested = browse
+        });
+        std::string error;
+        if (!path.empty() && !editor->open(path, &error)) {
+            editor->window().close();
+            app_.setOnQuitRequested({});
+            app_.setOnQuitting({});
+            throw std::runtime_error(error);
+        }
+        scriptRuntime_ = std::move(runtime);
+        script_ = std::move(editor);
+        return *script_;
+    }
+
+    void showBrowser(const std::string& error = {}) {
+        browser_.show([this](flowstudio::ProjectType type, const std::string& path) { open(type, path); }, error);
+    }
+
+    glw::Window* window() const {
+        if (script_) return &script_->window();
+#ifdef FG_STUDIO_FLOWGUI
+        if (form_) return &form_->window();
+#endif
+        return browser_.window();
+    }
+
+private:
+    void returnToBrowser() {
+        if (returning_) return;
+        returning_ = true;
+        // Menu actions and save dialogs belong to the project being closed. Let their callbacks return first.
+        app_.post([this] {
+            showBrowser();
+            app_.setOnQuitRequested({});
+            app_.setOnQuitting({});
+            if (script_) script_->window().close();
+            script_.reset();
+            scriptRuntime_.reset();
+#ifdef FG_STUDIO_FLOWGUI
+            form_.reset();
+#endif
+            returning_ = false;
+        });
+    }
+
+    glw::Application& app_;
+    std::string plugins_;
+#ifdef FG_STUDIO_FLOWGUI
+    static constexpr bool formsAvailable = true;
+    std::unique_ptr<flowgui::FormWorkspace> form_;
+#else
+    static constexpr bool formsAvailable = false;
+#endif
+    flowstudio::ProjectBrowser browser_;
+    std::unique_ptr<fg::Runtime> scriptRuntime_;
+    std::unique_ptr<fged::gl::Studio> script_;
+    bool returning_ = false;
+};
+
 // --screenshot, --record: pictures of the window, then the application ends.
 class Pictures {
 public:
-    Pictures(glw::Application& app, glw::Window& window) : app_(app), window_(window) {}
+    Pictures(glw::Application& app, const StudioProjects& projects) : app_(app), projects_(projects) {}
 
     void screenshot(std::string file, std::chrono::milliseconds delay) {
         start(delay, [this, file = std::move(file)] {
-            window_.saveImage(file, [this](const std::string& error) {
+            saveImage(file, [this](const std::string& error) {
                 if (!error.empty())
                     std::fprintf(stderr, "flowstudio: the screenshot was not saved: %s\n", error.c_str());
                 app_.quit(error.empty() ? 0 : 1);
@@ -134,6 +229,11 @@ public:
     }
 
 private:
+    void saveImage(const std::string& file, std::function<void(const std::string&)> done) {
+        if (auto* window = projects_.window()) window->saveImage(file, std::move(done));
+        else done("No project window is open.");
+    }
+
     void start(std::chrono::milliseconds delay, std::function<void()> fire) {
         if (glw::Scheduler* scheduler = app_.context().scheduler)
             timer_.start(*scheduler, delay, std::move(fire));
@@ -144,7 +244,7 @@ private:
         char name[32];
         std::snprintf(name, sizeof name, "frame_%04d.png", taken_);
         const std::u8string path = (folder_ / name).u8string();
-        window_.saveImage(std::string(path.begin(), path.end()), [this](const std::string& error) {
+        saveImage(std::string(path.begin(), path.end()), [this](const std::string& error) {
             if (!error.empty()) {
                 std::fprintf(stderr, "flowstudio: a picture was not saved: %s\n", error.c_str());
                 app_.quit(1);
@@ -157,7 +257,7 @@ private:
     }
 
     glw::Application& app_;
-    glw::Window& window_;
+    const StudioProjects& projects_;
     glw::Timer timer_;
     std::filesystem::path folder_;
     std::chrono::milliseconds every_{100};
@@ -221,80 +321,26 @@ int main(int argc, char** argv) {
     try {
         glw::Application app;
         const auto pluginPath = (std::filesystem::absolute(pathOf(args.empty() ? std::string() : args[0])).parent_path() / "plugins").u8string();
-        const std::string plugins(pluginPath.begin(), pluginPath.end());
-#ifdef FG_STUDIO_FLOWGUI
-        constexpr bool formsAvailable = true;
-        std::unique_ptr<flowgui::FormWorkspace> form;
-#else
-        constexpr bool formsAvailable = false;
-#endif
-        flowstudio::ProjectBrowser browser(app, formsAvailable);
-        std::unique_ptr<fg::Runtime> scriptRuntime;
-        std::unique_ptr<fged::gl::Studio> scriptEditor;
-        glw::Window* window = nullptr;
-        const auto recent = [&browser](const std::string& path) { browser.remember(path); };
-        const auto openProject = [&](flowstudio::ProjectType type, const std::string& path) {
-            fged::gl::Studio* editor = nullptr;
-            if (type == flowstudio::ProjectType::Form) {
-#ifdef FG_STUDIO_FLOWGUI
-                form = std::make_unique<flowgui::FormWorkspace>(app, path, plugins, recent);
-                editor = &form->logic();
-                window = &form->window();
-#else
-                throw std::runtime_error("This build of FlowStudio does not include FlowGUI projects.");
-#endif
-            } else {
-                auto runtime = std::make_unique<fg::Runtime>();
-                fg::standard::registerStandardApp(runtime->registry());
-                std::vector<std::string> errors;
-                runtime->loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
-                if (std::filesystem::exists(pathOf(plugins))) runtime->loadPluginsFrom(plugins, &errors);
-                for (const auto& error : errors)
-                    std::fprintf(stderr, "flowstudio: plugin: %s\n", error.c_str());
-
-                auto& registry = runtime->registry();
-                auto studio = std::make_unique<fged::gl::Studio>(app, *runtime, fged::gl::StudioOptions{
-                    .newScript = [&registry](fg::Script& s) { fg::standard::createMainTemplate(s, registry); },
-                    .runEntry = fg::standard::kMainEvent,
-                    .runArguments = [&registry] { return std::vector<fg::Value>{fg::standard::argsValue(registry, {})}; },
-                    .launchConfigurations = true,
-                    .onProjectPath = recent
-                });
-                std::string error;
-                if (!path.empty() && !studio->open(path, &error)) {
-                    studio->window().close();
-                    app.setOnQuitRequested({});
-                    app.setOnQuitting({});
-                    throw std::runtime_error(error);
-                }
-                scriptRuntime = std::move(runtime);
-                scriptEditor = std::move(studio);
-                editor = scriptEditor.get();
-                window = &editor->window();
-            }
-            for (const auto& [graph, node] : breakpoints)
-                editor->document().debugger().setBreakpoint(graph, node, true);
-            if (profile) editor->openProfiler();
-            if (runAtStart) editor->runScript();
-        };
-
-        const auto showBrowser = [&](const std::string& error) {
-            fged::gl::applyStudioPreferences(app, {});
-            window = &browser.show(openProject, error);
-        };
+        StudioProjects projects(app, {pluginPath.begin(), pluginPath.end()});
         const bool executionRequested = runAtStart || profile || !breakpoints.empty();
         if (!script.empty() || executionRequested) {
             try {
-                openProject(flowstudio::projectType(script), script);
+                auto& editor = projects.open(flowstudio::projectType(script), script);
+                for (const auto& [graph, node] : breakpoints)
+                    editor.document().debugger().setBreakpoint(graph, node, true);
+                if (profile) editor.openProfiler();
+                if (runAtStart) editor.runScript();
             } catch (const std::exception& error) {
                 if (unattended || executionRequested) throw;
-                showBrowser(error.what());
+                fged::gl::applyStudioPreferences(app, {});
+                projects.showBrowser(error.what());
             }
         } else {
-            showBrowser({});
+            fged::gl::applyStudioPreferences(app, {});
+            projects.showBrowser();
         }
 
-        Pictures pictures(app, *window);
+        Pictures pictures(app, projects);
         if (!screenshot.empty())
             pictures.screenshot(screenshot, delay);
         else if (!record.empty())

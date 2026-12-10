@@ -61,6 +61,8 @@ struct StudioOptions {
     bool launchConfigurations = false;
     std::optional<EmbeddedHost> embedded;
     std::function<void(const std::string&)> onProjectPath;  // a successfully opened or saved script
+    // Add a File menu command to return to the host's project browser. A page host handles its own save and close.
+    std::function<void()> onProjectBrowserRequested;
 };
 
 // Apply the same saved appearance and language to a host before opening its own windows.

@@ -261,12 +261,12 @@ struct Studio::Impl {
     void closeGraph(const std::string& name) {
         if (std::unique_ptr<glw::Widget> view = area->removePanel(graphPrefix + name)) {
             closedViews.push_back(std::move(view));
-            app.post([this] { closedViews.clear(); });
+            uiThread.post([this] { closedViews.clear(); });
         }
         views.erase(name);
     }
 
-    std::shared_ptr<glw::Action> newAction, openAction, saveAction, saveAsAction, quitAction, undoAction, redoAction;
+    std::shared_ptr<glw::Action> newAction, openAction, saveAction, saveAsAction, browserAction, quitAction, undoAction, redoAction;
     std::shared_ptr<glw::Action> cutAction, copyAction, pasteAction, duplicateAction, selectAllAction, snapAction;
     std::shared_ptr<glw::Action> findAction, findReferencesAction;
     std::shared_ptr<glw::Action> configureAction, collapseAction, fullScreenAction, frameSelectionAction, frameAllAction;
@@ -578,20 +578,7 @@ struct Studio::Impl {
         }
 
         // closing the window, quitting: what was not saved first
-        auto persist = [this] {
-            rememberWindowSize();
-            rememberToolbar();
-            settings.setNumber("windowWidth", normalSize.width);
-            settings.setNumber("windowHeight", normalSize.height);
-            settings.setBoolean("windowMaximized", maximized);
-            if (window) settings.setBoolean("windowFullscreen", window->fullScreen());
-            std::vector<std::string> hidden;
-            for (const auto& [id, panel] : hiddenPanels) hidden.push_back(id);
-            settings.setStrings("hiddenPanels", hidden);
-            settings.setBoolean("profilerOpen", profiler != nullptr);
-            saveLayout();
-            if (settings.isDirty()) saveSettings();
-        };
+        auto persist = [this] { persistWorkspace(); };
         if (page()) {
             saveEmbeddedLayout = std::move(persist);
         } else if (options.embedded) {
@@ -625,6 +612,21 @@ struct Studio::Impl {
         });
     }
 
+    void persistWorkspace() {
+        rememberWindowSize();
+        rememberToolbar();
+        settings.setNumber("windowWidth", normalSize.width);
+        settings.setNumber("windowHeight", normalSize.height);
+        settings.setBoolean("windowMaximized", maximized);
+        if (window) settings.setBoolean("windowFullscreen", window->fullScreen());
+        std::vector<std::string> hidden;
+        for (const auto& [id, panel] : hiddenPanels) hidden.push_back(id);
+        settings.setStrings("hiddenPanels", hidden);
+        settings.setBoolean("profilerOpen", profiler != nullptr);
+        saveLayout();
+        if (settings.isDirty()) saveSettings();
+    }
+
     void makeActions() {
         for (const auto& tool : tools) {
             const std::string id = tool.id;
@@ -643,6 +645,8 @@ struct Studio::Impl {
         openAction = action(tr("&Open..."), [this] { whenSaved([this] { chooseFile(); }); }, key(Key::O));
         saveAction = action(tr("&Save"), [this] { save({}); }, key(Key::S));
         saveAsAction = action(tr("Save &As..."), [this] { saveAs({}); }, key(Key::S, true));
+        if (options.onProjectBrowserRequested)
+            browserAction = action(tr("Project Browser…"), [this] { requestProjectBrowser(); }, key(Key::O, true));
         quitAction = action(page() ? tr("Close") : tr("&Quit"), [this] {
             if (page()) whenSaved(options.embedded->editorClosed);
             else window->requestClose();
@@ -760,16 +764,19 @@ struct Studio::Impl {
         std::vector<glw::MenuItem> panels;
         for (const auto& tool : tools)
             panels.push_back({.action = panelActions.at(tool.id)});
+        std::vector<glw::MenuItem> file;
+        if (!options.embedded) {
+            file = {{.action = newAction}, {.action = openAction},
+                    {.text = tr("Open &Recent"), .enabled = !recent.empty(), .items = std::move(recent)},
+                    glw::MenuItem::separatorItem()};
+        }
+        file.push_back({.action = saveAction});
+        if (!options.embedded) file.push_back({.action = saveAsAction});
+        file.push_back(glw::MenuItem::separatorItem());
+        if (browserAction) file.push_back({.action = browserAction});
+        file.push_back({.action = quitAction});
         std::vector<glw::MenuItem> menus{
-            {.text = tr("&File"),
-             .items = {{.action = newAction},
-                       {.action = openAction},
-                       {.text = tr("Open &Recent"), .enabled = !recent.empty(), .items = std::move(recent)},
-                       glw::MenuItem::separatorItem(),
-                       {.action = saveAction},
-                       {.action = saveAsAction},
-                       glw::MenuItem::separatorItem(),
-                       {.action = quitAction}}},
+            {.text = tr("&File"), .items = std::move(file)},
             {.text = tr("&Edit"),
              .items = {{.action = undoAction},
                        {.action = redoAction},
@@ -817,8 +824,6 @@ struct Studio::Impl {
                        {.enabled = options.launchConfigurations, .action = configureAction}}},
             {.text = tr("&Help"), .items = {{.text = tr("&About FlowGraph Studio"), .onTriggered = [this] { about(); }}}},
         };
-        if (options.embedded)
-            menus.front().items = {{.action = saveAction}, glw::MenuItem::separatorItem(), {.action = quitAction}};
         giveIcons(menus);
         if (auto* document = dynamic_cast<glw::MajorTabPage*>(page())) {
             document->setMenus(std::move(menus));
@@ -1575,6 +1580,18 @@ struct Studio::Impl {
             close();
         });
         return false;
+    }
+
+    void requestProjectBrowser() {
+        if (page()) {
+            options.onProjectBrowserRequested();
+            return;
+        }
+        const auto leave = [this] {
+            persistWorkspace();
+            options.onProjectBrowserRequested();
+        };
+        if (closeRequested(leave)) leave();
     }
 
     void about() {

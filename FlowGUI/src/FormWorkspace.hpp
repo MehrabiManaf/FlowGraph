@@ -10,11 +10,14 @@ namespace fged::gl { class Studio; }
 
 namespace flowgui {
 
+struct FormWorkspaceOptions {
+    std::function<void(const std::string&)> onProjectPath;
+    std::function<void()> onProjectBrowserRequested;
+};
+
 class FormWorkspace {
 public:
-    using PathChanged = std::function<void(const std::string&)>;
-
-    FormWorkspace(glw::Application& app, const std::string& path, std::string plugins, PathChanged pathChanged = {});
+    FormWorkspace(glw::Application& app, const std::string& path, std::string plugins, FormWorkspaceOptions options = {});
     ~FormWorkspace();
     FormWorkspace(const FormWorkspace&) = delete;
     FormWorkspace& operator=(const FormWorkspace&) = delete;

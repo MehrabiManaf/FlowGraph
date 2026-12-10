@@ -19,6 +19,7 @@ public:
 
     ProjectBrowser(glw::Application& app, bool formsAvailable);
     glw::Window& show(OpenProject openProject, const std::string& error = {});
+    glw::Window* window() const { return window_; }
     void remember(const std::string& path);
 
 private:

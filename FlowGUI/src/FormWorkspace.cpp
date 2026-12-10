@@ -82,7 +82,7 @@ public:
         }
     }
 
-    void attach(glw::MajorTabs& tabs, Continuation attached, Continuation saveRequested,
+    void attach(glw::MajorTabs& tabs, Continuation attached, Continuation saveRequested, Continuation browseRequested,
                 std::vector<glw::MenuItem> fileMenu) {
         for (const auto& error : configureRuntime(runtime_, path_, plugins_)) std::cerr << error << '\n';
         const auto& catalog = standardControls();
@@ -131,6 +131,7 @@ public:
         tabs.addTab(tr("Logic"), std::move(logic), false);
 
         auto options = editorOptions();
+        options.onProjectBrowserRequested = std::move(browseRequested);
         options.embedded = fged::gl::EmbeddedHost{
             .applyScript = [this, saveRequested = std::move(saveRequested)](const fg::Script& script) {
                 auto changed = withLogic(script);
@@ -343,8 +344,8 @@ private:
 
 class FormWorkspace::Impl {
 public:
-    Impl(glw::Application& app, const std::string& path, std::string plugins, PathChanged pathChanged)
-        : app_(app), plugins_(std::move(plugins)), pathChanged_(std::move(pathChanged)) {
+    Impl(glw::Application& app, const std::string& path, std::string plugins, FormWorkspaceOptions options)
+        : app_(app), plugins_(std::move(plugins)), options_(std::move(options)) {
         auto form = path.empty() ? Form::blank() : Form::load(path, standardControls());
         app_.translator().loadCatalog(persianCatalog);
         fged::gl::applyStudioPreferences(app_, editorOptions());
@@ -383,7 +384,7 @@ private:
         using glw::platform::Key;
         using glw::platform::KeyModifiers;
         using glw::platform::shortcutModifier;
-        return {
+        std::vector<glw::MenuItem> items{
             command(tr("New Form"), [this] {
                 whenSaved([this] { setDocument(Form::blank(), {}); });
             }, {Key::N, shortcutModifier}),
@@ -391,22 +392,28 @@ private:
             glw::MenuItem::separatorItem(),
             command(tr("Save"), [this] { save({}); }, {Key::S, shortcutModifier}),
             command(tr("Save As"), [this] { chooseSave({}); }, {Key::S, shortcutModifier | KeyModifiers::Shift}),
-            glw::MenuItem::separatorItem(),
-            command(tr("Quit"), [this] { requestQuit(); }, {Key::Q, shortcutModifier})
+            glw::MenuItem::separatorItem()
         };
+        if (options_.onProjectBrowserRequested)
+            items.push_back(command(tr("Project Browser…"), [this] { requestBrowser(); }, {Key::O, shortcutModifier | KeyModifiers::Shift}));
+        items.push_back(command(tr("Quit"), [this] { requestQuit(); }, {Key::Q, shortcutModifier}));
+        return items;
     }
 
     void requestQuit() { whenSaved([this] { app_.quit(); }); }
+    void requestBrowser() { whenSaved(options_.onProjectBrowserRequested); }
 
     void setDocument(Form form, const std::string& path, glw::MajorTabs& tabs) {
         auto next = std::make_unique<DocumentSession>(std::move(form), path, app_, plugins_);
+        Continuation browse;
+        if (options_.onProjectBrowserRequested) browse = [this] { requestBrowser(); };
         next->attach(tabs, [this, alive = std::weak_ptr<int>(alive_)] {
             // A page may be attaching during construction of a tear-off window.
             app_.post([this, alive] { if (!alive.expired()) updateWindows(); });
-        }, [this] { save({}); }, fileMenu());
+        }, [this] { save({}); }, std::move(browse), fileMenu());
         document_ = std::move(next);
         updateWindows();
-        if (!path.empty() && pathChanged_) pathChanged_(path);
+        if (!path.empty() && options_.onProjectPath) options_.onProjectPath(path);
     }
 
     void setDocument(Form form, const std::string& path) {
@@ -475,7 +482,7 @@ private:
         try {
             document_->save(std::move(path));
             updateWindows();
-            if (pathChanged_) pathChanged_(document_->path());
+            if (options_.onProjectPath) options_.onProjectPath(document_->path());
         } catch (const std::exception& e) { warn(e.what()); return; }
         if (then) then();
     }
@@ -483,7 +490,8 @@ private:
     void whenSaved(Continuation then) {
         if (!document_->dirty()) { then(); return; }
         glw::showMessage(document_->designer(), tr("Save the changes?"), tr("Save the form and its logic before closing it."),
-            {tr("Save"), tr("Don't Save"), tr("Cancel")}, [this, then = std::move(then)](auto choice) {
+            {tr("Save"), tr("Don't Save"), tr("Cancel")}, [this, alive = std::weak_ptr<int>(alive_), then = std::move(then)](auto choice) {
+                if (alive.expired()) return;
                 if (choice == 0u) save(then);
                 else if (choice == 1u) then();
             });
@@ -491,13 +499,13 @@ private:
 
     glw::Application& app_;
     std::string plugins_;
-    PathChanged pathChanged_;
+    FormWorkspaceOptions options_;
     std::unique_ptr<DocumentSession> document_;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 
-FormWorkspace::FormWorkspace(glw::Application& app, const std::string& path, std::string plugins, PathChanged pathChanged)
-    : impl_(std::make_unique<Impl>(app, path, std::move(plugins), std::move(pathChanged))) {}
+FormWorkspace::FormWorkspace(glw::Application& app, const std::string& path, std::string plugins, FormWorkspaceOptions options)
+    : impl_(std::make_unique<Impl>(app, path, std::move(plugins), std::move(options))) {}
 
 FormWorkspace::~FormWorkspace() = default;
 glw::Window& FormWorkspace::window() const { return impl_->window(); }
