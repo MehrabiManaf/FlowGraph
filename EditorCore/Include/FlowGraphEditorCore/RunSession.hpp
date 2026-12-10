@@ -137,18 +137,23 @@ private:
     // milliseconds (and before it handles any other report), so a script that runs millions of nodes a second cannot flood
     // the editor's event queue.
     void drainPending();
+    void drainLogs();
     void clearPending();
     void reportLink(uint64_t generation, const std::string& graph, int from, int out, int to);
-    void reportLog(uint64_t generation, int level, const std::string& text);
     void startDraining();
     void stopDraining();
     struct LinkEvent { uint64_t generation; std::string graph; int from, out, to; };
     struct LogEvent { uint64_t generation; int level; std::string text; };
     static constexpr size_t kMaxPendingLogs = 200000;
-    std::mutex pendingMu_;
+    struct LogBuffer {
+        void add(uint64_t generation, fg::LogLevel level, const std::string& text);
+        std::mutex mutex;
+        std::vector<LogEvent> events;
+        size_t dropped = 0;
+    };
+    std::shared_ptr<LogBuffer> pendingLogs_ = std::make_shared<LogBuffer>();
+    std::mutex pendingLinksMu_;
     std::vector<LinkEvent> pendingLinks_;
-    std::vector<LogEvent> pendingLogs_;
-    size_t droppedLogs_ = 0;
     std::atomic<uint32_t> linkTick_{1};                          // advances whenever the editor has taken the pending links
     std::array<std::atomic<uint64_t>, 256> linkSeen_{};          // per link (hashed): the tick in which it was last reported
 
@@ -160,6 +165,7 @@ private:
     std::unique_ptr<fg::AsyncExecutor> ax_;
     std::shared_ptr<fg::AsyncExecutor> attached_;                // an executor of the application, see attach()
     fg::DebugHooks* previousHooks_ = nullptr;                    // what the attached executor used before we took it over
+    std::shared_ptr<fg::LogHandler> previousLog_;
     std::deque<fg::AsyncExecutor::Handle> pausedQueue_;          // attached: the other tasks that are stopped (handle_ is shown)
     fg::AsyncExecutor::Handle awaiting_ = 0;                     // attached: the task resumed; its next stop or its end comes next
     fg::AsyncExecutor::Handle handle_ = 0;

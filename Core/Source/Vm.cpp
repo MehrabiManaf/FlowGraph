@@ -11,11 +11,17 @@
 #include <cstdio>
 #include <exception>
 #include <type_traits>
+#include <utility>
 
 namespace fg {
 
 namespace {
 thread_local Instance* g_current = nullptr;
+
+void logToConsole(LogLevel level, const std::string& msg) {
+    if (level == LogLevel::Info) std::fprintf(stdout, "%s\n", msg.c_str());
+    else std::fprintf(stderr, "[%s] %s\n", level == LogLevel::Warning ? "warning" : "error", msg.c_str());
+}
 
 struct CurrentScope {
     Instance* prev;
@@ -245,8 +251,13 @@ void Instance::setVariable(const std::string& name, const Value& v) {
 
 void Instance::log(LogLevel level, const std::string& msg) const {
     if (log_) { log_(level, msg); return; }
-    if (level == LogLevel::Info) std::fprintf(stdout, "%s\n", msg.c_str());
-    else std::fprintf(stderr, "[%s] %s\n", level == LogLevel::Warning ? "warning" : "error", msg.c_str());
+    logToConsole(level, msg);
+}
+
+LogHandler Instance::replaceLogHandler(LogHandler handler) {
+    auto previous = std::exchange(log_, std::move(handler));
+    if (previous) return previous;
+    return logToConsole;
 }
 
 std::shared_ptr<Task> Instance::makeTask(std::string name) {

@@ -356,6 +356,8 @@ public:
 
     // ---- configuration ---------------------------------------------------------------------------
     void setLogHandler(LogHandler h) { log_ = std::move(h); }
+    // Replaces the logger and returns the previous destination, including the default console logger.
+    LogHandler replaceLogHandler(LogHandler h);
     void setScriptProfile(std::shared_ptr<ScriptProfile> profile);   // between slices, on the interpreter thread
     void setDebugHooks(DebugHooks* h) { hooks_ = h; }
     DebugHooks* debugHooks() const { return hooks_; }

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <utility>
 
 namespace fged::core {
 
@@ -92,13 +93,13 @@ void RunSession::post(uint64_t generation, std::function<void()> fn) {
     });
 }
 
-void RunSession::reportLog(uint64_t generation, int level, const std::string& text) {
-    std::lock_guard lk(pendingMu_);
-    if (pendingLogs_.size() >= kMaxPendingLogs) {
-        ++droppedLogs_;
+void RunSession::LogBuffer::add(uint64_t generation, fg::LogLevel level, const std::string& text) {
+    std::lock_guard lk(mutex);
+    if (events.size() >= kMaxPendingLogs) {
+        ++dropped;
         return;
     }
-    pendingLogs_.push_back({generation, level, text});
+    events.push_back({generation, int(level), text});
 }
 
 // Called for every link the script follows, on the worker thread: that can be millions a second. A link already reported in
@@ -112,7 +113,7 @@ void RunSession::reportLink(uint64_t generation, const std::string& graph, int f
     std::atomic<uint64_t>& seen = linkSeen_[h & (linkSeen_.size() - 1)];
     if (seen.load(std::memory_order_relaxed) == tag) return;
     seen.store(tag, std::memory_order_relaxed);
-    std::lock_guard lk(pendingMu_);
+    std::lock_guard lk(pendingLinksMu_);
     if (pendingLinks_.size() < 1024) pendingLinks_.push_back({generation, graph, from, out, to});
 }
 
@@ -123,30 +124,35 @@ void RunSession::drainPending() {
         return;
     }
     std::vector<LinkEvent> links;
+    {
+        std::lock_guard lk(pendingLinksMu_);
+        links.swap(pendingLinks_);
+    }
+    linkTick_.fetch_add(1, std::memory_order_relaxed);
+    drainLogs();
+    for (auto& l : links)
+        if (l.generation == generation_) linkFired(l.graph, l.from, l.out, l.to);
+}
+
+void RunSession::drainLogs() {
     std::vector<LogEvent> logs;
     size_t dropped;
     {
-        std::lock_guard lk(pendingMu_);
-        links.swap(pendingLinks_);
-        logs.swap(pendingLogs_);
-        dropped = droppedLogs_;
-        droppedLogs_ = 0;
+        std::lock_guard lk(pendingLogs_->mutex);
+        logs.swap(pendingLogs_->events);
+        dropped = std::exchange(pendingLogs_->dropped, 0);
     }
-    linkTick_.fetch_add(1, std::memory_order_relaxed);
     for (auto& l : logs)
         if (l.generation == generation_) logMessage(l.level, l.text);
     if (dropped)
         logMessage(int(fg::LogLevel::Warning),
                    std::to_string(dropped) + " log lines were skipped: the script printed faster than they can be shown.");
-    for (auto& l : links)
-        if (l.generation == generation_) linkFired(l.graph, l.from, l.out, l.to);
 }
 
 void RunSession::clearPending() {
-    std::lock_guard lk(pendingMu_);
+    pendingLogs_ = std::make_shared<LogBuffer>();
+    std::lock_guard lk(pendingLinksMu_);
     pendingLinks_.clear();
-    pendingLogs_.clear();
-    droppedLogs_ = 0;
 }
 
 void RunSession::startDraining() { ui_.startRepeating(30, [this] { drainPending(); }); }
@@ -195,7 +201,7 @@ bool RunSession::start(const std::string& entry, const std::vector<fg::Value>& a
     clearPending();
     const uint64_t gen = ++generation_;
     fg::AsyncExecutor::Callbacks cb;
-    cb.log = [this, gen](fg::LogLevel l, const std::string& m) { reportLog(gen, int(l), m); };
+    cb.log = [logs = pendingLogs_, gen](fg::LogLevel l, const std::string& m) { logs->add(gen, l, m); };
     cb.linkFired = [this, gen](const std::string& g, fg::NodeId from, int out, fg::NodeId to) { reportLink(gen, g, from, out, to); };
     cb.taskState = [this, gen](fg::AsyncExecutor::Handle h, fg::TaskState st) { post(gen, [this, h, st] { onTaskState(h, st); }); };
     cb.completed = [this, gen](const fg::Executor::Completion& c) {
@@ -289,6 +295,7 @@ bool RunSession::attach(std::shared_ptr<fg::AsyncExecutor> ax) {
     pausedQueue_.clear();
     fg::Debugger* dbg = &doc_.debugger();
     fg::DebugHooks* previous = nullptr;
+    auto hostLog = std::make_shared<fg::LogHandler>();
     // on the worker thread, between two slices: the executor's instance reports to the document's debugger from now on
     const bool ok = ax->inspect([&](fg::Executor& ex) {
         previous = ex.instance().debugHooks();
@@ -300,9 +307,14 @@ bool RunSession::attach(std::shared_ptr<fg::AsyncExecutor> ax) {
             post(gen, [this, h, st] { onTaskState(h, st); });
         };
         ex.instance().setDebugHooks(dbg);
+        *hostLog = ex.instance().replaceLogHandler([logs = pendingLogs_, hostLog, gen](fg::LogLevel level, const std::string& text) {
+            logs->add(gen, level, text);
+            (*hostLog)(level, text);
+        });
     });
     if (!ok) return false;                          // the executor has stopped
     previousHooks_ = previous;
+    previousLog_ = std::move(hostLog);
     attached_ = std::move(ax);
     startDraining();
     setState(RunState::Running);
@@ -313,11 +325,11 @@ bool RunSession::attach(std::shared_ptr<fg::AsyncExecutor> ax) {
 void RunSession::detach() {
     if (!attached_) return;
     std::shared_ptr<fg::AsyncExecutor> ax = std::move(attached_);
-    ++generation_;                                  // what the session still reports is ignored
     fg::Debugger* dbg = &doc_.debugger();
     std::vector<fg::AsyncExecutor::Handle> stopped(pausedQueue_.begin(), pausedQueue_.end());
     if (state_ == RunState::Paused && handle_) stopped.push_back(handle_);
     fg::DebugHooks* previous = previousHooks_;
+    auto hostLog = std::exchange(previousLog_, nullptr);
     ax->inspect([&](fg::Executor& ex) {
         dbg->cancelPause();
         for (auto h : stopped)
@@ -328,7 +340,10 @@ void RunSession::detach() {
         dbg->taskStateChanged = nullptr;
         dbg->linkFired = nullptr;
         ex.instance().setDebugHooks(previous);
+        ex.instance().setLogHandler(std::move(*hostLog));
     });
+    drainLogs();
+    ++generation_;                                  // what the session still reports is ignored
     previousHooks_ = nullptr;
     pausedQueue_.clear();
     awaiting_ = 0;

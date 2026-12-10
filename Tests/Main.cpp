@@ -6118,6 +6118,39 @@ TEST(editor_core_run_session_runs_reports_and_stops_on_edits) {
     CHECK(fged::core::RunSession::parseArgument(reg, reg.findType("bytes"), "48 65").bytesView() == "He");
 }
 
+TEST(attached_editor_forwards_logs_and_restores_the_host_logger) {
+    TestRuntime rt;
+    GoGraph graph;
+    graph.link(graph.ev, "Then", graph.say("from preview"), "In");
+    fged::core::Document doc(rt);
+    doc.setScript(graph.s, "Preview");
+    PumpedThread ui;
+    std::vector<std::string> hostLog;
+    std::vector<std::string> editorLog;
+    auto worker = std::make_shared<AsyncExecutor>(rt.compile(graph.s), AsyncExecutor::Callbacks{
+        .log = [&](LogLevel, const std::string& text) { hostLog.push_back(text); }
+    });
+    fged::core::RunSession run(doc, ui);
+    run.logMessage.connect([&](int, const std::string& text) { editorLog.push_back(text); });
+    CHECK(run.attach(worker));
+    worker->postEvent("Go");
+    CHECK(worker->waitIdle(2000));
+    ui.pump();
+    CHECK_EQ(editorLog.size(), size_t(1));
+    CHECK_EQ(hostLog.size(), size_t(1));
+    if (!editorLog.empty()) CHECK_EQ(editorLog.front(), std::string("from preview"));
+
+    worker->postEvent("Go");
+    CHECK(worker->waitIdle(2000));
+    run.detach();
+    CHECK_EQ(editorLog.size(), size_t(2));
+    worker->postEvent("Go");
+    CHECK(worker->waitIdle(2000));
+    ui.pump();
+    CHECK_EQ(hostLog.size(), size_t(3));
+    CHECK_EQ(editorLog.size(), size_t(2));
+}
+
 TEST(editor_stop_returns_while_a_native_function_is_still_running) {
     TestRuntime rt;
     std::promise<void> entered, release;
