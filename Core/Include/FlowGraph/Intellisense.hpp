@@ -20,8 +20,8 @@ struct PinFilter {
     const TypeDesc* type = nullptr;    // data pins only
 };
 
-// True when `t` has a pin that can be connected to the dragged pin; `pinName` receives the first match. `types`: those of the
-// script (Program::types), so that its structs are found; null: the registry's only.
+// True when `t` has a contextually compatible pin. `pinName` receives the first match. For concrete classes,
+// untyped matches are limited to explicit wiring and formatting utilities. `types` includes the script's structs.
 FG_CORE_EXPORT bool templateAccepts(const Registry& reg, const NodeTemplate& t, const PinFilter& f, std::string* pinName = nullptr,
                                     const TypeScope* types = nullptr);
 FG_CORE_EXPORT std::vector<NodeTemplate> filterPalette(const Registry& reg, const std::vector<NodeTemplate>& all, const PinFilter& f,

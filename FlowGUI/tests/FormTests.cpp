@@ -4,6 +4,7 @@
 #include <FlowGraph/Intellisense.hpp>
 #include <GLWidgets/Charts/LineChart.hpp>
 #include <GLWidgets/Charts/PieChart.hpp>
+#include <GLWidgets/Charts/TreeMap.hpp>
 #include <GLWidgets/Widgets/Button.hpp>
 #include <GLWidgets/Widgets/ScrollArea.hpp>
 #include <algorithm>
@@ -231,6 +232,64 @@ void checkSetSlice() {
           "Nested Set Slice paths must create parents and update same-named children independently");
 }
 
+void checkTreeMap() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    auto properties = fg::Json::parse(R"({"depth":3,"tiles":[{"id":"group","label":"Group"},{"id":"first","label":"Leaf","value":2,"parent":"group","color":"theme:1"}]})");
+    form.root.items = {{.id = "Map", .title = "Breakdown", .content = Control{"TreeMap", std::move(properties)}}};
+    auto& graph = form.logic.addEventGraph();
+    const auto opened = graph.addNode("event:Form.Opened").id;
+    const auto target = graph.addNode("hostvar:Map").id;
+    const auto addValue = [&](const std::string& group, double value) {
+        auto& tile = graph.addNode("m:FormTreeMap.Set Tile Value");
+        tile.props["levels"] = "2";
+        tile.defaults["Level 1"] = group;
+        tile.defaults["Level 2"] = "Leaf";
+        tile.defaults["Value"] = value;
+        graph.connections.push_back({target, "Value", tile.id, "Target"});
+        return tile.id;
+    };
+    const auto update = addValue("Group", 4);
+    const auto insert = addValue("Second", 6);
+    auto& focus = graph.addNode("m:FormTreeMap.Set Focus");
+    focus.defaults["Key"] = "group";
+    graph.connections.push_back({opened, "Then", update, "In"});
+    graph.connections.push_back({update, "Then", insert, "In"});
+    graph.connections.push_back({insert, "Then", focus.id, "In"});
+    graph.connections.push_back({target, "Value", focus.id, "Target"});
+
+    form.save("TreeMap.flowui");
+    const auto restored = Form::load("TreeMap.flowui", standardControls());
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> executor;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &executor);
+    auto& tree = dynamic_cast<glw::TreeMap&>(*view->children().front());
+    executor.lock()->postEvent("Form.Opened");
+    for (int i = 0; i < 3; ++i) queue.applyNext();
+    const auto& branches = tree.root().children;
+    check(branches.size() == 2 && branches[0].children.size() == 1 && branches[0].children[0].value == 4 &&
+          branches[0].children[0].color == tree.style().series[1] &&
+          branches[1].children.size() == 1 && branches[1].children[0].value == 6 &&
+          tree.focus() == std::vector<std::size_t>{0},
+          "TreeMap must restore initial tiles, update separate branches, and focus by key");
+
+    fg::Runtime editor;
+    auto& registry = editor.registry();
+    registerFormNodes(registry);
+    bindItem(registry, restored.root.items.front());
+    registry.addFunction("Unrelated.Query", [](const fg::Value&) { return true; });
+    const auto palette = fg::buildPalette({registry, &restored.logic, &restored.logic.graphs.front()});
+    const auto fits = fg::filterPalette(registry, palette, {.type = registry.findType("FormTreeMap")});
+    const auto has = [&](std::string_view id) { return std::ranges::find(fits, id, &fg::NodeTemplate::defId) != fits.end(); };
+    check(has("m:FormTreeMap.Set Tile Value") && has("m:FormControl.Set Visible") && has("util.print") &&
+          !has("m:FormPieChart.Set Slice") && !has("m:FormLineChart.Set Values") && !has("fn:Unrelated.Query"),
+          "TreeMap suggestions must contain compatible chart and control methods, without unrelated any nodes");
+    const auto slice = std::ranges::find(palette, "m:FormPieChart.Set Slice", &fg::NodeTemplate::defId);
+    check(slice != palette.end() && slice->title == "Set Slice Value" &&
+          std::ranges::find(palette, "m:FormPieChart.Set Slice Value", &fg::NodeTemplate::defId) == palette.end(),
+          "the renamed Pie node must keep its ID, with the older key-only node hidden");
+}
+
 void checkReusableTargets() {
     using namespace flowgui;
     Form form;
@@ -413,6 +472,7 @@ int main(int argc, char** argv) {
         checkTrackSizing();
         checkControlDashboard(argv[4]);
         checkSetSlice();
+        checkTreeMap();
         checkReusableTargets();
         checkDeletedTarget();
         checkAppendSinglePoint();

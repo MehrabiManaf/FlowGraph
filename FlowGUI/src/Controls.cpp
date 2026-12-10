@@ -3,11 +3,13 @@
 
 #include <GLWidgets/Charts/LineChart.hpp>
 #include <GLWidgets/Charts/PieChart.hpp>
+#include <GLWidgets/Charts/TreeMap.hpp>
 #include <GLWidgets/Widgets/Button.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <random>
 #include <ranges>
@@ -91,9 +93,9 @@ double finite(double value) {
     return value;
 }
 
-std::string checkedSliceName(std::string name) {
+std::string checkedLevelName(std::string name) {
     if (name.empty() || name.find_first_of("\x1d\x1e\x1f") != std::string::npos)
-        throw fg::ScriptError("Each pie slice level needs a nonempty name.");
+        throw fg::ScriptError("Each chart level needs a nonempty name.");
     return name;
 }
 
@@ -114,33 +116,70 @@ std::vector<glw::ChartPoint> chartPoints(const Points& values) {
     return points;
 }
 
-std::vector<glw::PieSlice> pieTree(const std::vector<Slice>& slices) {
+template<class Part, class Make>
+std::vector<Part> buildChartTree(const std::vector<Slice>& slices, Make make) {
     std::set<std::string> ids;
     std::map<std::string, std::vector<const Slice*>> groups;
     for (const auto& slice : slices) {
         if (slice.id.empty() || slice.id.find_first_of("\x1d\x1e\x1f") != std::string::npos || !ids.insert(slice.id).second)
-            throw fg::ScriptError("Each pie slice needs a unique, nonempty key.");
+            throw fg::ScriptError("Each chart item needs a unique, nonempty key.");
         groups[slice.parent].push_back(&slice);
     }
     std::size_t built = 0;
-    const auto build = [&](const auto& self, const std::string& parent, int depth) -> std::vector<glw::PieSlice> {
+    const auto build = [&](const auto& self, const std::string& parent, int depth) -> std::vector<Part> {
         const auto group = groups.find(parent);
         if (group == groups.end()) return {};
-        if (depth == Form::maxDepth) throw fg::ScriptError("Pie slice nesting is too deep.");
-        std::vector<glw::PieSlice> result;
+        if (depth == Form::maxDepth) throw fg::ScriptError("Chart nesting is too deep.");
+        std::vector<Part> result;
         result.reserve(group->second.size());
         for (const auto* slice : group->second) {
             ++built;
-            const auto color = parseChartColor(slice->color);
-            result.push_back({.label = glw::LocalizedText(slice->label), .value = finite(slice->value),
-                              .color = color.fixed, .children = self(self, slice->id, depth + 1), .id = slice->id,
-                              .themeColorIndex = color.themeIndex});
+            result.push_back(make(*slice, self(self, slice->id, depth + 1)));
         }
         return result;
     };
     auto result = build(build, "", 0);
     if (built != slices.size()) throw fg::ScriptError("Check the parent keys for missing parents or cycles.");
     return result;
+}
+
+std::vector<glw::PieSlice> pieTree(const std::vector<Slice>& slices) {
+    return buildChartTree<glw::PieSlice>(slices, [](const Slice& slice, std::vector<glw::PieSlice> children) {
+        const auto color = parseChartColor(slice.color);
+        return glw::PieSlice{.label = glw::LocalizedText(slice.label), .value = finite(slice.value),
+                             .color = color.fixed, .children = std::move(children), .id = slice.id,
+                             .themeColorIndex = color.themeIndex};
+    });
+}
+
+std::vector<Slice> chartParts(const fg::Json& rows) {
+    std::vector<Slice> parts;
+    for (const auto& row : rows.items())
+        parts.push_back({row["id"].asString(), row["label"].asString(), row["value"].asFloat(1),
+                         row["color"].asString(), row["parent"].asString()});
+    return parts;
+}
+
+Slice& ensureChartPath(std::vector<Slice>& parts, std::span<const std::string> path) {
+    std::string parent;
+    Slice* part = nullptr;
+    for (const auto& name : path) {
+        const auto matches = [&](auto member) {
+            return std::ranges::find_if(parts, [&](const Slice& slice) { return slice.parent == parent && slice.*member == name; });
+        };
+        auto found = matches(&Slice::id);
+        if (found == parts.end()) found = matches(&Slice::label);
+        if (found == parts.end()) {
+            std::string id = name;
+            for (int suffix = 2; std::ranges::find(parts, id, &Slice::id) != parts.end(); ++suffix)
+                id = name + "#" + std::to_string(suffix);
+            parts.push_back({std::move(id), name, 0, {}, parent});
+            found = std::prev(parts.end());
+        }
+        part = &*found;
+        parent = part->id;
+    }
+    return *part;
 }
 
 class FormButton final : public glw::Button {
@@ -393,9 +432,7 @@ public:
     FormPieChart(const FormItem& item, const FormEvent& fire) : PieChart(chartProps(item)) {
         const ControlSettings props(item);
         configureChart(*this, props);
-        for (const auto& row : props["slices"].items())
-            values_.push_back({row["id"].asString(), row["label"].asString(), row["value"].asFloat(1),
-                               row["color"].asString(), row["parent"].asString()});
+        values_ = chartParts(props["slices"]);
         setSlices(pieTree(values_));
         if (fire) {
             setOnSliceClicked([this, fire](std::span<const std::size_t> path) {
@@ -430,30 +467,14 @@ public:
         }
         setSlices(pieTree(values_));
     }
-    void setSlice(std::span<const std::string> path, double value) {
-        std::string parent;
-        bool added = false;
-        for (const auto& name : path) {
-            const auto sibling = [&](const Slice& slice) { return slice.parent == parent; };
-            auto found = std::ranges::find_if(values_, [&](const Slice& slice) { return sibling(slice) && slice.id == name; });
-            if (found == values_.end())
-                found = std::ranges::find_if(values_, [&](const Slice& slice) { return sibling(slice) && slice.label == name; });
-            if (found != values_.end()) {
-                parent = found->id;
-                continue;
-            }
-            std::string id = name;
-            for (int suffix = 2; std::ranges::find(values_, id, &Slice::id) != values_.end(); ++suffix)
-                id = name + "#" + std::to_string(suffix);
-            values_.push_back({id, name, 0, {}, parent});
-            parent = std::move(id);
-            added = true;
-        }
-        if (added) {
-            std::ranges::find(values_, parent, &Slice::id)->value = value;
+    void setPartValue(std::span<const std::string> path, double value) {
+        const auto count = values_.size();
+        auto& part = ensureChartPath(values_, path);
+        if (values_.size() != count) {
+            part.value = value;
             setSlices(pieTree(values_));
         } else {
-            changeValue(parent, value);
+            changeValue(part.id, value);
         }
     }
     void changeValues(const std::vector<std::pair<std::string, double>>& values) {
@@ -504,6 +525,86 @@ private:
         }
         return part;
     }
+    std::vector<Slice> values_;
+};
+
+class FormTreeMap final : public glw::TreeMap {
+public:
+    FormTreeMap(const FormItem& item, const FormEvent& fire) {
+        const ControlSettings props(item);
+        configureChart(*this, props);
+        setTitle(glw::LocalizedText(item.title));
+        setDepth(static_cast<int>(std::clamp<std::int64_t>(props["depth"].asInt(2), 1, Form::maxDepth)));
+        values_ = chartParts(props["tiles"]);
+        updateTree();
+        if (fire) setOnLeafClicked([this, fire](std::span<const std::size_t> path) {
+            const Slice* selected = nullptr;
+            auto keys = std::make_shared<fg::ArrayData>();
+            for (auto index : path) {
+                selected = partAt(selected ? std::string_view(selected->id) : std::string_view{}, index);
+                if (!selected) return;
+                keys->items.emplace_back(selected->id);
+            }
+            if (selected) emit(fire, "Tile Clicked", {selected->id, selected->label, selected->value, fg::Value(std::move(keys))});
+        });
+    }
+
+    void setPartValue(std::span<const std::string> path, double value) {
+        const auto count = values_.size();
+        auto& part = ensureChartPath(values_, path);
+        if (values_.size() == count && part.value == value) return;
+        part.value = value;
+        updateTree();
+    }
+
+    void focusOn(std::string key) {
+        if (!key.empty() && std::ranges::none_of(values_, [&](const Slice& part) { return part.parent == key; })) return;
+        std::vector<std::size_t> path;
+        while (!key.empty()) {
+            const auto found = std::ranges::find(values_, key, &Slice::id);
+            if (found == values_.end()) return;
+            const auto sibling = [&](const Slice& part) { return part.parent == found->parent; };
+            path.push_back(static_cast<std::size_t>(std::count_if(values_.begin(), found, sibling)));
+            key = found->parent;
+        }
+        std::ranges::reverse(path);
+        setFocus(std::move(path));
+    }
+
+private:
+    const Slice* partAt(std::string_view parent, std::size_t index) const {
+        for (const auto& part : values_) {
+            if (part.parent != parent) continue;
+            if (index == 0) return &part;
+            --index;
+        }
+        return nullptr;
+    }
+
+    void updateTree() {
+        setRoot({.children = buildChartTree<glw::TreeMapNode>(values_, [this](const Slice& part, std::vector<glw::TreeMapNode> children) {
+            const auto color = parseChartColor(part.color);
+            return glw::TreeMapNode{.label = glw::LocalizedText(part.label), .value = finite(part.value),
+                                    .color = color.themeIndex ? std::optional{seriesColor(*color.themeIndex)} : color.fixed,
+                                    .children = std::move(children)};
+        })});
+    }
+
+    void onStyleChanged() override {
+        TreeMap::onStyleChanged();
+        refreshThemeColors();
+    }
+
+    void onRootChanged() override {
+        TreeMap::onRootChanged();
+        if (Widget::root()) refreshThemeColors();
+    }
+
+    void refreshThemeColors() {
+        if (std::ranges::any_of(values_, [](const Slice& part) { return part.color.starts_with(themeColorPrefix); }))
+            updateTree();
+    }
+
     std::vector<Slice> values_;
 };
 
@@ -611,7 +712,7 @@ ControlType pieType() {
                 return Data{std::move(values), std::move(tree)};
             }, replace);
             commands.validated("Set Slice Value", {"Key", "Value"}, +[](std::string key, double value) {
-                return std::pair{checkedSliceName(std::move(key)), finite(value)};
+                return std::pair{checkedLevelName(std::move(key)), finite(value)};
             }, +[](FormPieChart& chart, std::pair<std::string, double> data) { chart.changeValue(data.first, data.second); });
             if (id.empty()) {
                 reg.mutableFunction("FormPieChart.Set Slice Value")->userCreatable = false;
@@ -625,6 +726,26 @@ ControlType pieType() {
             {"rings", "Rings", 0, {}, 0, 6, true}, {"top", "Top slices", 0, {}, 0, 1000, true}}),
         .setTitle = [](glw::Widget& widget, const std::string& title) { static_cast<FormPieChart&>(widget).setTitle(glw::LocalizedText(title)); },
         .targetType = "FormPieChart", .targetLabel = "Pie", .target = makeTarget<TypedControlReference<FormPieChart>>};
+}
+
+ControlType treeMapType() {
+    return {.type = "TreeMap", .events = {{"Tile Clicked", {{"Key", "string"}, {"Label", "string"}, {"Value", "float"},
+                                                         {"Path", "array<string>"}}}},
+        .create = [](const FormItem& item, const FormEvent& fire) { return std::make_unique<FormTreeMap>(item, fire); },
+        .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
+            if (!id.empty()) return;
+            Commands<FormTreeMap> commands{reg, id, widget, dispatch, "FormTreeMap", "Charts"};
+            commands.add("Set Title", {"Title"}, +[](FormTreeMap& chart, std::string title) {
+                chart.setTitle(glw::LocalizedText(std::move(title)));
+            });
+            commands.add("Set Focus", {"Key"}, +[](FormTreeMap& chart, std::string key) { chart.focusOn(std::move(key)); });
+            commands.add("Go Up", {}, +[](FormTreeMap& chart) { chart.zoomOut(); });
+        },
+        .properties = {{"titleLocation", "Title location", 0, {"Top", "Bottom"}},
+                       {"titleAlignment", "Title alignment", 0, {"Start", "Center", "End"}},
+                       {"depth", "Visible levels", 2, {}, 1, Form::maxDepth}},
+        .setTitle = [](glw::Widget& widget, const std::string& title) { static_cast<FormTreeMap&>(widget).setTitle(glw::LocalizedText(title)); },
+        .targetType = "FormTreeMap", .targetLabel = "TreeMap", .target = makeTarget<TypedControlReference<FormTreeMap>>};
 }
 
 fg::NodeDef chartCommand(const char* id, const char* title, const char* target, const char* doc) {
@@ -645,10 +766,10 @@ fg::NodeDef batchNode(const char* id, const char* title, const char* target, con
     return node;
 }
 
-void registerSetSlice(fg::Registry& registry) {
-    auto node = chartCommand("m:FormPieChart.Set Slice", "Set Slice", "FormPieChart",
-        "Adds or updates a pie slice. In Details, increase Path Levels to add a name pin for each nested level.");
-    node.keywords = "pie slice value add update category nested drill";
+template<class Chart>
+void registerSetPartValue(fg::Registry& registry, const char* id, const char* title, const char* targetType, const char* doc) {
+    auto node = chartCommand(id, title, targetType, doc);
+    node.keywords = "value add update category nested drill";
     node.pins.push_back(fg::dataIn("Level 1", "string"));
     node.pins.push_back(fg::dataIn("Value", "float"));
     node.settings.push_back({.key = "levels", .label = "Path Levels", .kind = fg::NodeSetting::Kind::Count,
@@ -663,14 +784,14 @@ void registerSetSlice(fg::Registry& registry) {
             pins.insert(pins.end() - 1, fg::dataIn("Level " + std::to_string(level), "string"));
     };
     node.run = [](fg::NodeCtx& context) {
-        const auto target = context.registry().unwrap<TypedControlReference<FormPieChart>>(context.in(0));
-        if (!target) throw fg::ScriptError("Connect a pie chart to Target.");
+        const auto target = context.registry().unwrap<TypedControlReference<Chart>>(context.in(0));
+        if (!target) throw fg::ScriptError("Connect a compatible chart to Target.");
         const auto last = context.node().dataIn.size() - 1;
         std::vector<std::string> path;
         path.reserve(last - 1);
-        for (std::size_t i = 1; i < last; ++i) path.push_back(checkedSliceName(context.inString(i)));
+        for (std::size_t i = 1; i < last; ++i) path.push_back(checkedLevelName(context.inString(i)));
         const double value = finite(context.inFloat(last));
-        target->update<FormPieChart>([path = std::move(path), value](FormPieChart& chart) { chart.setSlice(path, value); });
+        target->template update<Chart>([path = std::move(path), value](Chart& chart) { chart.setPartValue(path, value); });
     };
     registry.addNode(std::move(node));
 }
@@ -732,7 +853,7 @@ void registerChartBatches(fg::Registry& registry) {
 }
 
 const ControlCatalog& standardControls() {
-    static const ControlCatalog types{buttonType(), lineType(), pieType()};
+    static const ControlCatalog types{buttonType(), lineType(), pieType(), treeMapType()};
     return types;
 }
 
@@ -788,7 +909,10 @@ void registerFormNodes(fg::Registry& reg) {
         }, {"Text"});
     for (const auto& control : standardControls())
         control.operations(reg, {}, nullptr, {});
-    registerSetSlice(reg);
+    registerSetPartValue<FormPieChart>(reg, "m:FormPieChart.Set Slice", "Set Slice Value", "FormPieChart",
+        "Adds or updates a pie slice. In Details, increase Path Levels to add a name pin for each nested level.");
+    registerSetPartValue<FormTreeMap>(reg, "m:FormTreeMap.Set Tile Value", "Set Tile Value", "FormTreeMap",
+        "Adds or updates a TreeMap tile. In Details, increase Path Levels to add a name pin for each nested level.");
     registerChartBatches(reg);
     reg.addFunction("Charts.Theme Color", [](std::int64_t index) {
         if (index < 0) throw fg::ScriptError("Theme color index must be nonnegative.");

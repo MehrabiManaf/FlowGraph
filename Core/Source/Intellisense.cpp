@@ -56,13 +56,18 @@ std::vector<NodeTemplate> buildPalette(const NodeBuildCtx& ctx) {
     return out;
 }
 
-static bool pinAccepts(const Registry& reg, const NodeDef* def, const PinDef& p, const PinFilter& f, const TypeScope* types) {
+static bool pinAccepts(const Registry& reg, const NodeDef* def, const NodeTemplate& entry, const PinDef& p,
+                       const PinFilter& f, const TypeScope* types) {
     if (p.kind != f.kind) return false;
     // the template pin must be the opposite end of the dragged one
     if (p.dir == f.dir) return false;
     if (f.kind == PinKind::Exec) return true;
     if (!f.type) return true;
-    TypeExpr e = TypeExpr::parse(p.type);
+    const TypeExpr e = TypeExpr::parse(p.type).substitute(entry.typeArgs);
+    // A concrete object's context should offer its methods and compatible typed pins. Keep the explicit
+    // utilities for formatting and wiring objects, without matching unrelated nodes solely through 'any'.
+    const bool broadMatch = !f.type->isClass() || (def && (def->printsAnything || def->style == NodeStyle::Reroute ||
+                                                           def->id == "fn:String.To String"));
     auto paramOf = [&](const TypeExpr& x) { return def ? def->typeParam(x.name) : nullptr; };
     auto allowedFor = [&](const TypeParam* tp, const TypeDesc* t) {
         auto allows = [&](const std::string& name) { return std::find(tp->allowed.begin(), tp->allowed.end(), name) != tp->allowed.end(); };
@@ -70,7 +75,8 @@ static bool pinAccepts(const Registry& reg, const NodeDef* def, const PinDef& p,
         return tp->allowed.empty() || allows(t->name) || (t->kind == TypeKind::Byte && allows("int"));
     };
     if (e.isPlain()) {
-        if (const TypeParam* tp = paramOf(e)) return allowedFor(tp, f.type) || f.type->kind == TypeKind::Any;
+        if (const TypeParam* tp = paramOf(e))
+            return (broadMatch || !tp->allowed.empty()) && (allowedFor(tp, f.type) || f.type->kind == TypeKind::Any);
     } else if (e.isArray()) {
         if (f.type->kind == TypeKind::Any) return true;
         if (f.type->kind != TypeKind::Array) return false;
@@ -79,8 +85,9 @@ static bool pinAccepts(const Registry& reg, const NodeDef* def, const PinDef& p,
     } else if (e.isMap()) {
         return f.type->kind == TypeKind::Map || f.type->kind == TypeKind::Any;
     }
-    const TypeDesc* t = types ? types->findType(p.type) : reg.findType(p.type);
-    if (!t) return false;
+    const auto typeName = e.str();
+    const TypeDesc* t = types ? types->findType(typeName) : reg.findType(typeName);
+    if (!t || (t->kind == TypeKind::Any && !broadMatch)) return false;
     const TypeDesc* from = f.dir == PinDir::Out ? f.type : t;
     const TypeDesc* to = f.dir == PinDir::Out ? t : f.type;
     // Every value converts to a string; offered for the primary types, otherwise only by the nodes that print anything (a File
@@ -97,7 +104,7 @@ bool templateAccepts(const Registry& reg, const NodeTemplate& t, const PinFilter
     const NodeDef* def = reg.findNode(t.defId);
     for (auto& p : t.pins) {
         if (p.hidden) continue;
-        if (pinAccepts(reg, def, p, f, types)) {
+        if (pinAccepts(reg, def, t, p, f, types)) {
             if (pinName) *pinName = p.name;
             return true;
         }

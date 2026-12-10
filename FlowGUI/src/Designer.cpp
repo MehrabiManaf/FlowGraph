@@ -56,7 +56,18 @@ private:
     }
 };
 
-enum class Glyph { Control, Button, LineChart, PieChart, Grid, Horizontal, Vertical };
+enum class Glyph { Control, Button, LineChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
+
+struct ChartRows {
+    const char* key;
+    const char* section;
+    const char* name;
+    const char* add;
+    const char* parent;
+};
+constexpr ChartRows seriesRows{"series", "Series", "Series", "Add series", nullptr};
+constexpr ChartRows sliceRows{"slices", "Slices", "Slice", "Add slice", "Parent slice"};
+constexpr ChartRows tileRows{"tiles", "Tiles", "Tile", "Add tile", "Parent tile"};
 
 class PaletteGlyph final : public glw::Widget {
 public:
@@ -92,6 +103,12 @@ private:
         case Glyph::PieChart:
             painter.fillArc({10, 10}, 0, 7, 0, 4.71f, 0.65f, ink);
             painter.fillArc({10, 10}, 0, 7, 4.71f, 1.57f, 0.65f, accent);
+            break;
+        case Glyph::TreeMap:
+            painter.strokeRoundedRect({2, 3, 16, 14}, 2, 1.3f, ink);
+            painter.drawLine({9, 3}, {9, 17}, 1.3f, ink);
+            painter.drawLine({9, 10}, {18, 10}, 1.3f, ink);
+            painter.fillRoundedRect({4, 5, 3, 10}, 1, accent);
             break;
         case Glyph::Grid:
             painter.strokeRoundedRect({3, 3, 14, 14}, 2, 1.5f, ink);
@@ -419,6 +436,8 @@ private:
                 addPaletteItem(charts, {paletteDrag, type.type}, tr("Line Chart"), Glyph::LineChart);
             else if (type.type == "PieChart")
                 addPaletteItem(charts, {paletteDrag, type.type}, tr("Pie Chart"), Glyph::PieChart);
+            else if (type.type == "TreeMap")
+                addPaletteItem(charts, {paletteDrag, type.type}, tr("TreeMap"), Glyph::TreeMap);
             else
                 addPaletteItem(controls, {paletteDrag, type.type}, tr(type.type), type.type == "Button" ? Glyph::Button : Glyph::Control);
         }
@@ -877,7 +896,9 @@ private:
         auto& appearance = propertySection(body, "Appearance");
         auto* axes = type.type == "LineChart" ? &propertySection(body, "Axes") : nullptr;
         auto& events = propertySection(body, "Events");
-        if (type.type == "LineChart" || type.type == "PieChart") dataFields(body, item, type.type == "PieChart");
+        if (type.type == "LineChart") dataFields(body, item, seriesRows);
+        else if (type.type == "PieChart") dataFields(body, item, sliceRows);
+        else if (type.type == "TreeMap") dataFields(body, item, tileRows);
         auto& advanced = section(body, "Advanced", false).addContent(std::make_unique<PropertyGrid>());
         for (const auto& field : type.properties) {
             const std::string_view key = field.key;
@@ -898,12 +919,12 @@ private:
         for (const auto& event : type.events) eventField(event.advanced ? advanced : events, item.id, event.name);
     }
 
-    void dataFields(glw::Widget& body, const FormItem& item, bool pie) {
-        const char* key = pie ? "slices" : "series";
+    void dataFields(glw::Widget& body, const FormItem& item, ChartRows rows) {
+        const char* key = rows.key;
         const auto& data = item.control()->properties[key];
-        auto& pane = section(body, pie ? "Slices" : "Series");
-        auto addRow = std::make_shared<glw::Action>(tr(pie ? "Add slice" : "Add series"), [this, id = item.id, key] {
-            editDataRows(id, key, std::nullopt);
+        auto& pane = section(body, rows.section);
+        auto addRow = std::make_shared<glw::Action>(tr(rows.add), [this, id = item.id, rows] {
+            editDataRows(id, rows, std::nullopt);
         });
         addRow->setIcon(fged::gl::studioIcon("add"));
         pane.addAction(std::move(addRow));
@@ -916,17 +937,17 @@ private:
             auto change = [this, id = item.id, key, i, rowLabel = &entry](const char* column, fg::Json value) {
                 auto changed = form_;
                 auto& edited = *changed.find(id);
-                auto& rows = edited.control()->properties[key].items();
-                if (i >= rows.size()) return;
+                auto& entries = edited.control()->properties[key].items();
+                if (i >= entries.size()) return;
                 if (std::string_view(column) == "id") {
                     const auto& next = value.asString();
                     if (next.empty() || next.find_first_of("\x1d\x1e\x1f") != std::string::npos) return;
-                    const auto old = rows[i]["id"].asString();
-                    if (old == next || std::ranges::any_of(rows, [&](const fg::Json& row) { return row["id"].asString() == next; })) return;
-                    for (auto& row : rows) if (row["parent"].asString() == old) row.set("parent", next);
+                    const auto old = entries[i]["id"].asString();
+                    if (old == next || std::ranges::any_of(entries, [&](const fg::Json& row) { return row["id"].asString() == next; })) return;
+                    for (auto& row : entries) if (row["parent"].asString() == old) row.set("parent", next);
                 }
                 const auto label = value.asString();
-                rows[i].set(column, std::move(value));
+                entries[i].set(column, std::move(value));
                 if (std::string_view(column) == "parent") {
                     try { findControl(catalog_, edited.control()->type).create(edited, {}); }
                     catch (const std::exception& e) { error(*this, e.what()); refreshItemDetails(id); return; }
@@ -942,7 +963,7 @@ private:
             };
             add({"id", "Key", ""});
             add({"label", "Label", ""});
-            if (pie) {
+            if (rows.parent) {
                 add({"value", "Value", 1.0, {}, 0, 1e12});
                 std::vector<glw::LocalizedText> labels{tr("Root")};
                 std::vector<std::string> parents{std::string{}};
@@ -961,7 +982,7 @@ private:
                     labels.emplace_back(candidate["label"].asString(parent));
                     parents.push_back(std::move(parent));
                 }
-                fields.addRow(tr("Parent slice"), std::make_unique<glw::ComboBox>(glw::ComboBox::Props{
+                fields.addRow(tr(rows.parent), std::make_unique<glw::ComboBox>(glw::ComboBox::Props{
                     .items = std::move(labels), .current = selected,
                     .onChanged = [change, parents = std::move(parents)](std::size_t index) { change("parent", parents[index]); }
                 }));
@@ -973,15 +994,15 @@ private:
                 add({"capacity", "Point limit", 0, {}, 0, 1000000});
             }
             add({"color", "Color", ""});
-            entry.addContent(std::make_unique<glw::Button>(tr("Remove"), [this, id = item.id, key, i] {
-                editDataRows(id, key, i);
+            entry.addContent(std::make_unique<glw::Button>(tr("Remove"), [this, id = item.id, rows, i] {
+                editDataRows(id, rows, i);
             }));
         }
     }
 
-    void editDataRows(const std::string& id, const char* key, std::optional<std::size_t> remove) {
+    void editDataRows(const std::string& id, ChartRows chart, std::optional<std::size_t> remove) {
         auto changed = form_;
-        auto& data = changed.find(id)->control()->properties[key];
+        auto& data = changed.find(id)->control()->properties[chart.key];
         if (!data.isArray()) data = fg::Json::array();
         auto& rows = data.items();
         if (remove) {
@@ -991,10 +1012,9 @@ private:
             for (auto& row : rows) if (row["parent"].asString() == old) row.set("parent", parent);
             rows.erase(rows.begin() + *remove);
         } else {
-            const bool pie = std::string_view(key) == "slices";
             std::size_t n = rows.size() + 1;
             std::string name;
-            do { name = (pie ? "Slice " : "Series ") + std::to_string(n++); }
+            do { name = std::string(chart.name) + " " + std::to_string(n++); }
             while (std::ranges::any_of(rows, [&](const fg::Json& row) { return row["id"].asString() == name; }));
             auto row = fg::Json::object();
             row.set("id", name);
@@ -1002,7 +1022,7 @@ private:
             data.push(std::move(row));
         }
         if (!save(std::move(changed))) return;
-        if (!remove) sectionOpen_[std::string_view(key) == "slices" ? "Slices" : "Series"] = true;
+        if (!remove) sectionOpen_[chart.section] = true;
         app_.post([this, id, alive = std::weak_ptr<int>(alive_)] {
             if (alive.expired()) return;
             refresh();

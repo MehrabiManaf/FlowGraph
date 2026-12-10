@@ -7,6 +7,12 @@ inline constexpr const char persianCatalog[] = R"flowgui(
   "language": "fa",
   "texts": {
     "Form Controls": ["Form Controls", "\u06a9\u0646\u062a\u0631\u0644\u200c\u0647\u0627\u06cc \u0641\u0631\u0645"],
+    "TreeMap": ["TreeMap", "\u0646\u0642\u0634\u0647\u0654 \u062f\u0631\u062e\u062a\u06cc"],
+    "Tiles": ["Tiles", "\u06a9\u0627\u0634\u06cc\u200c\u0647\u0627"],
+    "Add tile": ["Add tile", "\u0627\u0641\u0632\u0648\u062f\u0646 \u06a9\u0627\u0634\u06cc"],
+    "Parent tile": ["Parent tile", "\u06a9\u0627\u0634\u06cc \u0648\u0627\u0644\u062f"],
+    "Visible levels": ["Visible levels", "\u0633\u0637\u062d\u200c\u0647\u0627\u06cc \u0642\u0627\u0628\u0644 \u0646\u0645\u0627\u06cc\u0634"],
+    "Tile Clicked": ["Tile Clicked", "\u06a9\u0644\u06cc\u06a9 \u0631\u0648\u06cc \u06a9\u0627\u0634\u06cc"],
     "Pie": ["Pie", "\u062f\u0627\u06cc\u0631\u0647\u200c\u0627\u06cc"],
     "Behavior": ["Behavior", "\u0631\u0641\u062a\u0627\u0631"],
     "Initially visible": ["Initially visible", "\u062f\u0631 \u0627\u0628\u062a\u062f\u0627 \u0646\u0645\u0627\u06cc\u0627\u0646"],
