@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-add_library(FlowGUIRuntime STATIC src/Controls.cpp src/Form.cpp src/FormLayoutView.cpp src/Runtime.cpp)
+add_library(FlowGUIRuntime STATIC src/Controls.cpp src/Form.cpp src/FormLayoutView.cpp src/InputControls.cpp src/Runtime.cpp)
 add_library(FlowGUI::Runtime ALIAS FlowGUIRuntime)
 target_link_libraries(FlowGUIRuntime PUBLIC FlowGraph::Core GLWidgets::GLWidgets)
 target_include_directories(FlowGUIRuntime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"

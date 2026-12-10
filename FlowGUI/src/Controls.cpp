@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "Form.hpp"
+#include "ControlSupport.hpp"
 #include "FormLayoutView.hpp"
 
 #include <GLWidgets/Charts/BarChart.hpp>
@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
-#include <future>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -25,6 +24,7 @@
 #include <set>
 
 namespace flowgui {
+using namespace controls;
 namespace {
 
 using Points = std::vector<std::shared_ptr<const glw::ChartPoint>>;
@@ -126,26 +126,6 @@ void registerPaletteColor(fg::Registry& registry, bool random) {
     };
     registry.addNode(std::move(node));
 }
-
-void emit(const FormEvent& fire, std::string_view name, std::vector<fg::Value> args = {}) {
-    if (fire) fire(name, std::move(args));
-}
-
-class ControlSettings {
-public:
-    explicit ControlSettings(const FormItem& item)
-        : values_(item.control()->properties), fields_(findControl(standardControls(), item.control()->type).properties) {}
-
-    const fg::Json& operator[](const char* key) const {
-        const auto& stored = values_[key];
-        if (!stored.isNull()) return stored;
-        const auto field = std::ranges::find_if(fields_, [key](const auto& value) { return std::string_view(value.key) == key; });
-        return field != fields_.end() ? field->initial : stored;
-    }
-private:
-    const fg::Json& values_;
-    const std::vector<ControlType::Property>& fields_;
-};
 
 double finite(double value) {
     if (!std::isfinite(value)) throw fg::ScriptError("Chart coordinates and values must be finite.");
@@ -501,24 +481,6 @@ private:
     std::map<std::string, std::shared_ptr<glw::Action>> actions_;
 };
 
-class ControlReference {
-public:
-    ControlReference(glw::Widget& widget, UiDispatch dispatch, std::string label)
-        : widget_(&widget), dispatch_(std::move(dispatch)), label_(std::move(label)) {}
-
-    const std::string& label() const { return label_; }
-
-    template<class Widget, class Apply> void update(Apply apply) const {
-        dispatch_([widget = widget_, apply = std::move(apply)]() mutable { apply(static_cast<Widget&>(*widget)); });
-    }
-private:
-    glw::Widget* widget_;
-    UiDispatch dispatch_;
-    std::string label_;
-};
-
-template<class Widget> struct TypedControlReference : ControlReference { using ControlReference::ControlReference; };
-
 template<class Widget>
 class ValueReference : public ControlReference {
 public:
@@ -535,80 +497,6 @@ public:
     }
 private:
     std::shared_ptr<ControlValue<Value>> value_;
-};
-
-template<class Reference>
-fg::Value makeTarget(fg::Registry& registry, const FormItem& item, glw::Widget& widget, const UiDispatch& dispatch) {
-    return registry.wrap(std::make_shared<Reference>(widget, dispatch, item.displayTitle()));
-}
-
-template<class Widget, class Target = TypedControlReference<Widget>> struct Commands {
-    fg::Registry& registry;
-    const std::string& legacyId;
-    glw::Widget* widget;
-    const UiDispatch& dispatch;
-    std::optional<fg::ClassBuilder<Target>> methods;
-
-    Commands(fg::Registry& registry, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch,
-             const char* type, const char* category = "UI")
-        : registry(registry), legacyId(id), widget(widget), dispatch(dispatch) {
-        if (legacyId.empty()) {
-            methods.emplace(registry.registerClass<Target>(type, category));
-            methods->template base<ControlReference>().toString([](const Target& target) { return target.label(); });
-        }
-    }
-
-    template<class... Args>
-    void add(const char* name, std::vector<std::string> pins, void (*apply)(Widget&, Args...)) {
-        if (methods) {
-            methods->method(name, [apply](Target& target, Args... args) {
-                target.template update<Widget>([apply, ... args = std::move(args)](Widget& view) mutable {
-                    apply(view, std::move(args)...);
-                });
-            }, std::move(pins));
-            return;
-        }
-        registry.addFunction(legacyId + "." + name, [widget = widget, dispatch = dispatch, apply](Args... args) {
-            if (widget) dispatch([widget, apply, ... args = std::move(args)]() mutable {
-                apply(static_cast<Widget&>(*widget), std::move(args)...);
-            });
-        }, std::move(pins)).userCreatable = false;
-    }
-
-    // Convert and validate on the script thread; enqueue only the widget update.
-    template<class... Args, class Data>
-    void validated(const char* name, std::vector<std::string> pins, Data (*convert)(Args...), void (*apply)(Widget&, Data)) {
-        if (methods) {
-            methods->method(name, [convert, apply](Target& target, Args... args) {
-                auto data = convert(std::move(args)...);
-                target.template update<Widget>([apply, data = std::move(data)](Widget& view) mutable {
-                    apply(view, std::move(data));
-                });
-            }, std::move(pins));
-            return;
-        }
-        registry.addFunction(legacyId + "." + name, [widget = widget, dispatch = dispatch, convert, apply](Args... args) {
-            auto data = convert(std::move(args)...);
-            if (widget) dispatch([widget, apply, data = std::move(data)]() mutable {
-                apply(static_cast<Widget&>(*widget), std::move(data));
-            });
-        }, std::move(pins)).userCreatable = false;
-    }
-
-    template<class Result, class... Args>
-    void read(const char* name, std::vector<std::string> pins, Result (*query)(const Widget&, Args...), const char* doc = "") {
-        if (!methods) return;
-        methods->method(name, [query](const Target& target, Args... args) {
-            auto result = std::make_shared<std::promise<Result>>();
-            auto ready = result->get_future();
-            // Read on the UI thread, after any widget updates queued by preceding nodes.
-            target.template update<Widget>([query, result, ... args = std::move(args)](const Widget& view) mutable {
-                try { result->set_value(query(view, std::move(args)...)); }
-                catch (...) { result->set_exception(std::current_exception()); }
-            });
-            return ready;
-        }, std::move(pins)).describe(doc);
-    }
 };
 
 std::size_t chartIndex(std::int64_t index, std::size_t count, const char* message) {
@@ -1448,7 +1336,8 @@ void registerChartBatches(fg::Registry& registry) {
 }
 
 const ControlCatalog& standardControls() {
-    static const ControlCatalog types{buttonType(), labelType(), lineEditType(), checkBoxType(), menuBarType(),
+    static const ControlCatalog types{buttonType(), labelType(), lineEditType(), checkBoxType(), comboBoxType(), spinBoxType(),
+                                      tableViewType(), textEditType(), listViewType(), treeViewType(), menuBarType(),
                                       lineType(), barType(), pieType(), treeMapType()};
     return types;
 }
@@ -1478,7 +1367,8 @@ void ControlType::bind(fg::Registry& reg, const FormItem& item, glw::Widget* wid
 }
 
 void bindItem(fg::Registry& reg, const FormItem& item, glw::Widget* widget, const UiDispatch& dispatch, FormBindings* bindings) {
-    const auto* type = item.control() ? &findControl(standardControls(), item.control()->type) : nullptr;
+    const auto* type = item.control() ? &findControl(standardControls(), item.control()->type) :
+        item.layout()->kind == LayoutKind::Tabs ? &tabViewType() : nullptr;
     BindingSource scope(reg);
     if (type) type->bind(reg, item, widget, dispatch);
     else bindLegacyVisibility(reg, item.id, widget, dispatch);
@@ -1530,6 +1420,7 @@ void registerFormNodes(fg::Registry& reg) {
     });
     for (const auto& control : standardControls())
         control.operations(reg, {}, nullptr, {});
+    tabViewType().operations(reg, {}, nullptr, {});
     registerSetPartValue<FormPieChart>(reg, "m:FormPieChart.Set Slice", "Set Slice Value", "FormPieChart",
         "Adds or updates a pie slice. In Details, increase Path Levels to add a name pin for each nested level.");
     registerSetPartValue<FormTreeMap>(reg, "m:FormTreeMap.Set Tile Value", "Set Tile Value", "FormTreeMap",

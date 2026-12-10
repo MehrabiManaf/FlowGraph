@@ -8,10 +8,15 @@
 #include <GLWidgets/Charts/TreeMap.hpp>
 #include <GLWidgets/Widgets/Button.hpp>
 #include <GLWidgets/Widgets/CheckBox.hpp>
+#include <GLWidgets/Widgets/ComboBox.hpp>
 #include <GLWidgets/Widgets/Label.hpp>
 #include <GLWidgets/Widgets/LineEdit.hpp>
 #include <GLWidgets/Widgets/MenuBar.hpp>
 #include <GLWidgets/Widgets/ScrollArea.hpp>
+#include <GLWidgets/Widgets/SpinBox.hpp>
+#include <GLWidgets/Widgets/TableView.hpp>
+#include <GLWidgets/Widgets/TextEdit.hpp>
+#include <GLWidgets/Widgets/TreeView.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -707,6 +712,96 @@ void checkChartGetters() {
     check(text(4) == "1" && text(5) == "23.0" && text(6) == "9.0" && text(7) == "3",
           "chart getter outputs must reflect the data, including mutations queued just before the read");
 }
+
+void checkInputAndDataControls() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    check(form.add({.id = "Tabs", .content = FormLayout{.kind = LayoutKind::Tabs}}, {}), "add a tab view to the form");
+    check(form.add({.id = "Filters", .title = "Filters", .content = FormLayout{.kind = LayoutKind::Vertical}}, {.container = "Tabs"}),
+          "add the first tab page");
+    check(form.add({.id = "Results", .title = "Results", .content = FormLayout{.kind = LayoutKind::Vertical}},
+                   {.container = "Tabs", .index = 1}), "add the second tab page");
+    form.layout("Tabs")->initialTab = "Results";
+    check(!form.add({.id = "Invalid", .content = Control{"Label"}}, {.container = "Tabs"}),
+          "a control must belong to a page layout");
+    const auto add = [&](const char* id, const char* type, const char* properties, const char* page) {
+        const auto position = form.layout(page)->items.size();
+        check(form.add({.id = id, .content = Control{type, fg::Json::parse(properties)}},
+                       {.container = page, .index = position}), "add a supported control to a tab");
+    };
+    add("Choices", "ComboBox", R"({"items":[{"id":"recent","label":"Recent"},{"id":"all","label":"All"}],"selected":"all"})", "Filters");
+    add("Limit", "SpinBox", R"({"minimum":1,"maximum":10,"value":3,"decimals":1})", "Filters");
+    add("List", "ListView", R"({"items":[{"id":"old","label":"Earlier"}]})", "Filters");
+    add("Table", "TableView", R"({"columns":[{"id":"name","label":"Name"},{"id":"total","label":"Total"}],"editable":true})", "Results");
+    add("Log", "TextEdit", R"({"text":"Ready\nStarted","readOnly":true})", "Results");
+    add("Tree", "TreeView", R"({"nodes":[{"id":"base","label":"Base"},{"id":"leaf","label":"Leaf","parent":"base"}],"expandAll":true})", "Results");
+    add("Output", "Label", "{}", "Results");
+    check(!form.canMove("Tabs", {.container = "Filters"}) && !form.canMove("Choices", {.container = "Tabs"}),
+          "a tab view cannot move into itself, and controls remain inside pages");
+
+    auto& graph = form.logic.addEventGraph();
+    auto previous = graph.addNode("event:Form.Opened").id;
+    const auto command = [&](const char* definition, const char* target, std::map<std::string, fg::Value> defaults = {}) {
+        auto& op = graph.addNode(definition);
+        for (auto& [key, value] : defaults) op.defaults.emplace(key, std::move(value));
+        const auto id = op.id;
+        const auto reference = graph.addNode(std::string("hostvar:") + target).id;
+        graph.connections.insert(graph.connections.end(), {{previous, "Then", id, "In"}, {reference, "Value", id, "Target"}});
+        previous = id;
+        return id;
+    };
+    command("m:FormComboBox.Set Selected Key", "Choices", {{"Key", "recent"}});
+    command("m:FormSpinBox.Set Value", "Limit", {{"Value", 20.0}});
+    command("m:FormListView.Add Item", "List", {{"Key", "new"}, {"Text", "Latest"}});
+    command("m:FormTreeView.Add Node", "Tree", {{"Key", "new"}, {"Text", "New child"}, {"Parent", "base"}});
+    command("m:FormTextEdit.Append Line", "Log", {{"Text", "Finished"}});
+    const auto addRow = command("m:FormTableView.Add Row", "Table");
+    auto& array = graph.addNode("array.make");
+    array.props["count"] = "1";
+    array.defaults["[0]"] = "January";
+    graph.connections.push_back({array.id, "Array", addRow, "Values"});
+    command("m:FormTableView.Set Cell", "Table", {{"Row", 0}, {"Column", "total"}, {"Text", "42"}});
+    const auto readCell = command("m:FormTableView.Get Cell", "Table", {{"Row", 0}, {"Column", "total"}});
+    const auto write = command("m:FormLabel.Set Text", "Output");
+    graph.connections.push_back({readCell, "Result", write, "Text"});
+    command("m:FormTabView.Set Active Tab", "Tabs", {{"Key", "Filters"}});
+
+    auto& select = form.logic.addEventGraph("Page changes");
+    const auto tabEvent = select.addNode("event:Tabs.Active Tab Changed").id;
+    const auto output = select.addNode("hostvar:Output").id;
+    const auto caption = select.addNode("m:FormLabel.Set Text").id;
+    select.connections = {{tabEvent, "Then", caption, "In"}, {tabEvent, "Key", caption, "Text"}, {output, "Value", caption, "Target"}};
+
+    form.save("InputControls-roundtrip.flowui");
+    const auto restored = Form::load("InputControls-roundtrip.flowui", standardControls());
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &worker);
+    auto& tabs = dynamic_cast<FormTabView&>(*view->children()[0]);
+    check(tabs.count() == 2 && tabs.activeKey() == "Results", "the initial tab and nested layouts must survive loading");
+    const auto& controls = tabs.content(0)->children();
+    const auto& results = tabs.content(1)->children();
+    const auto& combo = dynamic_cast<const glw::ComboBox&>(*controls[0]);
+    const auto& spin = dynamic_cast<const glw::SpinBox&>(*controls[1]);
+    check(combo.current() == 1 && combo.items()[1].source == "All" && spin.value() == 3,
+          "initial keyed selection and numeric value must be restored");
+    worker.lock()->postEvent("Form.Opened");
+    for (int i = 0; i < 10; ++i) queue.applyNext();
+    const auto& list = dynamic_cast<const glw::ListView&>(*controls[2]);
+    const auto& table = dynamic_cast<const glw::TableView&>(*results[0]);
+    const auto& text = dynamic_cast<const glw::TextEdit&>(*results[1]);
+    const auto& tree = dynamic_cast<const glw::TreeView&>(*results[2]);
+    const auto& label = dynamic_cast<const glw::Label&>(*results[3]);
+    check(combo.current() == 0 && spin.value() == 10 && list.model()->count() == 2, "Logic must update the input controls and list");
+    check(table.model()->rowCount() == 1 && table.model()->header(1).source == "Total" && label.text().source == "42",
+          "Logic must append a row and read its updated cell by column key");
+    check(text.readOnly() && text.text() == "Ready\nStarted\nFinished", "Logic must append text to a read-only view");
+    check(tree.model()->childCount(tree.model()->child({}, 0)) == 2, "Logic must append to the requested tree parent");
+    check(tabs.activeKey() == "Filters", "Logic must select a tab by its stable key");
+    tabs.setCurrent(1);
+    queue.applyNext();
+    check(label.text().source == "Results", "a user tab change must emit the page key");
+}
 }
 
 int main(int argc, char** argv) {
@@ -724,6 +819,7 @@ int main(int argc, char** argv) {
         checkAppendSinglePoint();
         checkChartDecorationAndColors();
         checkChartGetters();
+        checkInputAndDataControls();
         auto form = Form::load(argv[5], standardControls());
         check(form.heartbeatHz == 1.0, "forms without heartbeat settings use the default frequency");
         form.heartbeatHz = 2.5;

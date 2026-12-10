@@ -21,7 +21,7 @@ struct Control {
     fg::Json properties = fg::Json::object();
 };
 
-enum class LayoutKind { Grid, Horizontal, Vertical };
+enum class LayoutKind { Grid, Horizontal, Vertical, Tabs };
 inline constexpr float automaticWeight = -1;
 inline constexpr int maxLayoutWeight = 1000;
 inline float trackWeight(const std::vector<float>& weights, std::size_t index) {
@@ -49,6 +49,7 @@ struct FormLayout {
     glw::Alignment stackAlignment = glw::Alignment::Start;
     std::vector<float> rowSizes, columnSizes;
     std::vector<FormItem> docks;
+    std::string initialTab;
     const FormItem* itemAt(Cell cell) const;
     bool contains(Cell cell) const;
     bool canPlace(Cell cell, int rowSpan, int columnSpan, const FormItem* except = nullptr) const;
@@ -118,6 +119,7 @@ struct ControlType {
         std::vector<const char*> choices;
         double minimum = 0, maximum = 100;
         bool advanced = false;
+        int decimals = 2;
     };
     std::string type;
     std::vector<Event> events;

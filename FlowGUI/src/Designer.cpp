@@ -22,6 +22,7 @@
 #include <GLWidgets/Widgets/ScrollArea.hpp>
 #include <GLWidgets/Widgets/SpinBox.hpp>
 #include <GLWidgets/Widgets/ToolBar.hpp>
+#include <GLWidgets/Widgets/TextEdit.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -60,7 +61,8 @@ private:
     }
 };
 
-enum class Glyph { Control, Button, Label, LineEdit, CheckBox, MenuBar, Dock, LineChart, BarChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
+enum class Glyph { Control, Button, Label, LineEdit, CheckBox, ComboBox, SpinBox, Table, Tabs, TextEdit, List, Tree,
+                   MenuBar, Dock, LineChart, BarChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
 
 struct ChartRows {
     const char* key;
@@ -72,6 +74,9 @@ struct ChartRows {
 constexpr ChartRows seriesRows{"series", "Series", "Series", "Add series", nullptr};
 constexpr ChartRows sliceRows{"slices", "Slices", "Slice", "Add slice", "Parent slice"};
 constexpr ChartRows tileRows{"tiles", "Tiles", "Tile", "Add tile", "Parent tile"};
+constexpr ChartRows itemRows{"items", "Items", "Item", "Add item", nullptr};
+constexpr ChartRows columnRows{"columns", "Columns", "Column", "Add column", nullptr};
+constexpr ChartRows treeRows{"nodes", "Nodes", "Node", "Add node", "Parent node"};
 
 class PaletteGlyph final : public glw::Widget {
 public:
@@ -113,6 +118,41 @@ private:
             painter.drawPolyline(check, 1.7f, accent);
             break;
         }
+        case Glyph::ComboBox:
+        case Glyph::SpinBox:
+            painter.strokeRoundedRect({2, 5, 16, 10}, 2, 1.3f, ink);
+            painter.drawLine({11, 6}, {11, 14}, 1, ink);
+            painter.drawLine({13, 9}, {15, 11}, 1.2f, accent);
+            painter.drawLine({15, 11}, {17, 9}, 1.2f, accent);
+            if (glyph_ == Glyph::SpinBox) painter.drawLine({5, 10}, {9, 10}, 1.4f, accent);
+            break;
+        case Glyph::Table:
+            painter.strokeRoundedRect({2, 3, 16, 14}, 1.5f, 1.3f, ink);
+            painter.drawLine({2, 7}, {18, 7}, 1.4f, accent);
+            painter.drawLine({2, 12}, {18, 12}, 1.0f, ink);
+            painter.drawLine({9, 7}, {9, 17}, 1.0f, ink);
+            break;
+        case Glyph::Tabs:
+            painter.strokeRoundedRect({2, 7, 16, 10}, 1.5f, 1.3f, ink);
+            painter.fillRoundedRect({3, 3, 7, 5}, 1.4f, accent);
+            painter.strokeRoundedRect({11, 4, 6, 3}, 1, 1, ink);
+            break;
+        case Glyph::TextEdit:
+        case Glyph::List:
+        case Glyph::Tree:
+            for (int i = 0; i < 3; ++i) {
+                const float y = 5 + static_cast<float>(i) * 5;
+                const float x = glyph_ == Glyph::Tree && i > 0 ? 9.0f : 5.0f;
+                painter.drawLine({x, y}, {i == 2 ? 15.0f : 17.0f, y}, 1.3f, ink);
+                if (glyph_ == Glyph::List)
+                    painter.fillRoundedRect({2, y - 1, 2, 2}, 0.7f, accent);
+            }
+            if (glyph_ == Glyph::Tree) {
+                painter.drawLine({4, 7}, {4, 15}, 1.1f, accent);
+                painter.drawLine({4, 10}, {7, 10}, 1.1f, accent);
+                painter.drawLine({4, 15}, {7, 15}, 1.1f, accent);
+            }
+            break;
         case Glyph::MenuBar:
             painter.strokeRoundedRect({2, 4, 16, 12}, 2, 1.4f, ink);
             painter.drawLine({2, 9}, {18, 9}, 1.4f, ink);
@@ -538,6 +578,19 @@ private:
     std::function<void()> select_;
 };
 
+class DesignTabs final : public FormTabView {
+public:
+    DesignTabs(const FormLayout& layout, const ItemView& create, std::function<void()> select)
+        : FormTabView(layout, create), select_(std::move(select)) {}
+private:
+    void onPreviewMouse(glw::MouseEvent& event) override {
+        if (event.type != glw::MouseEventType::Press || event.button != glw::platform::MouseButton::Left) return;
+        for (std::size_t i = 0; i < count(); ++i)
+            if (tabRect(i).contains(event.position)) { select_(); break; }
+    }
+    std::function<void()> select_;
+};
+
 class PropertyGrid final : public glw::Widget {
 public:
     explicit PropertyGrid(std::vector<glw::GridColumn> columns = {{.stretch = 1, .minimum = 99}, {.stretch = 1.2f, .minimum = 122}},
@@ -683,6 +736,18 @@ private:
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Line Edit"), Glyph::LineEdit);
             else if (type.type == "CheckBox")
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Check Box"), Glyph::CheckBox);
+            else if (type.type == "ComboBox")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Combo Box"), Glyph::ComboBox);
+            else if (type.type == "SpinBox")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Spin Box"), Glyph::SpinBox);
+            else if (type.type == "TableView")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Table View"), Glyph::Table);
+            else if (type.type == "TextEdit")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Text Edit"), Glyph::TextEdit);
+            else if (type.type == "ListView")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("List View"), Glyph::List);
+            else if (type.type == "TreeView")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Tree View"), Glyph::Tree);
             else if (type.type == "MenuBar")
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Menu Bar"), Glyph::MenuBar);
             else
@@ -694,6 +759,7 @@ private:
             addPaletteItem(layouts, {layoutDrag, choice.key}, tr(choice.label), glyph);
         }
         addPaletteItem(layouts, {dockDrag, {}}, tr("Dock Widget"), Glyph::Dock);
+        addPaletteItem(layouts, {layoutDrag, "tabs"}, tr("Tab View"), Glyph::Tabs);
         auto scroll = std::make_unique<ToolPanelScroll>();
         scroll->setContent(std::move(palette));
         return scroll;
@@ -735,6 +801,11 @@ private:
 
     void select(std::string id) {
         selection_ = std::move(id);
+        if (const auto view = canvasItems_.find(selection_); view != canvasItems_.end()) {
+            for (auto* child = view->second; child->parent(); child = child->parent())
+                if (auto* tabs = dynamic_cast<FormTabView*>(child->parent()))
+                    if (const auto index = tabs->indexOf(*child)) tabs->setCurrent(*index);
+        }
         for (const auto& [key, item] : items_) item->setSelected(key == selection_);
         for (const auto& [key, menu] : menus_) menu->setSelected(key == selection_);
         for (const auto& [key, surface] : surfaces_) surface->setSelected(key == selection_);
@@ -805,6 +876,10 @@ private:
     }
 
     void layoutFields(glw::Widget& sections, const std::string& id, const FormLayout& layout) {
+        if (layout.kind == LayoutKind::Tabs) {
+            tabFields(sections, id, layout);
+            return;
+        }
         auto& body = propertySection(sections, "Layout");
         choiceField(body, tr("Layout type"), layout.kind, layoutChoices, [this, id](LayoutKind kind) {
             auto changed = form_;
@@ -837,6 +912,58 @@ private:
             });
         }
         marginFields(propertySection(sections, "Margins"), id, layout.margins);
+    }
+
+    std::string addTabPage(Form& form, const std::string& id) const {
+        const auto* layout = form.layout(id);
+        if (!layout) return {};
+        std::size_t suffix = 1;
+        std::string key;
+        do { key = id + "_Page" + std::to_string(suffix++); } while (form.find(key) || callbacks_.isIdReserved(key));
+        FormItem page{.id = key, .title = "Page " + std::to_string(suffix - 1), .content = FormLayout{.kind = LayoutKind::Vertical}};
+        return form.add(std::move(page), {.container = id, .index = layout->items.size()}) ? key : std::string{};
+    }
+
+    void tabFields(glw::Widget& body, const std::string& id, const FormLayout& layout) {
+        auto& pages = section(body, "Pages");
+        auto add = std::make_shared<glw::Action>(tr("Add tab"), [this, id] {
+            auto changed = form_;
+            const auto page = addTabPage(changed, id);
+            if (page.empty() || !save(std::move(changed))) return;
+            callbacks_.itemAdded(*form_.find(page));
+            shownTabs_[id] = page;
+            app_.post([this, id, alive = std::weak_ptr<int>(alive_)] {
+                if (alive.expired()) return;
+                refreshStructure();
+                if (selection_ == id) select(id);
+            });
+        });
+        add->setIcon(fged::gl::studioIcon("add"));
+        pages.addAction(std::move(add));
+        if (!layout.items.empty()) {
+            auto& fields = pages.addContent(std::make_unique<PropertyGrid>());
+            std::vector<glw::LocalizedText> labels;
+            std::vector<std::string> keys;
+            std::size_t current = 0;
+            for (const auto& page : layout.items) {
+                if (page.id == layout.initialTab) current = keys.size();
+                keys.push_back(page.id);
+                labels.emplace_back(page.title);
+            }
+            fields.addRow(tr("Initial tab"), std::make_unique<glw::ComboBox>(glw::ComboBox::Props{
+                .items = std::move(labels), .current = current,
+                .onChanged = [this, id, keys = std::move(keys)](std::size_t index) {
+                    auto changed = form_;
+                    changed.layout(id)->initialTab = keys[index];
+                    save(std::move(changed));
+                }
+            }));
+            for (const auto& page : layout.items)
+                fields.addRow(glw::LocalizedText(page.title), std::make_unique<glw::Button>(tr("Edit page"), [this, key = page.id] {
+                    app_.post([this, key, alive = std::weak_ptr<int>(alive_)] { if (!alive.expired()) select(key); });
+                }));
+        }
+        eventField(propertySection(body, "Events"), id, "Active Tab Changed");
     }
 
     void gridCounts(PropertyGrid& body, const std::string& id, const FormLayout& layout) {
@@ -989,6 +1116,7 @@ private:
             return body;
         }
         const auto* control = item->control();
+        const bool page = form_.parentLayoutKind(id) == LayoutKind::Tabs;
         const auto* type = control ? &findControl(catalog_, control->type) : nullptr;
         auto& identity = propertySection(*body, "Identity");
         identity.addRow(tr("ID"), std::make_unique<glw::Label>(glw::Label::Props{.text = glw::LocalizedText(id), .elide = true}));
@@ -1001,7 +1129,7 @@ private:
             }
         }));
         const bool caption = control && (control->type == "Button" || control->type == "Label" || control->type == "CheckBox");
-        identity.addRow(caption ? tr("Text") : type || item->dock ? tr("Title") : tr("Name"),
+        identity.addRow(caption ? tr("Text") : type || item->dock || page ? tr("Title") : tr("Name"),
                         std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
             .text = item->title, .onChanged = [this, id, type](const std::string& title) {
                 auto changed = form_;
@@ -1011,7 +1139,7 @@ private:
                 if (!save(std::move(changed))) return;
                 inspector_->renameItem(*form_.find(id));
                 if (!type) {
-                    if (form_.find(id)->dock) refreshLater();
+                    if (form_.find(id)->dock || form_.parentLayoutKind(id) == LayoutKind::Tabs) refreshLater();
                     return;
                 }
                 auto& view = *items_.at(id)->children().front();
@@ -1020,8 +1148,8 @@ private:
             }
         }));
         if (item->dock) dockFields(*body, *item);
-        else slotFields(section(*body, "Slot", false).addContent(std::make_unique<PropertyGrid>()), *item);
-        propertySection(*body, "Behavior").addRow(tr("Initially visible"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
+        else if (!page) slotFields(section(*body, "Slot", false).addContent(std::make_unique<PropertyGrid>()), *item);
+        if (!page) propertySection(*body, "Behavior").addRow(tr("Initially visible"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
             .checked = item->placement.visible, .onToggled = [this, id](bool value) {
                 auto changed = form_;
                 changed.find(id)->placement.visible = value;
@@ -1147,7 +1275,7 @@ private:
             const bool integral = field.initial.isInt();
             body.addRow(label, std::make_unique<glw::SpinBox>(glw::SpinBox::Props{
                 .value = current.asFloat(field.initial.asFloat()), .minimum = field.minimum, .maximum = field.maximum,
-                .decimals = integral ? 0 : 2, .onChanged = [apply, integral](double value) {
+                .decimals = integral ? 0 : field.decimals, .onChanged = [apply, integral](double value) {
                     apply(integral ? fg::Json(static_cast<std::int64_t>(value)) : fg::Json(value));
                 }
             }));
@@ -1212,6 +1340,9 @@ private:
                 if (save(std::move(changed))) refreshItemDetails(id);
             }
         });
+        if (type.type == "ComboBox" || type.type == "ListView") namedFields(body, item, itemRows);
+        else if (type.type == "TableView") namedFields(body, item, columnRows);
+        else if (type.type == "TreeView") namedFields(body, item, treeRows);
         auto* axes = type.type == "LineChart" ? &propertySection(body, "Axes") : nullptr;
         const bool hasEvents = std::ranges::any_of(type.events, [](const ControlType::Event& event) { return !event.advanced; });
         auto* events = hasEvents ? &propertySection(body, "Events") : nullptr;
@@ -1223,6 +1354,21 @@ private:
         auto* advanced = hasAdvanced ? &section(body, "Advanced", false).addContent(std::make_unique<PropertyGrid>()) : nullptr;
         for (const auto& field : type.properties) {
             const std::string_view key = field.key;
+            if (type.type == "TextEdit" && key == "text") {
+                auto editor = std::make_unique<glw::TextEdit>();
+                editor->setFramed(true);
+                editor->setLineNumbers(false);
+                editor->setCurrentLineHighlighted(false);
+                editor->setMinimumSize({100, 92});
+                editor->setText(control.properties["text"].asString());
+                editor->setOnChanged([this, id = item.id, view = editor.get()] {
+                    auto changed = form_;
+                    changed.find(id)->control()->properties.set("text", view->text());
+                    if (save(std::move(changed))) refreshLater();
+                });
+                appearance.addRow(tr("Initial text"), std::move(editor));
+                continue;
+            }
             if ((key == "yMin" || key == "yMax") && control.properties["yMode"].asInt() != 1) continue;
             if ((key == "y2Min" || key == "y2Max") && control.properties["y2Mode"].asInt() != 1) continue;
             if (type.type == "Button" && key == "color" && control.properties["appearance"].asInt() != 3) continue;
@@ -1557,15 +1703,104 @@ private:
         }
     }
 
+    void selectParentField(PropertyGrid& fields, const fg::Json& data, const fg::Json& row, const char* label,
+                           std::function<void(fg::Json)> change) {
+        std::vector<glw::LocalizedText> labels{tr("Root")};
+        std::vector<std::string> parents{std::string{}};
+        const auto current = row["parent"].asString();
+        const auto own = row["id"].asString();
+        std::size_t selected = 0;
+        for (const auto& candidate : data.items()) {
+            auto parent = candidate["id"].asString();
+            auto ancestor = parent;
+            for (std::size_t remaining = data.size(); !ancestor.empty() && ancestor != own && remaining > 0; --remaining) {
+                const auto match = std::ranges::find_if(data.items(), [&](const fg::Json& other) { return other["id"].asString() == ancestor; });
+                ancestor = match == data.items().end() ? std::string{} : (*match)["parent"].asString();
+            }
+            if (!ancestor.empty()) continue;
+            if (parent == current) selected = parents.size();
+            labels.emplace_back(candidate["label"].asString(parent));
+            parents.push_back(std::move(parent));
+        }
+        fields.addRow(tr(label), std::make_unique<glw::ComboBox>(glw::ComboBox::Props{
+            .items = std::move(labels), .current = selected,
+            .onChanged = [change, parents = std::move(parents)](std::size_t index) { change(parents[index]); }
+        }));
+    }
+
+    EditorSection& dataSection(glw::Widget& body, const FormItem& item, ChartRows rows) {
+        auto& pane = section(body, rows.section);
+        auto add = std::make_shared<glw::Action>(tr(rows.add), [this, id = item.id, rows] { editDataRows(id, rows, std::nullopt); });
+        add->setIcon(fged::gl::studioIcon("add"));
+        pane.addAction(std::move(add));
+        return pane;
+    }
+
+    void namedFields(glw::Widget& body, const FormItem& item, ChartRows rows) {
+        const auto& data = item.control()->properties[rows.key];
+        auto& pane = dataSection(body, item, rows);
+        if (item.control()->type == "ComboBox" && !data.items().empty()) {
+            auto& fields = pane.addContent(std::make_unique<PropertyGrid>());
+            const auto initial = item.control()->properties["selected"].asString();
+            std::vector<glw::LocalizedText> labels{tr("First item")};
+            std::vector<std::string> keys{std::string{}};
+            std::size_t selected = 0;
+            for (const auto& row : data.items()) {
+                const auto key = row["id"].asString();
+                if (key == initial) selected = keys.size();
+                labels.emplace_back(row["label"].asString(key));
+                keys.push_back(key);
+            }
+            fields.addRow(tr("Initial selection"), std::make_unique<glw::ComboBox>(glw::ComboBox::Props{
+                .items = std::move(labels), .current = selected,
+                .onChanged = [this, id = item.id, keys = std::move(keys)](std::size_t index) {
+                    auto changed = form_;
+                    changed.find(id)->control()->properties.set("selected", keys[index]);
+                    if (save(std::move(changed))) refreshLater();
+                }
+            }));
+        }
+        for (std::size_t index = 0; index < data.size(); ++index) {
+            const auto& row = data[index];
+            auto& entry = pane.addContent(std::make_unique<EditorSection>(EditorSection::Props{
+                .title = glw::LocalizedText(row["label"].asString(row["id"].asString())), .expanded = index < 2}));
+            auto remove = std::make_shared<glw::Action>(tr("Remove"), [this, id = item.id, rows, index] { editDataRows(id, rows, index); });
+            remove->setIcon(fged::gl::studioIcon("delete"));
+            entry.addAction(std::move(remove));
+            auto& fields = entry.addContent(std::make_unique<PropertyGrid>());
+            const auto change = [this, id = item.id, rows, index, header = &entry](std::string_view key, fg::Json value) {
+                auto changed = form_;
+                auto* selected = changed.find(id);
+                if (!selected) return;
+                auto& properties = selected->control()->properties;
+                auto& entries = properties[rows.key].items();
+                if (index >= entries.size()) return;
+                const auto text = value.asString();
+                if (key == "id") {
+                    const auto old = entries[index]["id"].asString();
+                    if (text.empty() || std::ranges::any_of(entries, [&](const fg::Json& candidate) { return candidate["id"].asString() == text; }))
+                        return;
+                    for (auto& candidate : entries)
+                        if (candidate["parent"].asString() == old) candidate.set("parent", text);
+                    if (properties["selected"].asString() == old) properties.set("selected", text);
+                }
+                entries[index].set(std::string(key), std::move(value));
+                if (!save(std::move(changed))) return;
+                if (key == "label") header->setTitle(glw::LocalizedText(text));
+                if (key == "id" || key == "parent") refreshItemDetails(id);
+                else refreshLater();
+            };
+            propertyField(fields, {"id", "Key", ""}, row["id"], [change](fg::Json value) { change("id", std::move(value)); });
+            propertyField(fields, {"label", "Label", ""}, row["label"], [change](fg::Json value) { change("label", std::move(value)); });
+            if (rows.parent)
+                selectParentField(fields, data, row, rows.parent, [change](fg::Json value) { change("parent", std::move(value)); });
+        }
+    }
+
     void dataFields(glw::Widget& body, const FormItem& item, ChartRows rows) {
         const char* key = rows.key;
         const auto& data = item.control()->properties[key];
-        auto& pane = section(body, rows.section);
-        auto addRow = std::make_shared<glw::Action>(tr(rows.add), [this, id = item.id, rows] {
-            editDataRows(id, rows, std::nullopt);
-        });
-        addRow->setIcon(fged::gl::studioIcon("add"));
-        pane.addAction(std::move(addRow));
+        auto& pane = dataSection(body, item, rows);
         for (std::size_t i = 0; i < data.size(); ++i) {
             const auto& row = data[i];
             const auto title = row["label"].asString(row["id"].asString());
@@ -1604,27 +1839,7 @@ private:
             add({"label", "Label", ""});
             if (rows.parent) {
                 add({"value", "Value", 1.0, {}, 0, 1e12});
-                std::vector<glw::LocalizedText> labels{tr("Root")};
-                std::vector<std::string> parents{std::string{}};
-                const auto& current = row["parent"].asString();
-                const auto& ownId = row["id"].asString();
-                std::size_t selected = 0;
-                for (const auto& candidate : data.items()) {
-                    auto parent = candidate["id"].asString();
-                    auto ancestor = parent;
-                    for (std::size_t remaining = data.size(); !ancestor.empty() && ancestor != ownId && remaining > 0; --remaining) {
-                        const auto match = std::ranges::find_if(data.items(), [&](const fg::Json& other) { return other["id"].asString() == ancestor; });
-                        ancestor = match == data.items().end() ? std::string{} : (*match)["parent"].asString();
-                    }
-                    if (!ancestor.empty()) continue;
-                    if (parent == current) selected = parents.size();
-                    labels.emplace_back(candidate["label"].asString(parent));
-                    parents.push_back(std::move(parent));
-                }
-                fields.addRow(tr(rows.parent), std::make_unique<glw::ComboBox>(glw::ComboBox::Props{
-                    .items = std::move(labels), .current = selected,
-                    .onChanged = [change, parents = std::move(parents)](std::size_t index) { change("parent", parents[index]); }
-                }));
+                selectParentField(fields, data, row, rows.parent, [change](fg::Json value) { change("parent", std::move(value)); });
             } else {
                 add({"values", "Initial values", ""});
                 if (item.control()->type == "LineChart") {
@@ -1678,11 +1893,16 @@ private:
             return placeholder;
         }
         if (const auto* layout = item.layout()) return layoutView(item.id, *layout, titleMenu, inDock);
-        if (item.control()->type == "MenuBar") return designMenuView(item, false);
+        if (item.control()->type == "MenuBar") {
+            auto menu = designMenuView(item, false);
+            canvasItems_[item.id] = menu.get();
+            return menu;
+        }
         auto handle = std::make_unique<DesignItem>(glw::DragData{formItemDrag, item.id},
             [this, id = item.id] { canvasSelect(id); }, false);
         handle->setSelected(item.id == selection_);
         items_.emplace(item.id, handle.get());
+        canvasItems_[item.id] = handle.get();
         auto widget = findControl(catalog_, item.control()->type).create(item, {});
         handle->setAlignment(widget->horizontalAlignment(), widget->verticalAlignment());
         handle->setSizePolicy(widget->horizontalSizePolicy(), widget->verticalSizePolicy());
@@ -1694,8 +1914,19 @@ private:
 
     std::unique_ptr<glw::Widget> layoutView(const std::string& id, const FormLayout& layout,
                                            const FormItem* titleMenu, bool inDock) {
+        if (layout.kind == LayoutKind::Tabs) {
+            auto tabs = std::make_unique<DesignTabs>(layout, [this, titleMenu, inDock](const FormItem& page) {
+                return layoutView(page.id, *page.layout(), titleMenu, inDock);
+            }, [this, id] { if (selection_ != id) select(id); });
+            if (const auto page = shownTabs_.find(id); page != shownTabs_.end()) tabs->selectKey(page->second);
+            auto* view = tabs.get();
+            tabs->setOnCurrentChanged([this, id, view](std::optional<std::size_t>) { shownTabs_[id] = view->activeKey(); });
+            canvasItems_[id] = view;
+            return tabs;
+        }
         auto dropSurface = std::make_unique<DockDropSurface>(form_, id,
             [this](glw::DragData data, DropLocation where) { postDrop(std::move(data), std::move(where)); });
+        canvasItems_[id] = dropSurface.get();
         auto surface = makeSurface(id);
         surface->setStretch(1);
         if (id.empty()) canvas_ = surface.get();
@@ -1730,6 +1961,8 @@ private:
         items_.clear();
         menus_.clear();
         surfaces_.clear();
+        canvasItems_.clear();
+        std::erase_if(shownTabs_, [this](const auto& tab) { return !form_.find(tab.first); });
         while (!canvasHost_->children().empty()) canvasHost_->removeChild(*canvasHost_->children().back());
         const auto* titleMenu = form_.titleBarMenu();
         if (titleMenu) canvasHost_->add(designMenuView(*titleMenu, true));
@@ -1768,6 +2001,15 @@ private:
         const bool intoLayout = target != nullptr;
         if (!target) target = form_.layout(parent);
         if (!target) return {};
+        if (target->kind == LayoutKind::Tabs &&
+            (data.format != layoutDrag || data.content == "tabs") && (!source || source->dock || !source->layout() ||
+             source->layout()->kind == LayoutKind::Tabs)) {
+            if (!intoLayout || target->items.empty()) return {};
+            const auto shown = shownTabs_.find(row);
+            const auto& active = shown == shownTabs_.end() ? target->initialTab : shown->second;
+            const auto page = std::ranges::find(target->items, active, &FormItem::id);
+            return inspectorDestination(data, page == target->items.end() ? target->items.front().id : page->id, row, Position::Into);
+        }
         if (data.format == dockDrag)
             return form_.canAddDock(where.container) ? std::optional{where} : std::nullopt;
         if (source && source->dock)
@@ -1840,10 +2082,15 @@ private:
             added.content = FormLayout{.kind = LayoutKind::Vertical};
             added.dock.emplace();
         } else if (data.format == layoutDrag) {
-            const auto kind = std::ranges::find(layoutChoices, data.content, &FormChoice<LayoutKind>::key);
-            if (kind == layoutChoices.end()) return;
-            prefix = kind->label;
-            added.content = FormLayout{.kind = kind->value};
+            if (data.content == "tabs") {
+                prefix = "TabView";
+                added.content = FormLayout{.kind = LayoutKind::Tabs};
+            } else {
+                const auto kind = std::ranges::find(layoutChoices, data.content, &FormChoice<LayoutKind>::key);
+                if (kind == layoutChoices.end()) return;
+                prefix = kind->label;
+                added.content = FormLayout{.kind = kind->value};
+            }
         } else if (data.format == paletteDrag) {
             const auto found = std::ranges::find(catalog_, data.content, &ControlType::type);
             if (found == catalog_.end()) return;
@@ -1861,8 +2108,11 @@ private:
         std::string id;
         do { id = prefix + std::to_string(n++); } while (changed.find(id) || callbacks_.isIdReserved(id));
         added.id = added.title = id;
-        if (!changed.add(std::move(added), where) || !save(std::move(changed))) return;
+        if (!changed.add(std::move(added), where)) return;
+        const auto firstPage = prefix == "TabView" ? addTabPage(changed, id) : std::string{};
+        if (!save(std::move(changed))) return;
         callbacks_.itemAdded(*form_.find(id));
+        if (!firstPage.empty()) callbacks_.itemAdded(*form_.find(firstPage));
         refreshStructure();
         canvasSelect(id);
     }
@@ -1878,6 +2128,8 @@ private:
     std::map<std::string, DesignItem*> items_;
     std::map<std::string, DesignMenuBar*> menus_;
     std::map<std::string, LayoutSurface*> surfaces_;
+    std::map<std::string, glw::Widget*> canvasItems_;
+    std::map<std::string, std::string> shownTabs_;
     std::map<std::string, bool> sectionOpen_;
     std::string selection_;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);

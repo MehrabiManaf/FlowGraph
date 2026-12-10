@@ -142,6 +142,10 @@ struct FormReader {
                 if (const auto& properties = entry["properties"]; properties.isObject()) control.properties = properties;
                 item.content = std::move(control);
             }
+            if (layout.kind == LayoutKind::Tabs && (!item.layout() || item.layout()->kind == LayoutKind::Tabs))
+                throw std::runtime_error("A tab page needs its own content layout.");
+            if (docks && item.layout()->kind == LayoutKind::Tabs)
+                throw std::runtime_error("Place a tab view inside a dock's content layout.");
             (docks ? layout.docks : layout.items).push_back(std::move(item));
         }
     }
@@ -161,7 +165,12 @@ struct FormReader {
 
     FormLayout readLayout(const fg::Json& json, int depth) {
         if (!json.isObject()) throw std::runtime_error("Invalid form layout.");
-        FormLayout result{.kind = readChoice(json["kind"], layoutChoices)};
+        const auto kind = json["kind"].asString();
+        FormLayout result{.kind = kind == "tabs" ? LayoutKind::Tabs : readChoice(json["kind"], layoutChoices)};
+        if (result.kind == LayoutKind::Tabs) {
+            if (depth == 1 || !json["docks"].isNull()) throw std::runtime_error("A tab view must be placed in a content layout.");
+            result.initialTab = json["initialTab"].asString();
+        }
         if (result.kind == LayoutKind::Grid) readTracks(result, json);
         result.margins = readMargins(json["margins"], result.margins);
         if (!json["spacing"].isNull()) result.spacing = readWeight(json["spacing"], FormLayout::maxMargin);
@@ -174,7 +183,12 @@ struct FormReader {
 
 fg::Json writeLayout(const FormLayout& layout) {
     auto json = fg::Json::object();
-    json.set("kind", std::ranges::find(layoutChoices, layout.kind, &FormChoice<LayoutKind>::value)->key);
+    if (layout.kind == LayoutKind::Tabs) {
+        json.set("kind", "tabs");
+        if (!layout.initialTab.empty()) json.set("initialTab", layout.initialTab);
+    } else {
+        json.set("kind", std::ranges::find(layoutChoices, layout.kind, &FormChoice<LayoutKind>::value)->key);
+    }
     if (layout.kind == LayoutKind::Grid) {
         json.set("rows", layout.rows);
         json.set("columns", layout.columns);
@@ -395,7 +409,7 @@ bool FormLayout::canPlace(Cell cell, int rowCount, int columnCount, const FormIt
 }
 
 void FormLayout::setKind(LayoutKind next) {
-    if (kind == next) return;
+    if (kind == next || kind == LayoutKind::Tabs || next == LayoutKind::Tabs) return;
     if (kind == LayoutKind::Grid) {
         std::ranges::sort(items, {}, [](const FormItem& item) { return std::pair{item.cell.row, item.cell.column}; });
         for (auto& item : items) item.placement.rowSpan = item.placement.columnSpan = 1;
@@ -444,7 +458,8 @@ bool Form::canAdd(const DropLocation& to) const {
 }
 
 bool Form::canAddDock(const std::string& container) const {
-    return layout(container) && (container.empty() || locate(root, container).depth + 1 < maxDepth) &&
+    const auto* target = layout(container);
+    return target && target->kind != LayoutKind::Tabs && (container.empty() || locate(root, container).depth + 1 < maxDepth) &&
            extent(root).count < maxItems;
 }
 
@@ -452,6 +467,8 @@ bool Form::canMove(const std::string& id, const DropLocation& to) const {
     const auto source = locate(root, id);
     const auto* target = layout(to.container);
     if (!source.parent || !target || (!source.dock && !validDestination(*target, to))) return false;
+    if (target->kind == LayoutKind::Tabs &&
+        (source.dock || !source.item()->layout() || source.item()->layout()->kind == LayoutKind::Tabs)) return false;
     if (const auto* nested = source.item()->layout()) {
         if (id == to.container || locate(*nested, to.container).parent) return false;
         const int parentDepth = to.container.empty() ? 0 : locate(root, to.container).depth;
@@ -478,7 +495,8 @@ bool Form::add(FormItem item, const DropLocation& to) {
     if (!validId(item.id) || find(item.id)) return false;
     if (item.dock) {
         const auto* content = item.layout();
-        if (!canAddDock(to.container) || !content || !content->items.empty() || !content->docks.empty()) return false;
+        if (!canAddDock(to.container) || !content || content->kind == LayoutKind::Tabs ||
+            !content->items.empty() || !content->docks.empty()) return false;
         if (to.dockSide) item.dock->side = *to.dockSide;
         if (std::ranges::find(dockSides, item.dock->side, &FormChoice<glw::DockSide>::value) == dockSides.end()) return false;
         layout(to.container)->docks.push_back(std::move(item));
@@ -486,6 +504,7 @@ bool Form::add(FormItem item, const DropLocation& to) {
     }
     if (!canAdd(to)) return false;
     const auto& target = *layout(to.container);
+    if (target.kind == LayoutKind::Tabs && (!item.layout() || item.layout()->kind == LayoutKind::Tabs)) return false;
     if (target.kind == LayoutKind::Grid && !target.canPlace(to.cell, item.placement.rowSpan, item.placement.columnSpan)) return false;
     if (const auto* nested = item.layout(); nested && (!nested->items.empty() || !nested->docks.empty() ||
         (!to.container.empty() && locate(root, to.container).depth + 1 >= maxDepth))) return false;

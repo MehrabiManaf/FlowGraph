@@ -123,16 +123,25 @@ private:
             placeholder->setVisible(false);
             return placeholder;
         }
+        const auto fireEvent = [this, id = item.id, alive = std::weak_ptr<int>(alive_)](std::string_view event, std::vector<fg::Value> args) {
+            if (!alive.expired()) fire(id + "." + std::string(event), std::move(args));
+        };
         std::unique_ptr<glw::Widget> view;
         if (const auto* layout = item.layout()) {
-            view = std::make_unique<glw::Widget>();
-            view->setStretch(1);
-            buildFormLayout(*view, *layout, dispatch, titleMenu, inDock);
+            if (layout->kind == LayoutKind::Tabs) {
+                auto tabs = std::make_unique<FormTabView>(*layout, [&](const FormItem& page) {
+                    return createItem(page, dispatch, inDock, titleMenu);
+                });
+                tabs->setOnUserTabChanged([fireEvent](std::string key) { fireEvent("Active Tab Changed", {std::move(key)}); });
+                view = std::move(tabs);
+            } else {
+                view = std::make_unique<glw::Widget>();
+                view->setStretch(1);
+                buildFormLayout(*view, *layout, dispatch, titleMenu, inDock);
+            }
         } else {
             const auto& type = findControl(standardControls(), item.control()->type);
-            view = type.create(item, [this, id = item.id, alive = std::weak_ptr<int>(alive_)](std::string_view event, std::vector<fg::Value> args) {
-                if (!alive.expired()) fire(id + "." + std::string(event), std::move(args));
-            });
+            view = type.create(item, fireEvent);
         }
         view->setVisible(item.placement.visible);
         bindItem(runtime_.registry(), item, view.get(), dispatch, &bindings_);

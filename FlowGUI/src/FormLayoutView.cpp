@@ -328,6 +328,37 @@ std::unique_ptr<glw::Widget> frameNestedDockArea(std::unique_ptr<glw::Widget> ar
     return std::make_unique<NestedDockFrame>(std::move(area));
 }
 
+FormTabView::FormTabView(const FormLayout& layout, const ItemView& create)
+    : TabView(Props{.closable = false, .movable = false}) {
+    setStretch(1);
+    setMinimumSize({130, 100});
+    for (const auto& page : layout.items) {
+        keys_.push_back(page.id);
+        addTab(glw::LocalizedText(page.title), create(page));
+    }
+    if (count()) setCurrent(0);
+    selectKey(layout.initialTab);
+}
+
+std::string FormTabView::activeKey() const {
+    const auto index = current();
+    return index ? keys_[*index] : std::string{};
+}
+
+void FormTabView::selectKey(std::string_view key) {
+    const auto found = std::ranges::find(keys_, key);
+    if (found == keys_.end()) return;
+    selecting_ = true;
+    setCurrent(static_cast<std::size_t>(found - keys_.begin()));
+    selecting_ = false;
+}
+
+void FormTabView::setOnUserTabChanged(std::function<void(std::string)> changed) {
+    setOnCurrentChanged([this, changed = std::move(changed)](std::optional<std::size_t>) {
+        if (!selecting_) changed(activeKey());
+    });
+}
+
 FormDockArea::FormDockArea() {
     setOnPanelClosed([this](glw::DockPanel panel) {
         auto id = panel.id;

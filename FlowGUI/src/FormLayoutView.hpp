@@ -1,11 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "Form.hpp"
+#include <GLWidgets/Widgets/TabView.hpp>
 
 namespace flowgui {
 using ItemView = std::function<std::unique_ptr<glw::Widget>(const FormItem&)>;
 void buildLayout(glw::Widget& owner, const FormLayout& layout, const ItemView& create);
 std::unique_ptr<glw::Widget> frameNestedDockArea(std::unique_ptr<glw::Widget> area);
+
+class FormTabView : public glw::TabView {
+public:
+    FormTabView(const FormLayout& layout, const ItemView& create);
+    std::string activeKey() const;
+    void selectKey(std::string_view key);
+    void setOnUserTabChanged(std::function<void(std::string)> changed);
+    const std::string& keyAt(std::size_t index) const { return keys_[index]; }
+private:
+    std::vector<std::string> keys_;
+    bool selecting_ = false;
+};
 
 class FormDockArea final : public glw::DockArea {
 public:
