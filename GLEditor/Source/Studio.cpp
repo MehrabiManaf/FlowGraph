@@ -408,7 +408,11 @@ struct Studio::Impl {
 
     void build() {
         auto dock = std::make_unique<StudioDockArea>();
-        dock->onLayout = [this] { rememberWindowSize(); };
+        dock->onLayout = [this] {
+            rememberWindowSize();
+            if (page() && fullScreenAction)
+                if (const auto* host = currentWindow()) fullScreenAction->setChecked(host->fullScreen());
+        };
         area = dock.get();
 
         // the graphs in the middle: dock tabs of the area's center stack (closed, moved, floated as any panel), the stack kept

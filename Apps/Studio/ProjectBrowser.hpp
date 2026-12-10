@@ -24,7 +24,8 @@ public:
 
 private:
     void chooseFile();
-    void open(ProjectType type, std::string path);
+    void open(ProjectType type, std::string path, std::function<void()> forgetMissing = {});
+    void forgetRecent(const std::string& path);
     void warn(const std::string& error);
 
     glw::Application& app_;

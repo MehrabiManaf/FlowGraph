@@ -706,7 +706,18 @@ private:
         const auto* item = form_.find(id);
         if (!item) {
             layoutFields(*body, {}, form_.root);
-            eventField(propertySection(*body, "Events"), "Form", "Opened");
+            auto& events = propertySection(*body, "Events");
+            eventField(events, "Form", "Opened");
+            eventField(events, "Form", "HeartBeat");
+            events.addRow(tr("HeartBeat Frequency (Hz)"), std::make_unique<glw::SpinBox>(glw::SpinBox::Props{
+                .value = form_.heartbeatHz, .minimum = 0, .maximum = Form::maxHeartbeatHz,
+                .step = Form::minHeartbeatHz, .decimals = 1,
+                .onChanged = [this](double hz) {
+                    auto changed = form_;
+                    changed.heartbeatHz = hz;
+                    save(std::move(changed));
+                }
+            }));
             return body;
         }
         const auto* control = item->control();

@@ -21,6 +21,8 @@ inline constexpr const char persianCatalog[] = R"flowgui(
     "Pressed": ["Pressed", "\u0641\u0634\u0631\u062f\u0647 \u0634\u062f"],
     "Released": ["Released", "\u0631\u0647\u0627 \u0634\u062f"],
     "Opened": ["Opened", "\u0641\u0631\u0645 \u0628\u0627\u0632 \u0634\u062f"],
+    "HeartBeat": ["HeartBeat", "\u0636\u0631\u0628\u0627\u0646 \u0641\u0631\u0645"],
+    "HeartBeat Frequency (Hz)": ["HeartBeat Frequency (Hz)", "\u0641\u0631\u06a9\u0627\u0646\u0633 \u0636\u0631\u0628\u0627\u0646 (\u0647\u0631\u062a\u0632)"],
     "Axes": ["Axes", "\u0645\u062d\u0648\u0631\u0647\u0627"],
     "Advanced": ["Advanced", "\u067e\u06cc\u0634\u0631\u0641\u062a\u0647"],
     "X axis": ["X axis", "\u0645\u062d\u0648\u0631 \u0627\u0641\u0642\u06cc"],

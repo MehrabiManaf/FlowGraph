@@ -85,6 +85,7 @@ using FormEvent = std::function<void(std::string_view, std::vector<fg::Value>)>;
 using UiDispatch = std::function<void(std::function<void()>)>;
 using FormBindings = std::map<std::string, fg::Value, std::less<>>;
 inline constexpr const char* controlBindingSource = "FlowGUI.HostControl";
+inline constexpr const char* formHeartbeatEvent = "Form.HeartBeat";
 // Each provider describes its widget and its script interface together. A null widget
 // requests the authoring interface. A live widget belongs to exactly one form instance.
 struct ControlType {
@@ -123,9 +124,12 @@ struct Form {
     static constexpr int maxTracks = 64;
     static constexpr int maxItems = maxTracks * maxTracks;
     static constexpr int maxDepth = 32;
+    static constexpr double minHeartbeatHz = 0.1;
+    static constexpr double maxHeartbeatHz = 60.0;
     FormLayout root;
     fg::Script logic;
     std::vector<std::string> requiredPlugins;
+    double heartbeatHz = 1.0;
     static Form blank();
     static Form load(const std::string& path, const ControlCatalog& catalog);
     void save(const std::string& path) const;

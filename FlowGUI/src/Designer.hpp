@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "Form.hpp"
-namespace glw { class Action; }
+namespace glw { class Action; class DockArea; }
 
 namespace flowgui {
 struct DesignerCallbacks {
@@ -14,7 +14,7 @@ struct DesignerCallbacks {
 };
 
 struct DesignerWorkspace {
-    std::unique_ptr<glw::Widget> view;
+    std::unique_ptr<glw::DockArea> view;
     std::shared_ptr<glw::Action> rootLayout;
     std::shared_ptr<glw::Action> deleteItem;
 };

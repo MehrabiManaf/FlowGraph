@@ -698,6 +698,7 @@ void bindItem(fg::Registry& reg, const FormItem& item, glw::Widget* widget, cons
 
 void registerFormNodes(fg::Registry& reg) {
     reg.addEvent("Form.Opened");
+    reg.addEvent(formHeartbeatEvent);
     reg.registerClass<glw::ChartPoint>("ChartPoint", "Charts").property("X", &glw::ChartPoint::x).property("Y", &glw::ChartPoint::y);
     reg.registerClass<Slice>("PieSlice", "Charts").property("Key", &Slice::id).property("Label", &Slice::label)
         .property("Value", &Slice::value).property("Color", &Slice::color).property("Parent", &Slice::parent);

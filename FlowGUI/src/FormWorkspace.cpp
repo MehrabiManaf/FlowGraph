@@ -3,13 +3,17 @@
 #include "FormWorkspace.hpp"
 #include "FileIo.hpp"
 #include "PersianCatalog.hpp"
+#include <FlowGraphGLEditor/Icons.hpp>
 #include <FlowGraphGLEditor/Studio.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
+#include <GLWidgets/Widgets/Docking.hpp>
 #include <GLWidgets/Widgets/DockingHost.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/MajorTabs.hpp>
 #include <GLWidgets/Widgets/MenuBar.hpp>
+#include <GLWidgets/Widgets/Settings.hpp>
+#include <GLWidgets/Widgets/ToolBar.hpp>
 #include <GLWidgets/Widgets/WindowFrame.hpp>
 #include <algorithm>
 #include <iostream>
@@ -52,6 +56,7 @@ public:
 
     glw::MajorTabs* tabs() const { return dynamic_cast<glw::MajorTabs*>(parent()); }
     glw::Window* window() const { return root() ? dynamic_cast<glw::Window*>(root()->host()) : nullptr; }
+    void setOnLayout(Continuation layout) { layout_ = std::move(layout); }
     size_t index() const {
         const auto* group = tabs();
         for (size_t i = 0; i < group->count(); ++i)
@@ -59,9 +64,14 @@ public:
         return group->count();
     }
 private:
+    void arrangeContent(const glw::Rect& content) override {
+        MajorTabPage::arrangeContent(content);
+        if (layout_) layout_();
+    }
     void onRootChanged() override { if (window()) attached_(); }
     DocumentPage*& slot_;
     std::function<void()> attached_;
+    Continuation layout_;
 };
 
 class DocumentSession {
@@ -83,7 +93,7 @@ public:
     }
 
     void attach(glw::MajorTabs& tabs, Continuation attached, Continuation saveRequested, Continuation browseRequested,
-                std::vector<glw::MenuItem> fileMenu) {
+                std::vector<glw::MenuItem> fileMenu, std::unique_ptr<glw::ToolBar> toolbar) {
         for (const auto& error : configureRuntime(runtime_, path_, plugins_)) std::cerr << error << '\n';
         const auto& catalog = standardControls();
         form_.forEachItem([&](const FormItem& item) { bindItem(runtime_.registry(), item); });
@@ -115,13 +125,29 @@ public:
             .remove = [this](Form changed, const RemovedItem& removed) { remove(std::move(changed), removed); }
         });
         auto designer = std::make_unique<DocumentPage>(designer_, attached);
-        designer->add(std::move(workspace.view));
         auto previewAction = std::make_shared<glw::Action>(tr("Preview"), [this] { openPreview(*designer_); });
         previewAction->setShortcut({glw::platform::Key::F5});
+        previewAction->setIcon(fged::gl::studioIcon("continue"));
+        workspace.rootLayout->setIcon(fged::gl::studioIcon("frame-all"));
+        workspace.deleteItem->setIcon(fged::gl::studioIcon("delete"));
+        toolbar->addSeparator();
+        toolbar->addAction(previewAction);
+        toolbar->addSeparator();
+        toolbar->addAction(workspace.rootLayout);
+        toolbar->addAction(workspace.deleteItem);
+        workspace.view->addToolBar("form-toolbar", tr("Toolbar"), std::move(toolbar));
+        designer->add(std::move(workspace.view));
+        fullScreenAction_ = std::make_shared<glw::Action>(tr("F&ull Screen"), [this] {
+            if (auto* window = designer_->window()) window->setFullScreen(fullScreenAction_->checked());
+        });
+        fullScreenAction_->setShortcut({glw::platform::Key::F11});
+        fullScreenAction_->setIcon(fged::gl::studioIcon("full-screen"));
+        fullScreenAction_->setCheckable(true);
         designer->setMenus({
             {.text = tr("&File"), .items = std::move(fileMenu)},
             {.text = tr("F&orm"), .items = {{.action = std::move(workspace.rootLayout)}, {.action = std::move(previewAction)},
-                glw::MenuItem::separatorItem(), {.shortcut = tr("Delete"), .action = std::move(workspace.deleteItem)}}}
+                glw::MenuItem::separatorItem(), {.shortcut = tr("Delete"), .action = std::move(workspace.deleteItem)}}},
+            {.text = tr("&View"), .items = {{.action = fullScreenAction_}}}
         });
         tabs.addTab(tr("Form Designer"), std::move(designer), false);
 
@@ -170,6 +196,9 @@ public:
     DocumentPage& designer() const { return *designer_; }
     DocumentPage& logic() const { return *logic_; }
     fged::gl::Studio& editor() const { return *editor_; }
+    void refreshWindowActions() {
+        if (const auto* window = designer_->window()) fullScreenAction_->setChecked(window->fullScreen());
+    }
 
     bool split() const { return designer_->window() != logic_->window(); }
     void rejoin(glw::Window* closing) {
@@ -337,6 +366,7 @@ private:
     std::vector<std::unique_ptr<fg::NodeDef>> retiredBindings_;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     std::unique_ptr<fged::gl::Studio> editor_;
+    std::shared_ptr<glw::Action> fullScreenAction_;
     glw::Window* previewWindow_ = nullptr;
     std::weak_ptr<fg::AsyncExecutor> previewExecutor_;
 };
@@ -348,11 +378,23 @@ public:
         : app_(app), plugins_(std::move(plugins)), options_(std::move(options)) {
         auto form = path.empty() ? Form::blank() : Form::load(path, standardControls());
         app_.translator().loadCatalog(persianCatalog);
-        fged::gl::applyStudioPreferences(app_, editorOptions());
+        const auto editor = editorOptions();
+        fged::gl::applyStudioPreferences(app_, editor);
+        const auto folder = app_.platform().preferencesFolder(editor.organization, editor.settingsName);
+        if (!folder.empty()) {
+            settings_.setPath(folder + "designer.json");
+            settings_.load();
+        }
+        const auto width = settings_.number("windowWidth", normalSize_.width);
+        const auto height = settings_.number("windowHeight", normalSize_.height);
+        if (width >= 1 && width <= 65535 && height >= 1 && height <= 65535)
+            normalSize_ = {static_cast<float>(width), static_cast<float>(height)};
+        maximized_ = settings_.boolean("windowMaximized");
+        fullScreen_ = settings_.boolean("windowFullscreen");
         auto tabs = std::make_unique<glw::MajorTabs>();
         auto* group = tabs.get();
         auto strip = group->makeStrip();
-        auto& window = app_.openWindow({.title = tr("FlowStudio"), .size = {1140, 760}}, std::move(tabs));
+        auto& window = app_.openWindow({.title = tr("FlowStudio"), .size = normalSize_}, std::move(tabs));
         window.frame()->titleBar().setCenter(std::move(strip));
         window.setMenuBar(std::make_unique<glw::MenuBar>(), glw::MenuBarPlacement::TitleBar);
         try {
@@ -361,12 +403,18 @@ public:
             window.close();
             throw;
         }
+        if (maximized_ && window.windowState() != glw::platform::WindowState::Maximized)
+            window.toggleMaximizeWindow();
+        if (fullScreen_) window.setFullScreen(true);
         const auto quit = [this, alive = std::weak_ptr(alive_)] {
             if (alive.expired()) return true;
             requestQuit();
             return false;
         };
         app_.setOnQuitRequested(quit);
+        app_.setOnQuitting([this, alive = std::weak_ptr(alive_)] {
+            if (!alive.expired()) saveWindow();
+        });
         updateWindows();
     }
 
@@ -380,17 +428,23 @@ private:
         return {.action = std::move(action)};
     }
 
-    std::vector<glw::MenuItem> fileMenu() {
+    std::vector<glw::MenuItem> fileMenu(glw::ToolBar& toolbar) {
         using glw::platform::Key;
         using glw::platform::KeyModifiers;
         using glw::platform::shortcutModifier;
+        const auto withButton = [&](const char* label, Continuation run, Key key, const char* icon) {
+            auto item = command(tr(label), std::move(run), {key, shortcutModifier});
+            item.action->setIcon(fged::gl::studioIcon(icon));
+            toolbar.addAction(item.action);
+            return item;
+        };
         std::vector<glw::MenuItem> items{
-            command(tr("New Form"), [this] {
+            withButton("New Form", [this] {
                 whenSaved([this] { setDocument(Form::blank(), {}); });
-            }, {Key::N, shortcutModifier}),
-            command(tr("Open"), [this] { whenSaved([this] { open(); }); }, {Key::O, shortcutModifier}),
+            }, Key::N, "new"),
+            withButton("Open", [this] { whenSaved([this] { open(); }); }, Key::O, "open"),
             glw::MenuItem::separatorItem(),
-            command(tr("Save"), [this] { save({}); }, {Key::S, shortcutModifier}),
+            withButton("Save", [this] { save({}); }, Key::S, "save"),
             command(tr("Save As"), [this] { chooseSave({}); }, {Key::S, shortcutModifier | KeyModifiers::Shift}),
             glw::MenuItem::separatorItem()
         };
@@ -401,17 +455,31 @@ private:
     }
 
     void requestQuit() { whenSaved([this] { app_.quit(); }); }
-    void requestBrowser() { whenSaved(options_.onProjectBrowserRequested); }
+    void requestBrowser() {
+        whenSaved([this] {
+            saveWindow();
+            options_.onProjectBrowserRequested();
+        });
+    }
 
     void setDocument(Form form, const std::string& path, glw::MajorTabs& tabs) {
         auto next = std::make_unique<DocumentSession>(std::move(form), path, app_, plugins_);
         Continuation browse;
         if (options_.onProjectBrowserRequested) browse = [this] { requestBrowser(); };
+        auto toolbar = std::make_unique<glw::ToolBar>();
+        toolbar->setButtonSizes(34.0f, 22.0f);
+        auto menu = fileMenu(*toolbar);
         next->attach(tabs, [this, alive = std::weak_ptr<int>(alive_)] {
             // A page may be attaching during construction of a tear-off window.
             app_.post([this, alive] { if (!alive.expired()) updateWindows(); });
-        }, [this] { save({}); }, std::move(browse), fileMenu());
+        }, [this] { save({}); }, std::move(browse), std::move(menu), std::move(toolbar));
         document_ = std::move(next);
+        const auto layout = [this] {
+            document_->refreshWindowActions();
+            rememberWindow();
+        };
+        document_->designer().setOnLayout(layout);
+        document_->logic().setOnLayout(layout);
         updateWindows();
         if (!path.empty() && options_.onProjectPath) options_.onProjectPath(path);
     }
@@ -422,6 +490,7 @@ private:
 
     void updateWindows() {
         if (!document_) return;
+        document_->refreshWindowActions();
         auto* designerWindow = document_->designer().window();
         auto* logicWindow = document_->logic().window();
         for (auto* view : {designerWindow, logicWindow}) {
@@ -441,6 +510,27 @@ private:
         const auto file = document_->path().empty() ? std::string("Untitled") : fg::file::utf8(fg::file::path(document_->path()).filename());
         if (designerWindow) designerWindow->setTitle(tr("{file} - FlowStudio · Form Designer").arg("file", file));
         if (logicWindow && logicWindow != designerWindow) logicWindow->setTitle(tr("{file} - FlowStudio · Logic").arg("file", file));
+    }
+
+    void rememberWindow() {
+        if (!document_ || document_->split()) return;
+        auto* window = document_->designer().window();
+        if (!window || window->windowState() == glw::platform::WindowState::Minimized) return;
+        fullScreen_ = window->fullScreen();
+        if (fullScreen_) return;
+        maximized_ = window->windowState() == glw::platform::WindowState::Maximized;
+        const auto size = window->ui().size();
+        if (!maximized_ && size.width > 0 && size.height > 0) normalSize_ = size;
+    }
+
+    void saveWindow() {
+        if (settings_.path().empty()) return;
+        rememberWindow();
+        settings_.setNumber("windowWidth", normalSize_.width);
+        settings_.setNumber("windowHeight", normalSize_.height);
+        settings_.setBoolean("windowMaximized", maximized_);
+        settings_.setBoolean("windowFullscreen", fullScreen_);
+        if (settings_.isDirty()) settings_.save();
     }
 
     void warn(const std::string& error) {
@@ -500,6 +590,10 @@ private:
     glw::Application& app_;
     std::string plugins_;
     FormWorkspaceOptions options_;
+    glw::Settings settings_;
+    glw::Size normalSize_{1140, 760};
+    bool maximized_ = false;
+    bool fullScreen_ = false;
     std::unique_ptr<DocumentSession> document_;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };

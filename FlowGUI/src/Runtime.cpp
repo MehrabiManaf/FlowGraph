@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "FormLayoutView.hpp"
 #include "FileIo.hpp"
+#include <GLWidgets/Widgets/Animation.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <iostream>
 #include <syncstream>
 #include <unordered_set>
@@ -40,7 +43,7 @@ auto compileForm(fg::Runtime& runtime, const Form& form, const std::vector<std::
 class FormView final : public glw::Widget {
 public:
     FormView(const Form& form, const std::string& path, const std::string& plugins, const UiDispatch& post)
-        : post_(post) {
+        : post_(post), heartbeatHz_(form.heartbeatHz) {
         const auto errors = configureRuntime(runtime_, path, plugins);
         const auto dispatch = [post, alive = std::weak_ptr<int>(alive_)](std::function<void()> action) {
             post([alive, action = std::move(action)] { if (!alive.expired()) action(); });
@@ -48,17 +51,24 @@ public:
         buildLayout(*this, form.root, [&](const FormItem& item) { return createItem(item, dispatch); });
         auto program = compileForm(runtime_, form, errors);
         for (const auto& entry : program->events) events_.insert(entry.first);
+        if (heartbeatHz_ > 0 && events_.contains(formHeartbeatEvent))
+            heartbeatPending_ = std::make_shared<std::atomic_bool>(false);
         fg::AsyncExecutor::Options options;
         options.serial = true;
         fg::AsyncExecutor::Callbacks callbacks;
         callbacks.log = [](fg::LogLevel level, const std::string& message) {
             std::osyncstream(level == fg::LogLevel::Info ? std::cout : std::cerr) << message << '\n';
         };
-        callbacks.completed = [this, dispatch](const fg::Executor::Completion& done) {
-            if (done.result.state == fg::TaskState::Failed)
-                dispatch([this, message = done.result.error] {
+        callbacks.completed = [this, dispatch, pending = heartbeatPending_](const fg::Executor::Completion& done) {
+            const bool heartbeat = pending && done.name == formHeartbeatEvent;
+            if (done.result.state == fg::TaskState::Failed) {
+                dispatch([this, heartbeat, message = done.result.error] {
+                    if (heartbeat) heartbeatTimer_.stop();
                     glw::showMessage(*this, glw::tr("FlowGUI"), glw::LocalizedText(message), {glw::tr("Close")});
                 });
+            } else if (heartbeat) {
+                pending->store(false, std::memory_order_relaxed);
+            }
         };
         executor_ = std::make_shared<fg::AsyncExecutor>(program, std::move(callbacks), nullptr, options);
         executor_->inspect([this](fg::Executor& executor) {
@@ -71,12 +81,27 @@ public:
     std::weak_ptr<fg::AsyncExecutor> executor() const { return executor_; }
 private:
     void onRootChanged() override {
-        if (!root() || opened_ || !events_.contains("Form.Opened")) return;
-        opened_ = true;
-        // Run after the preview window has opened and its debugger has attached.
-        post_([this, alive = std::weak_ptr<int>(alive_)] {
-            if (!alive.expired()) fire("Form.Opened");
-        });
+        if (!root()) {
+            heartbeatTimer_.stop();
+            return;
+        }
+        if (!opened_) {
+            opened_ = true;
+            // Run after the preview window has opened and its debugger has attached.
+            if (events_.contains("Form.Opened")) {
+                post_([this, alive = std::weak_ptr<int>(alive_)] {
+                    if (!alive.expired()) fire("Form.Opened");
+                });
+            }
+        }
+        if (heartbeatPending_ && context()->scheduler) {
+            const auto interval = std::chrono::duration_cast<glw::Duration>(std::chrono::duration<double>(1.0 / heartbeatHz_));
+            heartbeatTimer_.start(*context()->scheduler, interval, [this] {
+                // Keep at most one queued or running heartbeat, including while the debugger is stopped.
+                if (!heartbeatPending_->exchange(true, std::memory_order_relaxed))
+                    executor_->postEvent(formHeartbeatEvent);
+            }, true);
+        }
     }
     std::unique_ptr<glw::Widget> createItem(const FormItem& item, const UiDispatch& dispatch) {
         std::unique_ptr<glw::Widget> view;
@@ -104,6 +129,9 @@ private:
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     std::unordered_set<std::string> events_;
     FormBindings bindings_;
+    double heartbeatHz_;
+    std::shared_ptr<std::atomic_bool> heartbeatPending_;
+    glw::Timer heartbeatTimer_;
     std::shared_ptr<fg::AsyncExecutor> executor_;
 };
 

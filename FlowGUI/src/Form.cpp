@@ -3,6 +3,7 @@
 #include "FormChoices.hpp"
 #include "FileIo.hpp"
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <sstream>
 #include <utility>
@@ -296,6 +297,13 @@ Form Form::load(const std::string& path, const ControlCatalog& catalog) {
     FormReader reader{catalog};
     form.root = reader.readLayout(json["layout"], 1);
     form.logic = fg::Script::fromJson(json["logic"]);
+    const auto& heartbeat = json["heartbeatHz"];
+    if (!heartbeat.isNull()) {
+        const double hz = heartbeat.asFloat();
+        if (!heartbeat.isNumber() || !std::isfinite(hz) || hz > maxHeartbeatHz || (hz != 0 && hz < minHeartbeatHz))
+            throw std::runtime_error("HeartBeat frequency must be 0 or between 0.1 and 60 Hz.");
+        form.heartbeatHz = hz;
+    }
     const auto& plugins = json["requires"];
     if (!plugins.isNull() && !plugins.isArray()) throw std::runtime_error("Invalid form plugin requirements.");
     for (const auto& plugin : plugins.items()) {
@@ -311,6 +319,7 @@ void Form::save(const std::string& path) const {
     json.set("version", formVersion);
     json.set("layout", writeLayout(root));
     json.set("logic", logic.toJson());
+    json.set("heartbeatHz", heartbeatHz);
     if (!requiredPlugins.empty()) {
         auto plugins = fg::Json::array();
         for (const auto& plugin : requiredPlugins) plugins.push(plugin);

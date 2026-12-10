@@ -372,6 +372,8 @@ int main(int argc, char** argv) {
         checkAppendSinglePoint();
         checkChartDecorationAndColors();
         auto form = Form::load(argv[5], standardControls());
+        check(form.heartbeatHz == 1.0, "forms without heartbeat settings use the default frequency");
+        form.heartbeatHz = 2.5;
         form.find("PriceChart")->title = "Renamed";
         form.find("PriceChart")->control()->properties.set("legend", false);
         form.root.columns = 3;
@@ -384,6 +386,7 @@ int main(int argc, char** argv) {
         form.save("Dashboard.flowui");
         const auto& catalog = standardControls();
         auto loaded = Form::load("Dashboard.flowui", catalog);
+        check(loaded.heartbeatHz == 2.5, "heartbeat frequency lost on save");
         auto* chart = loaded.find("PriceChart");
         check(loaded.root.rows == 2 && loaded.root.columns == 3 && chart && chart->cell == Cell{0, 0}, "layout lost on save");
         check(loaded.root.rowWeights == form.root.rowWeights && loaded.root.columnWeights == form.root.columnWeights,

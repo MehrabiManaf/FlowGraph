@@ -168,18 +168,29 @@ private:
 
 class RecentList final : public glw::ListView {
 public:
-    using Open = std::function<void(ProjectType, const std::string&)>;
+    using Open = std::function<void(RecentList&, const std::string&)>;
 
     RecentList(std::vector<std::string> paths, Open open) : paths_(std::move(paths)), open_(std::move(open)) {
         std::vector<glw::LocalizedText> names;
         for (const auto& path : paths_)
             names.emplace_back(fg::file::utf8(fg::file::path(path).filename()));
-        setModel(std::make_shared<glw::StringListModel>(std::move(names)));
+        model_ = std::make_shared<glw::StringListModel>(std::move(names));
+        setModel(model_);
         setDelegate(std::make_unique<Delegate>(paths_));
         setRowHeight(rowHeight);
         setEditTriggers(glw::EditTriggers::None);
         setOnActivated([this](std::size_t row) { openRow(row); });
     }
+
+    void removePath(const std::string& path) {
+        const auto item = std::ranges::find(paths_, path);
+        if (item == paths_.end()) return;
+        const auto row = static_cast<std::size_t>(item - paths_.begin());
+        paths_.erase(item);
+        model_->remove(row);
+    }
+
+    bool empty() const { return paths_.empty(); }
 
 private:
     static constexpr float rowHeight = 51.0f;
@@ -203,8 +214,7 @@ private:
     };
 
     void openRow(std::size_t row) {
-        const auto& path = paths_[row];
-        open_(projectType(path), path);
+        open_(*this, paths_[row]);
     }
 
     glw::Size measureContent(glw::Size available) override {
@@ -227,6 +237,7 @@ private:
 
     std::vector<std::string> paths_;
     Open open_;
+    std::shared_ptr<glw::StringListModel> model_;
     std::optional<std::size_t> pressed_;
 };
 
@@ -306,16 +317,21 @@ glw::Window& ProjectBrowser::show(OpenProject openProject, const std::string& er
 
     auto paths = settings_.strings("recentProjects");
     if (!formsAvailable_) std::erase_if(paths, [](const auto& path) { return projectType(path) == ProjectType::Form; });
-    if (paths.empty()) {
-        auto empty = std::make_unique<glw::Label>(glw::Label::Props{.text = tr("No recent projects."), .muted = true});
-        empty->setPadding({7, 5, 7, 5});
-        existing->add(std::move(empty));
-    } else {
-        auto recent = std::make_unique<RecentList>(std::move(paths),
-            [this](ProjectType type, const std::string& path) { open(type, path); });
-        recent->setStretch(1);
-        existing->add(std::move(recent));
-    }
+    auto& empty = existing->add(std::make_unique<glw::Label>(
+        glw::Label::Props{.text = tr("No recent projects."), .muted = true}));
+    empty.setPadding({7, 5, 7, 5});
+    empty.setVisible(paths.empty());
+    auto& recent = existing->add(std::make_unique<RecentList>(std::move(paths),
+        [this, &empty](RecentList& list, const std::string& path) {
+            open(projectType(path), path, [this, &list, &empty, path] {
+                forgetRecent(path);
+                list.removePath(path);
+                list.setVisible(!list.empty());
+                empty.setVisible(list.empty());
+            });
+        }));
+    recent.setStretch(1);
+    recent.setVisible(!recent.empty());
     page->add(std::move(existing));
 
     window_ = &app_.openWindow({.title = tr("FlowStudio — Project Browser"), .size = {850, 480}}, std::move(page));
@@ -340,6 +356,13 @@ void ProjectBrowser::remember(const std::string& path) {
     settings_.save();
 }
 
+void ProjectBrowser::forgetRecent(const std::string& path) {
+    auto recent = settings_.strings("recentProjects");
+    std::erase(recent, path);
+    settings_.setStrings("recentProjects", recent);
+    if (!settings_.path().empty()) settings_.save();
+}
+
 void ProjectBrowser::chooseFile() {
     const auto name = app_.translator().resolve(formsAvailable_ ? tr("Flow projects") : tr("FlowGraph scripts"));
     std::vector<glw::platform::FileFilter> filters{{name, formsAvailable_ ? "flow;flowui" : "flow"}};
@@ -355,13 +378,25 @@ void ProjectBrowser::chooseFile() {
         }, window_);
 }
 
-void ProjectBrowser::open(ProjectType type, std::string path) {
-    app_.post([this, live = std::weak_ptr(lifetime_), type, path = std::move(path)] {
-        if (live.expired() || !window_) return;
+void ProjectBrowser::open(ProjectType type, std::string path, std::function<void()> forgetMissing) {
+    app_.post([this, live = std::weak_ptr(lifetime_), window = window_, type, path = std::move(path),
+               forgetMissing = std::move(forgetMissing)] {
+        if (live.expired() || !window_ || window_ != window) return;
+        const auto missing = [&] {
+            if (!forgetMissing) return false;
+            std::error_code error;
+            return std::filesystem::status(fg::file::path(path), error).type() == std::filesystem::file_type::not_found;
+        };
+        if (missing()) {
+            forgetMissing();
+            warn(app_.translator().resolve(tr("The project could not be found at {path}.").arg("path", path)));
+            return;
+        }
         try {
             openProject_(type, path);
             std::exchange(window_, nullptr)->close();
         } catch (const std::exception& error) {
+            if (missing()) forgetMissing();
             warn(error.what());
         }
     });
