@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "FormLayoutView.hpp"
+#include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
+#include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -8,6 +10,25 @@
 
 namespace flowgui {
 namespace {
+class NestedDockFrame final : public glw::Widget {
+public:
+    explicit NestedDockFrame(std::unique_ptr<glw::Widget> area) {
+        setMargin(glw::Insets::all(5));
+        setPadding(glw::Insets::all(5));
+        setStretch(1);
+        add(std::move(area));
+    }
+
+private:
+    void paint(glw::PaintContext& context) override {
+        const auto& palette = context.ui.theme.palette;
+        const glw::Rect rect{0.5f, 0.5f, size().width - 1, size().height - 1};
+        if (rect.width <= 0 || rect.height <= 0) return;
+        context.painter.fillRoundedRect(rect, 5, glw::mix(palette.window, palette.base, 0.45f));
+        context.painter.strokeRoundedRect(rect, 5, 1, glw::mix(palette.border, palette.mutedText, 0.25f));
+    }
+};
+
 std::unique_ptr<glw::Widget> placedItem(const FormItem& item, LayoutKind parent, const ItemView& create) {
     auto view = create(item);
     const auto& place = item.placement;
@@ -301,6 +322,53 @@ void buildLayout(glw::Widget& owner, const FormLayout& layout, const ItemView& c
     const auto axis = layout.kind == LayoutKind::Horizontal ? glw::Orientation::Horizontal : glw::Orientation::Vertical;
     owner.setLayout(std::make_unique<FormStack>(axis, layout));
     for (const auto& item : layout.items) owner.add(placedItem(item, layout.kind, create));
+}
+
+std::unique_ptr<glw::Widget> frameNestedDockArea(std::unique_ptr<glw::Widget> area) {
+    return std::make_unique<NestedDockFrame>(std::move(area));
+}
+
+FormDockArea::FormDockArea() {
+    setOnPanelClosed([this](glw::DockPanel panel) {
+        auto id = panel.id;
+        closed_.insert_or_assign(std::move(id), std::move(panel));
+    });
+}
+
+FormDockArea::~FormDockArea() { setOnPanelClosed({}); }
+
+void FormDockArea::addDock(const FormItem& item, std::unique_ptr<glw::Widget> content) {
+    const auto& placement = *item.dock;
+    placements_.emplace(item.id, placement);
+    glw::DockPanel panel{.id = item.id, .title = glw::LocalizedText(item.title), .content = std::move(content),
+                         .closable = placement.closable};
+    if (item.placement.visible)
+        addPanel(std::move(panel), nullptr, placement.side, placement.share).setTabBarHidden(placement.tabBarHidden);
+    else closed_.emplace(item.id, std::move(panel));
+}
+
+void FormDockArea::setDockVisible(const std::string& id, bool visible) {
+    if (!visible) {
+        closePanel(id);
+        return;
+    }
+    auto entry = closed_.extract(id);
+    if (entry.empty()) return;
+    if (hasRememberedPlacement(id)) reopenPanel(std::move(entry.mapped()));
+    else {
+        const auto& placement = placements_.at(id);
+        addPanel(std::move(entry.mapped()), nullptr, placement.side, placement.share).setTabBarHidden(placement.tabBarHidden);
+    }
+}
+
+void FormDockArea::setDockTitle(const std::string& id, glw::LocalizedText title) {
+    if (auto it = closed_.find(id); it != closed_.end()) it->second.title = std::move(title);
+    else renamePanel(id, id, std::move(title));
+}
+
+void FormDockArea::activateDock(const std::string& id) {
+    setDockVisible(id, true);
+    if (auto* tabs = tabsOf(id)) tabs->setActive(*tabs->indexOf(id));
 }
 
 }

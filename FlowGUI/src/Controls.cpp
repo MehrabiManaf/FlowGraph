@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
+#include "FormLayoutView.hpp"
 
 #include <GLWidgets/Charts/LineChart.hpp>
 #include <GLWidgets/Charts/PieChart.hpp>
@@ -7,7 +8,9 @@
 #include <GLWidgets/Widgets/Button.hpp>
 #include <GLWidgets/Widgets/CheckBox.hpp>
 #include <GLWidgets/Widgets/Label.hpp>
+#include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/LineEdit.hpp>
+#include <GLWidgets/Widgets/MenuBar.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
 #include <charconv>
@@ -53,7 +56,6 @@ std::optional<glw::Color> parseColor(std::string_view text) {
 }
 
 constexpr std::string_view themeColorPrefix = "theme:";
-constexpr std::size_t themeColorCount = std::tuple_size_v<decltype(glw::ChartStyle::series)>;
 
 struct ChartColor {
     std::optional<glw::Color> fixed;
@@ -70,8 +72,57 @@ ChartColor parseChartColor(std::string_view text) {
     return {.themeIndex = index};
 }
 
-std::string themeColor(std::size_t index) {
-    return std::string(themeColorPrefix) + std::to_string(index % themeColorCount);
+std::string rgbText(const glw::Color& color) {
+    constexpr std::string_view digits = "0123456789ABCDEF";
+    std::string text = "#";
+    text.reserve(7);
+    for (const auto channel : {color.r, color.g, color.b}) {
+        const auto byte = static_cast<unsigned>(std::lround(std::clamp(channel, 0.0f, 1.0f) * 255.0f));
+        text.push_back(digits[byte >> 4]);
+        text.push_back(digits[byte & 15]);
+    }
+    return text;
+}
+
+const FormBindings::ChartPalette& defaultChartPalette() {
+    static const auto palette = glw::Theme::dark().chart.series;
+    return palette;
+}
+
+std::optional<glw::Color> resolveColor(const ChartColor& color, const glw::UiContext* ui) {
+    if (!color.themeIndex) return color.fixed;
+    const auto& palette = ui ? ui->theme.chart.series : defaultChartPalette();
+    return palette[*color.themeIndex % palette.size()];
+}
+
+void registerPaletteColor(fg::Registry& registry, bool random) {
+    const std::string title = random ? "Random Theme Color" : "Theme Color";
+    fg::NodeDef node;
+    node.id = "fn:Charts." + title;
+    node.title = title;
+    node.category = "Charts";
+    node.pure = true;
+    node.style = fg::NodeStyle::Pure;
+    node.doc = random ? "Chooses a color from the active theme palette and returns its RGB value as #RRGGBB."
+                      : "Returns the RGB value (#RRGGBB) at a zero-based index in the active theme palette. The index wraps.";
+    if (!random) node.pins.push_back(fg::dataIn("Index", "int"));
+    node.pins.push_back(fg::dataOut("Color", "string"));
+    node.run = [random](fg::NodeCtx& context) {
+        const auto* bindings = static_cast<const FormBindings*>(context.instance().userData());
+        const auto snapshot = bindings ? bindings->chartPalette.load() : nullptr;
+        const auto& colors = snapshot ? *snapshot : defaultChartPalette();
+        std::size_t index;
+        if (random) {
+            static thread_local std::mt19937 engine(std::random_device{}());
+            index = std::uniform_int_distribution<std::size_t>(0, colors.size() - 1)(engine);
+        } else {
+            const auto value = context.inInt(0);
+            if (value < 0) throw fg::ScriptError("Theme color index must be nonnegative.");
+            index = static_cast<std::size_t>(value % static_cast<std::int64_t>(colors.size()));
+        }
+        context.out(0, rgbText(colors[index]));
+    };
+    registry.addNode(std::move(node));
 }
 
 void emit(const FormEvent& fire, std::string_view name, std::vector<fg::Value> args = {}) {
@@ -216,10 +267,31 @@ public:
         setToolTip(glw::LocalizedText(props["tooltip"].asString()));
         setEnabled(props["enabled"].asBool());
         appearance_ = std::clamp<std::int64_t>(props["appearance"].asInt(), 0, 3);
-        accent_ = parseColor(props["color"].asString());
+        accent_ = parseChartColor(props["color"].asString());
+        auto icon = resourceIcon(item.control()->properties["icon"]);
+        if (!icon.empty()) {
+            class ButtonIcon final : public glw::Widget {
+            public:
+                explicit ButtonIcon(glw::Icon image) : image_(std::move(image)) {
+                    setMinimumSize({16, 16});
+                    setSizePolicy(glw::SizePolicy::Fixed, glw::SizePolicy::Fixed);
+                    setAlignment(glw::Alignment::Center, glw::Alignment::Center);
+                    setHitTestVisible(false);
+                }
+            private:
+                void paint(glw::PaintContext& context) override {
+                    const auto& palette = context.ui.theme.palette;
+                    image_.draw(context, {0, 0, size().width, size().height},
+                                enabledInTree() ? palette.text : palette.disabledText);
+                }
+                glw::Icon image_;
+            };
+            setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Horizontal, 6.0f));
+            addChild(std::make_unique<ButtonIcon>(std::move(icon)), 0);
+        }
     }
-    void setAccent(std::optional<glw::Color> color) {
-        appearance_ = color ? 3 : 0;
+    void setAccent(ChartColor color) {
+        appearance_ = color.fixed || color.themeIndex ? 3 : 0;
         accent_ = color;
         updateStyle();
     }
@@ -228,9 +300,10 @@ private:
     void onStyleChanged() override { Button::onStyleChanged(); updateStyle(); }
     void updateStyle() {
         const auto* ui = context();
-        if (!ui || appearance_ == 0 || (appearance_ == 3 && !accent_)) { setStyle({}); return; }
+        const auto custom = resolveColor(accent_, ui);
+        if (!ui || appearance_ == 0 || (appearance_ == 3 && !custom)) { setStyle({}); return; }
         const glw::Color accent = appearance_ == 1 ? ui->theme.palette.accent :
-            appearance_ == 2 ? glw::Color{0.82f, 0.48f, 0.13f} : *accent_;
+            appearance_ == 2 ? glw::Color{0.82f, 0.48f, 0.13f} : *custom;
         auto style = ui->theme.button;
         const glw::Color white{1, 1, 1}, black{0, 0, 0};
         const auto ink = [&](glw::Color background) { return glw::relativeLuminance(background) > .179f ? black : white; };
@@ -270,7 +343,7 @@ private:
         Button::onFocusChanged(focused);
     }
     FormEvent fire_;
-    std::optional<glw::Color> accent_;
+    ChartColor accent_;
     std::optional<glw::platform::Key> keyPressed_;
     std::int64_t appearance_ = 0;
     bool mousePressed_ = false;
@@ -311,20 +384,26 @@ public:
         : ValueWidget(props(item), item.title) {
         setHitTestVisible(true);
         setToolTip(glw::LocalizedText(ControlSettings(item)["tooltip"].asString()));
+        setTextColor(parseChartColor(ControlSettings(item)["color"].asString()));
     }
+    void setTextColor(ChartColor color) { color_ = color; applyColor(); }
     void applyValue() { setText(glw::LocalizedText(valueState()->read())); }
     void setCaption(const std::string& text) {
         valueState()->write(text);
         applyValue();
     }
 private:
+    void onStyleChanged() override { Label::onStyleChanged(); applyColor(); }
+    void onRootChanged() override { Label::onRootChanged(); applyColor(); }
+    void applyColor() { setColor(resolveColor(color_, context())); }
+    ChartColor color_;
+
     static Props props(const FormItem& item) {
         const ControlSettings settings(item);
         constexpr glw::text::TextAlignment alignments[]{glw::text::TextAlignment::Start, glw::text::TextAlignment::Center,
                                                         glw::text::TextAlignment::End};
         return {.text = glw::LocalizedText(item.title),
                 .fontSize = static_cast<float>(std::clamp(settings["fontSize"].asFloat(), 0.0, 96.0)),
-                .color = parseColor(settings["color"].asString()),
                 .alignment = alignments[std::clamp<std::int64_t>(settings["textAlignment"].asInt(), 0, 2)],
                 .wrap = settings["wrap"].asBool()};
     }
@@ -368,6 +447,56 @@ public:
         });
     }
     void applyValue() { setChecked(valueState()->read()); }
+};
+
+class FormMenuBar final : public glw::MenuBar {
+public:
+    FormMenuBar(const FormItem& item, const FormEvent& fire) {
+        setAlignment(glw::Alignment::Stretch, glw::Alignment::Start);
+        const ControlSettings settings(item);
+        std::vector<glw::MenuItem> menus;
+        for (const auto& menu : settings["menus"].items())
+            menus.push_back({.text = glw::LocalizedText(menu["text"].asString()), .items = readItems(menu["items"], fire, 1)});
+        setMenus(std::move(menus));
+    }
+
+    void setActionEnabled(const std::string& key, bool enabled) {
+        if (const auto it = actions_.find(key); it != actions_.end()) it->second->setEnabled(enabled);
+    }
+    void setActionChecked(const std::string& key, bool checked) {
+        if (const auto it = actions_.find(key); it != actions_.end() && it->second->checkable()) it->second->setChecked(checked);
+    }
+
+private:
+    std::vector<glw::MenuItem> readItems(const fg::Json& entries, const FormEvent& fire, int depth) {
+        if (depth > Form::maxDepth) throw fg::ScriptError("Menu nesting is too deep.");
+        std::vector<glw::MenuItem> items;
+        for (const auto& item : entries.items()) {
+            const auto kind = item["kind"].asString("action");
+            const glw::LocalizedText text(item["text"].asString());
+            if (kind == "separator") {
+                items.push_back(glw::MenuItem::separatorItem());
+            } else if (kind == "submenu") {
+                items.push_back({.text = text, .enabled = item["enabled"].asBool(true),
+                                 .items = readItems(item["items"], fire, depth + 1), .icon = resourceIcon(item["icon"])});
+            } else {
+                const auto key = item["id"].asString();
+                auto action = std::make_shared<glw::Action>(text);
+                if (key.empty() || !actions_.emplace(key, action).second)
+                    throw fg::ScriptError("Each menu action needs a unique, nonempty key.");
+                action->setEnabled(item["enabled"].asBool(true));
+                action->setIcon(resourceIcon(item["icon"]));
+                action->setCheckable(item["checkable"].asBool());
+                action->setChecked(action->checkable() && item["checked"].asBool());
+                if (fire) action->setOnTriggered([fire, key, weak = std::weak_ptr(action)] {
+                    if (const auto current = weak.lock()) emit(fire, "Action Triggered", {key, current->checked()});
+                });
+                items.push_back({.action = std::move(action)});
+            }
+        }
+        return items;
+    }
+    std::map<std::string, std::shared_ptr<glw::Action>> actions_;
 };
 
 class ControlReference {
@@ -798,8 +927,8 @@ ControlType buttonType() {
             Commands<FormButton> commands{reg, id, widget, dispatch, "FormButton"};
             commands.add("Set Text", {"Text"}, +[](FormButton& button, std::string text) { button.setText(glw::LocalizedText(std::move(text))); });
             commands.add("Set Enabled", {"Enabled"}, +[](FormButton& button, bool value) { button.setEnabled(value); });
-            commands.validated("Set Accent Color", {"Color"}, +[](std::string color) { return parseColor(color); },
-                +[](FormButton& button, std::optional<glw::Color> color) { button.setAccent(color); });
+            commands.validated("Set Accent Color", {"Color"}, +[](std::string color) { return parseChartColor(color); },
+                +[](FormButton& button, ChartColor color) { button.setAccent(color); });
         },
         .properties = {{"tooltip", "Tooltip", ""}, {"enabled", "Enabled", true},
                        {"appearance", "Appearance", 0, {"Theme", "Accent", "Warning", "Custom"}}, {"color", "Accent color", ""}},
@@ -821,8 +950,8 @@ ControlType labelType() {
             if (!id.empty()) return;
             Commands<FormLabel, ValueReference<FormLabel>> commands{reg, id, widget, dispatch, "FormLabel"};
             addValueCommands(commands, "Get Text", "Set Text", "Text");
-            commands.validated("Set Text Color", {"Color"}, +[](std::string color) { return parseColor(color); },
-                +[](FormLabel& label, std::optional<glw::Color> color) { label.setColor(color); });
+            commands.validated("Set Text Color", {"Color"}, +[](std::string color) { return parseChartColor(color); },
+                +[](FormLabel& label, ChartColor color) { label.setTextColor(color); });
         },
         .properties = {{"tooltip", "Tooltip", ""}, {"color", "Text color", ""}, {"fontSize", "Font size", 0.0, {}, 0, 96},
                        {"textAlignment", "Text alignment", 0, {"Start", "Center", "End"}}, {"wrap", "Wrap text", false}},
@@ -866,6 +995,23 @@ ControlType checkBoxType() {
             static_cast<FormCheckBox&>(widget).setText(glw::LocalizedText(text));
         },
         .targetType = "FormCheckBox", .targetLabel = "Check Box", .target = makeTarget<ValueReference<FormCheckBox>>};
+}
+
+ControlType menuBarType() {
+    return {.type = "MenuBar", .events = {{"Action Triggered", {{"Key", "string"}, {"Checked", "bool"}}}},
+        .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<FormMenuBar>(item, fire); },
+        .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
+            if (!id.empty()) return;
+            Commands<FormMenuBar> commands{reg, id, widget, dispatch, "FormMenuBar"};
+            commands.add("Set Action Enabled", {"Key", "Enabled"}, +[](FormMenuBar& menu, std::string key, bool enabled) {
+                menu.setActionEnabled(key, enabled);
+            });
+            commands.add("Set Action Checked", {"Key", "Checked"}, +[](FormMenuBar& menu, std::string key, bool checked) {
+                menu.setActionChecked(key, checked);
+            });
+        },
+        .properties = {{"menus", "Menus", fg::Json::parse(R"([{"text":"&File","items":[{"id":"open","text":"&Open"}]}])")}},
+        .targetType = "FormMenuBar", .targetLabel = "Menu Bar", .target = makeTarget<TypedControlReference<FormMenuBar>>};
 }
 
 template<class Chart> void registerChartCommands(Commands<Chart>& commands) {
@@ -1052,11 +1198,11 @@ void registerSetPartValue(fg::Registry& registry, const char* id, const char* ti
     node.run = [](fg::NodeCtx& context) {
         const auto target = context.registry().unwrap<TypedControlReference<Chart>>(context.in(0));
         if (!target) throw fg::ScriptError("Connect a compatible chart to Target.");
-        const auto last = context.node().dataIn.size() - 1;
+        const auto valueIndex = context.node().dataIn.size() - 1;
         std::vector<std::string> path;
-        path.reserve(last - 1);
-        for (std::size_t i = 1; i < last; ++i) path.push_back(checkedLevelName(context.inString(i)));
-        const double value = finite(context.inFloat(last));
+        path.reserve(valueIndex - 1);
+        for (std::size_t i = 1; i < valueIndex; ++i) path.push_back(checkedLevelName(context.inString(i)));
+        const double value = finite(context.inFloat(valueIndex));
         target->template update<Chart>([path = std::move(path), value](Chart& chart) { chart.setPartValue(path, value); });
     };
     registry.addNode(std::move(node));
@@ -1124,8 +1270,16 @@ void registerChartBatches(fg::Registry& registry) {
 }
 
 const ControlCatalog& standardControls() {
-    static const ControlCatalog types{buttonType(), labelType(), lineEditType(), checkBoxType(), lineType(), pieType(), treeMapType()};
+    static const ControlCatalog types{buttonType(), labelType(), lineEditType(), checkBoxType(), menuBarType(),
+                                      lineType(), pieType(), treeMapType()};
     return types;
+}
+
+glw::Icon resourceIcon(const fg::Json& resource) {
+    const auto svg = resource["svg"].asString();
+    if (svg.empty()) return {};
+    try { return glw::Icon::fromSvg(svg); }
+    catch (const std::exception&) { return {}; }
 }
 
 bool validColor(std::string_view text, bool chartColor) {
@@ -1151,17 +1305,21 @@ void bindItem(fg::Registry& reg, const FormItem& item, glw::Widget* widget, cons
     if (type) type->bind(reg, item, widget, dispatch);
     else bindLegacyVisibility(reg, item.id, widget, dispatch);
 
-    reg.addHostVariable(item.id, item.displayTitle().empty() ? item.id : item.displayTitle(), type && type->targetType ? type->targetType : "FormControl",
+    reg.addHostVariable(item.id, item.displayTitle().empty() ? item.id : item.displayTitle(),
+        item.dock ? "FormDockWidget" : type && type->targetType ? type->targetType : "FormControl",
         [id = item.id](fg::Instance& instance) -> fg::Value {
-            const auto* controls = static_cast<const FormBindings*>(instance.userData());
-            if (controls) {
-                const auto found = controls->find(id);
-                if (found != controls->end()) return found->second;
+            const auto* bindings = static_cast<const FormBindings*>(instance.userData());
+            if (bindings) {
+                const auto found = bindings->controls.find(id);
+                if (found != bindings->controls.end()) return found->second;
             }
             throw fg::ScriptError("Form control is unavailable: " + id);
-        }, type && type->targetLabel ? type->targetLabel : "Layout");
-    if (widget && bindings)
-        bindings->emplace(item.id, type && type->target ? type->target(reg, item, *widget, dispatch) : makeTarget<ControlReference>(reg, item, *widget, dispatch));
+        }, item.dock ? "Dock Widget" : type && type->targetLabel ? type->targetLabel : "Layout");
+    if (widget && bindings) {
+        if (item.dock) bindings->controls.emplace(item.id, makeTarget<TypedControlReference<FormDockContent>>(reg, item, *widget, dispatch));
+        else bindings->controls.emplace(item.id, type && type->target ? type->target(reg, item, *widget, dispatch)
+                                                             : makeTarget<ControlReference>(reg, item, *widget, dispatch));
+    }
 }
 
 void registerFormNodes(fg::Registry& reg) {
@@ -1174,11 +1332,24 @@ void registerFormNodes(fg::Registry& reg) {
     reg.registerClass<ControlReference>("FormControl", "UI")
         .toString([](const ControlReference& target) { return target.label(); })
         .method("Set Visible", [](ControlReference& target, bool visible) {
-            target.update<glw::Widget>([visible](glw::Widget& widget) { widget.setVisible(visible); });
+            target.update<glw::Widget>([visible](glw::Widget& widget) {
+                if (auto* dock = dynamic_cast<FormDockContent*>(&widget)) dock->setPanelVisible(visible);
+                else widget.setVisible(visible);
+            });
         }, {"Visible"})
         .method("Set Tooltip", [](ControlReference& target, std::string text) {
             target.update<glw::Widget>([text = std::move(text)](glw::Widget& widget) { widget.setToolTip(glw::LocalizedText(text)); });
         }, {"Text"});
+    auto dock = reg.registerClass<TypedControlReference<FormDockContent>>("FormDockWidget", "UI");
+    dock.base<ControlReference>().toString([](const TypedControlReference<FormDockContent>& target) { return target.label(); });
+    dock.method("Set Title", [](TypedControlReference<FormDockContent>& target, std::string title) {
+        target.update<FormDockContent>([title = std::move(title)](FormDockContent& view) {
+            view.setPanelTitle(glw::LocalizedText(title));
+        });
+    }, {"Title"});
+    dock.method("Activate", [](TypedControlReference<FormDockContent>& target) {
+        target.update<FormDockContent>([](FormDockContent& view) { view.activate(); });
+    });
     for (const auto& control : standardControls())
         control.operations(reg, {}, nullptr, {});
     registerSetPartValue<FormPieChart>(reg, "m:FormPieChart.Set Slice", "Set Slice Value", "FormPieChart",
@@ -1186,16 +1357,8 @@ void registerFormNodes(fg::Registry& reg) {
     registerSetPartValue<FormTreeMap>(reg, "m:FormTreeMap.Set Tile Value", "Set Tile Value", "FormTreeMap",
         "Adds or updates a TreeMap tile. In Details, increase Path Levels to add a name pin for each nested level.");
     registerChartBatches(reg);
-    reg.addFunction("Charts.Theme Color", [](std::int64_t index) {
-        if (index < 0) throw fg::ScriptError("Theme color index must be nonnegative.");
-        return themeColor(static_cast<std::size_t>(index % static_cast<std::int64_t>(themeColorCount)));
-    }, {"Index"}).makePure().withResultName("Color").doc =
-        "A chart palette color at a zero-based index. The index wraps around the palette, and the color follows the active theme.";
-    reg.addFunction("Charts.Random Theme Color", [] {
-        static thread_local std::mt19937 random(std::random_device{}());
-        return themeColor(std::uniform_int_distribution<std::size_t>(0, themeColorCount - 1)(random));
-    }).makePure().withResultName("Color").doc =
-        "Chooses a random color from the chart palette when evaluated. Use its output on a slice or series to follow the active theme.";
+    registerPaletteColor(reg, false);
+    registerPaletteColor(reg, true);
     reg.addFunction("Charts.Make Point", [](double x, double y) { return std::make_shared<glw::ChartPoint>(finite(x), finite(y)); },
                     {"X", "Y"}).makePure().withResultName("Point");
     reg.addFunction("Charts.Points From Columns", [](std::vector<double> x, std::vector<double> y) {

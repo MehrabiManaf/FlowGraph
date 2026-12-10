@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <FlowGraph/Runtime.hpp>
+#include <GLWidgets/Widgets/Docking.hpp>
 #include <GLWidgets/Widgets/Widget.hpp>
+#include <GLWidgets/Widgets/Theme.hpp>
+#include <atomic>
 #include <map>
 #include <memory>
 #include <optional>
 #include <variant>
-namespace glw { class Application; class Window; }
+namespace glw { class Application; class Window; struct WindowOptions; }
 namespace flowgui {
 struct Cell {
     int row = 0, column = 0;
@@ -26,6 +29,13 @@ inline float trackWeight(const std::vector<float>& weights, std::size_t index) {
 }
 struct FormItem;
 
+struct DockPlacement {
+    glw::DockSide side = glw::DockSide::End;
+    float share = 0.25f;
+    bool closable = true;
+    bool tabBarHidden = false;
+};
+
 struct FormLayout {
     static constexpr int maxMargin = 4096;
     static constexpr float defaultSpacing = 5.0f;
@@ -38,6 +48,7 @@ struct FormLayout {
     float spacing = defaultSpacing;
     glw::Alignment stackAlignment = glw::Alignment::Start;
     std::vector<float> rowSizes, columnSizes;
+    std::vector<FormItem> docks;
     const FormItem* itemAt(Cell cell) const;
     bool contains(Cell cell) const;
     bool canPlace(Cell cell, int rowSpan, int columnSpan, const FormItem* except = nullptr) const;
@@ -60,6 +71,7 @@ struct FormItem {
     std::variant<Control, FormLayout> content;
     Placement placement;
     std::string name;
+    std::optional<DockPlacement> dock;
 
     const Control* control() const { return std::get_if<Control>(&content); }
     Control* control() { return std::get_if<Control>(&content); }
@@ -72,6 +84,7 @@ struct DropLocation {
     std::string container; // empty for the root layout
     Cell cell;
     size_t index = 0;     // insertion point for a horizontal or vertical layout
+    std::optional<glw::DockSide> dockSide;
     bool operator==(const DropLocation&) const = default;
 };
 
@@ -83,7 +96,11 @@ struct RemovedItem {
 
 using FormEvent = std::function<void(std::string_view, std::vector<fg::Value>)>;
 using UiDispatch = std::function<void(std::function<void()>)>;
-using FormBindings = std::map<std::string, fg::Value, std::less<>>;
+struct FormBindings {
+    using ChartPalette = decltype(glw::ChartStyle::series);
+    std::map<std::string, fg::Value, std::less<>> controls;
+    std::atomic<std::shared_ptr<const ChartPalette>> chartPalette;
+};
 inline constexpr const char* controlBindingSource = "FlowGUI.HostControl";
 inline constexpr const char* formHeartbeatEvent = "Form.HeartBeat";
 // Each provider describes its widget and its script interface together. A null widget
@@ -118,6 +135,7 @@ using ControlCatalog = std::vector<ControlType>;
 const ControlCatalog& standardControls();
 const ControlType& findControl(const ControlCatalog&, const std::string& type);
 bool validColor(std::string_view text, bool chartColor);
+glw::Icon resourceIcon(const fg::Json& resource);
 void registerFormNodes(fg::Registry&);
 void bindItem(fg::Registry&, const FormItem&, glw::Widget* widget = nullptr, const UiDispatch& dispatch = {}, FormBindings* bindings = nullptr);
 struct Form {
@@ -141,13 +159,17 @@ struct Form {
     std::optional<LayoutKind> parentLayoutKind(const std::string& id) const;
     void forEachControl(const std::function<void(const FormItem&)>& visitor) const;
     void forEachItem(const std::function<void(const FormItem&)>& visitor) const;
+    const FormItem* titleBarMenu() const;
     bool canAdd(const DropLocation& to) const;
+    bool canAddDock(const std::string& container) const;
     bool canMove(const std::string& id, const DropLocation& to) const;
     bool add(FormItem item, const DropLocation& to);
     bool move(const std::string& id, const DropLocation& to);
     std::optional<RemovedItem> remove(const std::string& id);
 };
 glw::Window& openFormWindow(glw::Application&, const std::string& path, const std::string& plugins);
+glw::Window& openFormWindow(glw::Application&, const glw::WindowOptions&, const Form&, const std::string& path,
+                           const std::string& plugins, std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr);
 // The view owns the runtime and executor. The designer detaches before closing the view.
 std::unique_ptr<glw::Widget> makeFormView(const Form&, const std::string& path, const std::string& plugins, UiDispatch dispatch,
                                         std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr);

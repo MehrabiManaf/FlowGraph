@@ -9,6 +9,7 @@
 #include <GLWidgets/Widgets/CheckBox.hpp>
 #include <GLWidgets/Widgets/Label.hpp>
 #include <GLWidgets/Widgets/LineEdit.hpp>
+#include <GLWidgets/Widgets/MenuBar.hpp>
 #include <GLWidgets/Widgets/ScrollArea.hpp>
 #include <algorithm>
 #include <chrono>
@@ -381,6 +382,77 @@ void checkBasicControls() {
     check(!box.checked() && !field.enabled(), "the checkbox event must expose the latest selection to Logic");
 }
 
+void checkMenusAndDocks() {
+    using namespace flowgui;
+    Form form;
+    form.root.rows = form.root.columns = 1;
+    form.root.items = {{.id = "Menu", .content = Control{"MenuBar", fg::Json::parse(
+        R"({"titleBar":true,"menus":[{"text":"&View","items":[{"kind":"submenu","text":"Panels","items":[{"id":"status","text":"Status","checkable":true}]}]}]})")}}};
+    FormItem panel{.id = "StatusDock", .title = "Status", .content = FormLayout{.kind = LayoutKind::Vertical},
+                   .placement = {.visible = false}, .dock = DockPlacement{glw::DockSide::Bottom, 0.3f, false, true}};
+    form.find("Menu")->control()->properties["menus"].items()[0]["items"].items()[0]["items"].items()[0].set("icon",
+        fg::Json::parse(R"icon({"name":"status.svg","svg":"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='red'/></svg>"})icon"));
+    check(form.add(std::move(panel), {.dockSide = glw::DockSide::Top}), "a dock must not need a free grid cell");
+    check(form.find("StatusDock")->dock->side == glw::DockSide::Top, "dropping a dock must apply the chosen side");
+    check(form.move("StatusDock", {.dockSide = glw::DockSide::Start}) &&
+          form.move("StatusDock", {.dockSide = glw::DockSide::End}) &&
+          form.move("StatusDock", {.dockSide = glw::DockSide::Bottom}),
+          "a dock must be movable to each side of the same layout");
+    check(form.add(FormItem{.id = "Status", .title = "Ready", .content = Control{"Label"}}, {.container = "StatusDock"}),
+          "controls must be insertable into a dock widget");
+    check(!form.canMove("StatusDock", {.container = "StatusDock"}), "a dock cannot move into its own layout");
+
+    auto& graph = form.logic.addEventGraph();
+    const auto dock = graph.addNode("hostvar:StatusDock").id;
+    const auto caption = graph.addNode("hostvar:Status").id;
+    const auto opened = graph.addNode("event:Form.Opened").id;
+    const auto activate = graph.addNode("m:FormDockWidget.Activate").id;
+    const auto triggered = graph.addNode("event:Menu.Action Triggered").id;
+    const auto update = graph.addNode("m:FormLabel.Set Text").id;
+    auto& hide = graph.addNode("m:FormControl.Set Visible");
+    hide.defaults["Visible"] = false;
+    graph.connections = {{opened, "Then", activate, "In"}, {dock, "Value", activate, "Target"},
+                         {triggered, "Then", update, "In"}, {triggered, "Key", update, "Text"},
+                         {caption, "Value", update, "Target"}, {update, "Then", hide.id, "In"},
+                         {dock, "Value", hide.id, "Target"}};
+    form.save("MenuAndDock.flowui");
+    const auto restored = Form::load("MenuAndDock.flowui", standardControls());
+    check(restored.titleBarMenu() == restored.find("Menu"), "the selected title-bar menu must survive saving");
+    check(restored.root.items.size() == 1 && restored.root.docks.size() == 1 && restored.find("Status") &&
+          restored.find("StatusDock")->dock->side == glw::DockSide::Bottom &&
+          !restored.find("StatusDock")->dock->closable && !restored.find("StatusDock")->placement.visible &&
+          restored.find("StatusDock")->dock->tabBarHidden,
+          "dock placement and contents must survive saving independently of grid cells");
+
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &worker);
+    auto& area = dynamic_cast<glw::DockArea&>(*view->children().front());
+    auto& menu = dynamic_cast<glw::MenuBar&>(*area.center()->children().front()->children().front());
+    check(!area.tabsOf("StatusDock"), "an initially hidden dock must leave the central layout free");
+    worker.lock()->postEvent("Form.Opened");
+    queue.applyNext();
+    auto* tabs = area.tabsOf("StatusDock");
+    check(tabs && tabs->tabBarHidden(), "Activate must show an initially hidden dock with the authored tab state");
+    auto& label = dynamic_cast<glw::Label&>(*tabs->panelContent(*tabs->indexOf("StatusDock"))->children().front());
+    const auto action = menu.menus().front().items.front().items.front().action;
+    check(!action->icon().empty(), "a menu action must load its embedded SVG after saving");
+    action->trigger();
+    queue.applyNext();
+    queue.applyNext();
+    check(action->checked() && label.text().source == "status" && !area.tabsOf("StatusDock"),
+          "menu actions must send their key to Logic and allow hiding a dock programmatically");
+    worker.lock()->postEvent("Form.Opened");
+    queue.applyNext();
+    tabs = area.tabsOf("StatusDock");
+    check(tabs && tabs->panelContent(*tabs->indexOf("StatusDock"))->children().front().get() == &label,
+          "a reopened dock must preserve its live controls");
+    auto edited = restored;
+    const auto removed = edited.remove("StatusDock");
+    check(removed && removed->controls == std::vector<std::string>{"Status"} && !edited.find("StatusDock"),
+          "deleting a dock must remove its controls from the form model");
+}
+
 void checkReusableTargets() {
     using namespace flowgui;
     Form form;
@@ -537,6 +609,13 @@ void checkChartDecorationAndColors() {
     auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &target);
     const auto executor = target.lock();
     check(bool(executor), "chart appearance test needs a live form executor");
+    const glw::Color blue{0, 0, 1}, green{0, 1, 0};
+    executor->inspect([&](fg::Executor& current) {
+        auto palette = std::make_shared<FormBindings::ChartPalette>();
+        palette->fill(blue);
+        (*palette)[12 % palette->size()] = green;
+        static_cast<FormBindings*>(current.instance().userData())->chartPalette.store(std::move(palette));
+    });
     executor->postEvent("Form.Opened");
     queue.applyNext();
     queue.applyNext();
@@ -548,11 +627,11 @@ void checkChartDecorationAndColors() {
           pie.titleLocation() == glw::Chart::TitleLocation::Top && pie.titleAlignment() == glw::Alignment::End &&
           pie.legendLocation() == glw::Chart::LegendLocation::Bottom && pie.legendAlignment() == glw::Alignment::Center,
           "chart decoration placement must round-trip and reach the live chart");
-    check(pie.sliceCount() == 1 && !pie.slice(0).color && pie.slice(0).themeColorIndex == 2,
-          "Theme Color must select the wrapped palette entry for Make Slice");
-    check(line.series().size() == 1 && line.series()[0]->props().themeColorIndex &&
-          *line.series()[0]->props().themeColorIndex < line.style().series.size(),
-          "Random Theme Color must provide a valid palette entry to Set Series Color");
+    check(pie.sliceCount() == 1 && pie.slice(0).color == green && !pie.slice(0).themeColorIndex,
+          "Theme Color must return the RGB value from the wrapped palette index");
+    check(line.series().size() == 1 && !line.series()[0]->props().themeColorIndex &&
+          (line.series()[0]->props().color == blue || line.series()[0]->props().color == green),
+          "Random Theme Color must return the RGB value of an entry from the current palette");
 }
 }
 
@@ -565,6 +644,7 @@ int main(int argc, char** argv) {
         checkSetSlice();
         checkTreeMap();
         checkBasicControls();
+        checkMenusAndDocks();
         checkReusableTargets();
         checkDeletedTarget();
         checkAppendSinglePoint();

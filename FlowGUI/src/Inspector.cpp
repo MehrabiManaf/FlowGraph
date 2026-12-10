@@ -123,6 +123,7 @@ private:
         for (const auto& item : layout.items) items.push_back(&item);
         if (layout.kind == LayoutKind::Grid)
             std::ranges::sort(items, {}, [](const FormItem* item) { return std::pair{item->cell.row, item->cell.column}; });
+        for (const auto& dock : layout.docks) items.push_back(&dock);
         for (std::size_t index = 0; index < items.size(); ++index) {
             const auto& item = *items[index];
             const auto* nested = item.layout();

@@ -253,6 +253,48 @@ public:
         dirty_ = false;
     }
 
+    void saveDesignerLayout(glw::Settings& settings) {
+        auto& area = static_cast<glw::DockArea&>(*designer_->children().front());
+        settings.setString("dockLayout", area.saveLayout());
+        auto* tabs = area.tabsOf("form-toolbar");
+        if (!tabs) return;
+        const auto* bar = tabs->panelContent(*tabs->indexOf("form-toolbar"));
+        settings.setNumber("toolbarWidth", bar->size().width);
+        settings.setNumber("toolbarHeight", bar->size().height);
+        const auto* floating = tabs->area()->floating() ? tabs->area() : nullptr;
+        settings.setString("toolbarFloatingLayout", floating ? floating->saveLayout() : std::string{});
+        if (floating && floating->root()) {
+            const auto* root = floating->root();
+            const auto position = app_.docking().windowPosition(*root);
+            settings.setNumber("toolbarX", position.x);
+            settings.setNumber("toolbarY", position.y);
+            settings.setNumber("toolbarWindowWidth", root->size().width);
+            settings.setNumber("toolbarWindowHeight", root->size().height);
+        }
+    }
+
+    void restoreDesignerLayout(const glw::Settings& settings) {
+        auto& area = static_cast<glw::DockArea&>(*designer_->children().front());
+        const auto layout = settings.string("dockLayout");
+        if (!layout.empty()) area.restoreLayout(layout);
+        const auto number = [&settings](const char* name, double fallback = 0) {
+            return static_cast<float>(settings.number(name, fallback));
+        };
+        const auto floating = settings.string("toolbarFloatingLayout");
+        if (!floating.empty())
+            area.restoreFloating(floating, {number("toolbarX"), number("toolbarY")},
+                {std::clamp(number("toolbarWindowWidth", 640), 32.0f, 65535.0f),
+                 std::clamp(number("toolbarWindowHeight", 100), 32.0f, 65535.0f)});
+        if (auto* tabs = area.tabsOf("form-toolbar"); tabs && !tabs->area()->floating()) {
+            auto* bar = tabs->panelContent(*tabs->indexOf("form-toolbar"));
+            const float width = number("toolbarWidth"), height = number("toolbarHeight");
+            if (width > 0 && height > 0 && width <= 65535 && height <= 65535) {
+                bar->measure({width, height});
+                bar->arrange({0, 0, width, height});
+            }
+        }
+    }
+
 private:
     void openPreview(DocumentPage& owner) {
         if (previewWindow_) {
@@ -261,9 +303,8 @@ private:
         }
         try {
             std::weak_ptr<fg::AsyncExecutor> executor;
-            auto preview = makeFormView(withLogic(editor_->document().script()), path_, plugins_,
-                                        [&app = app_](auto action) { app.post(std::move(action)); }, &executor);
-            previewWindow_ = &app_.openWindow({.title = tr("FlowGUI Preview")}, std::move(preview));
+            previewWindow_ = &openFormWindow(app_, {.title = tr("FlowGUI Preview")},
+                                             withLogic(editor_->document().script()), path_, plugins_, &executor);
             previewExecutor_ = std::move(executor);
             previewWindow_->setOnCloseRequested([this, alive = std::weak_ptr<int>(alive_)] {
                 if (!alive.expired()) closePreview();
@@ -487,6 +528,7 @@ private:
     }
 
     void setDocument(Form form, const std::string& path, glw::MajorTabs& tabs) {
+        if (document_) document_->saveDesignerLayout(settings_);
         auto next = std::make_unique<DocumentSession>(std::move(form), path, app_, plugins_);
         Continuation browse;
         if (options_.onProjectBrowserRequested) browse = [this] { requestBrowser(); };
@@ -498,6 +540,7 @@ private:
             app_.post([this, alive] { if (!alive.expired()) updateWindows(); });
         }, [this] { save({}); }, std::move(browse), std::move(menu), std::move(toolbar));
         document_ = std::move(next);
+        document_->restoreDesignerLayout(settings_);
         const auto layout = [this] {
             document_->refreshWindowActions();
             rememberWindow();
@@ -551,6 +594,7 @@ private:
     void saveWindow() {
         if (settings_.path().empty()) return;
         rememberWindow();
+        if (document_) document_->saveDesignerLayout(settings_);
         settings_.setNumber("windowWidth", normalSize_.width);
         settings_.setNumber("windowHeight", normalSize_.height);
         settings_.setBoolean("windowMaximized", maximized_);

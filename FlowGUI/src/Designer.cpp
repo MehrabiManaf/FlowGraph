@@ -3,6 +3,7 @@
 #include "FormChoices.hpp"
 #include "FormLayoutView.hpp"
 #include "Inspector.hpp"
+#include "FileIo.hpp"
 #include <FlowGraphGLEditor/Icons.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Action.hpp>
@@ -17,8 +18,10 @@
 #include <GLWidgets/Widgets/Label.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/LineEdit.hpp>
+#include <GLWidgets/Widgets/MenuBar.hpp>
 #include <GLWidgets/Widgets/ScrollArea.hpp>
 #include <GLWidgets/Widgets/SpinBox.hpp>
+#include <GLWidgets/Widgets/ToolBar.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -39,6 +42,7 @@ void error(glw::Widget& owner, const std::string& message) {
 
 constexpr char paletteDrag[] = "flowgraph/form-control-type";
 constexpr char layoutDrag[] = "flowgraph/form-layout-type";
+constexpr char dockDrag[] = "flowgraph/form-dock-widget";
 
 class EditorSection final : public glw::CollapsiblePanel {
 public:
@@ -56,7 +60,7 @@ private:
     }
 };
 
-enum class Glyph { Control, Button, Label, LineEdit, CheckBox, LineChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
+enum class Glyph { Control, Button, Label, LineEdit, CheckBox, MenuBar, Dock, LineChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
 
 struct ChartRows {
     const char* key;
@@ -109,6 +113,17 @@ private:
             painter.drawPolyline(check, 1.7f, accent);
             break;
         }
+        case Glyph::MenuBar:
+            painter.strokeRoundedRect({2, 4, 16, 12}, 2, 1.4f, ink);
+            painter.drawLine({2, 9}, {18, 9}, 1.4f, ink);
+            painter.drawLine({5, 6.5f}, {8, 6.5f}, 1.2f, accent);
+            painter.drawLine({11, 6.5f}, {15, 6.5f}, 1.2f, accent);
+            break;
+        case Glyph::Dock:
+            painter.strokeRoundedRect({2, 3, 16, 14}, 2, 1.4f, ink);
+            painter.drawLine({12, 3}, {12, 17}, 1.4f, ink);
+            painter.fillRoundedRect({13.5f, 5, 2.5f, 10}, 1, accent);
+            break;
         case Glyph::LineChart: {
             constexpr std::array axes{glw::Point{3, 3}, glw::Point{3, 17}, glw::Point{18, 17}};
             constexpr std::array points{glw::Point{5, 13}, glw::Point{9, 9}, glw::Point{12, 11}, glw::Point{17, 5}};
@@ -238,9 +253,11 @@ private:
         if (data.format == formItemDrag && form_.canMove(data.content, where)) return glw::DropAction::Move;
         return glw::DropAction::None;
     }
-    std::optional<DropLocation> locationAt(glw::Point point) const {
+    std::optional<DropLocation> locationAt(glw::Point point, const glw::DragData& data) const {
         const auto* layout = form_.layout(container_);
         if (!layout) return {};
+        const auto* dragged = data.format == formItemDrag ? form_.find(data.content) : nullptr;
+        if (data.format == dockDrag || (dragged && dragged->dock)) return {};
         if (layout->kind == LayoutKind::Grid) {
             for (size_t i = 0; i < children().size(); ++i)
                 if (children()[i]->bounds().width > 0 && children()[i]->bounds().height > 0 && children()[i]->bounds().inflated(2).contains(point))
@@ -256,7 +273,7 @@ private:
         return DropLocation{.container = container_, .index = static_cast<size_t>(index)};
     }
     glw::DropAction onDragOver(const glw::DragEvent& event) override {
-        const auto where = locationAt(event.position);
+        const auto where = locationAt(event.position, event.data);
         const auto accept = where ? action(event.data, *where) : glw::DropAction::None;
         const auto target = accept != glw::DropAction::None ? where : std::nullopt;
         if (target_ != target) {
@@ -266,7 +283,7 @@ private:
         return accept;
     }
     glw::DropAction onDrop(const glw::DragEvent& event) override {
-        const auto where = locationAt(event.position);
+        const auto where = locationAt(event.position, event.data);
         const auto accept = where ? action(event.data, *where) : glw::DropAction::None;
         if (accept != glw::DropAction::None) drop_(event.data, *where);
         return accept;
@@ -316,6 +333,201 @@ private:
     bool selected_ = false;
     std::optional<glw::Point> press_;
     std::optional<DropLocation> target_;
+};
+
+class DockDropSurface final : public glw::Widget {
+public:
+    DockDropSurface(const Form& form, std::string container, LayoutSurface::Drop drop)
+        : form_(form), container_(std::move(container)), drop_(std::move(drop)) { setStretch(1); }
+
+private:
+    using Side = glw::DockSide;
+
+    std::array<Side, 4> sides() const {
+        const auto left = rightToLeft() ? Side::End : Side::Start;
+        const auto right = rightToLeft() ? Side::Start : Side::End;
+        return {right, left, Side::Top, Side::Bottom};
+    }
+
+    Side sideAt(glw::Point point) const {
+        const auto bounds = size();
+        const float x = point.x / std::max(1.0f, bounds.width);
+        const float y = point.y / std::max(1.0f, bounds.height);
+        const std::array distances{1 - x, x, y, 1 - y};
+        return sides()[std::ranges::min_element(distances) - distances.begin()];
+    }
+
+    bool nearEdge(glw::Point point) const {
+        const auto [width, height] = size();
+        const glw::Rect bounds{0, 0, width, height};
+        const float rim = std::min({12.0f, width / 8, height / 8});
+        return bounds.contains(point) && !bounds.inflated(-rim).contains(point);
+    }
+
+    glw::DropAction dockAction(const glw::DragData& data, Side side) const {
+        const DropLocation where{.container = container_, .dockSide = side};
+        if (data.format == dockDrag && form_.canAddDock(container_)) return glw::DropAction::Copy;
+        if (data.format == formItemDrag) {
+            const auto* item = form_.find(data.content);
+            if (item && item->dock && form_.canMove(item->id, where)) return glw::DropAction::Move;
+        }
+        return glw::DropAction::None;
+    }
+
+    glw::DropAction onDragOver(const glw::DragEvent& event) override {
+        const auto side = sideAt(event.position);
+        const auto action = dockAction(event.data, side);
+        if (action != glw::DropAction::None) {
+            const auto point = mapToRoot(event.position);
+            // Keep the enclosing layout's outer edge reachable when its dock already fills that side.
+            for (auto* parent = this->parent(); parent; parent = parent->parent()) {
+                const auto* outer = dynamic_cast<const DockDropSurface*>(parent);
+                if (!outer) continue;
+                const auto local = outer->mapFromRoot(point);
+                if (outer->nearEdge(local) && outer->dockAction(event.data, outer->sideAt(local)) != glw::DropAction::None)
+                    return glw::DropAction::None;
+            }
+        }
+        const auto target = action == glw::DropAction::None ? std::nullopt : std::optional{side};
+        if (target_ != target) {
+            target_ = target;
+            invalidatePaint();
+        }
+        return action;
+    }
+
+    glw::DropAction onDrop(const glw::DragEvent& event) override {
+        if (!target_) return glw::DropAction::None;
+        drop_(event.data, {.container = container_, .dockSide = target_});
+        return event.data.format == dockDrag ? glw::DropAction::Copy : glw::DropAction::Move;
+    }
+
+    void onDragLeave() override {
+        target_.reset();
+        invalidatePaint();
+    }
+
+    void paintOver(glw::PaintContext& context) override {
+        if (!target_) return;
+        const auto& palette = context.ui.theme.palette;
+        auto& painter = context.painter;
+        const auto [width, height] = size();
+        const float badge = std::min({28.0f, width / 5, height / 5});
+        if (badge <= 1) return;
+        const auto order = sides();
+        const float half = badge / 2;
+        constexpr float inset = 6;
+        const std::array<glw::Rect, 4> guides{{
+            {width - badge - inset, height / 2 - half, badge, badge},
+            {inset, height / 2 - half, badge, badge},
+            {width / 2 - half, inset, badge, badge},
+            {width / 2 - half, height - badge - inset, badge, badge}
+        }};
+        const auto selected = std::ranges::find(order, *target_) - order.begin();
+        constexpr float share = DockPlacement{}.share;
+        const std::array<glw::Rect, 4> zones{{
+            {width * (1 - share), 0, width * share, height},
+            {0, 0, width * share, height},
+            {0, 0, width, height * share},
+            {0, height * (1 - share), width, height * share}
+        }};
+        auto tint = palette.accent;
+        tint.a = 0.22f;
+        painter.fillRoundedRect(zones[selected].inflated(-1), 5, tint);
+        for (std::size_t i = 0; i < guides.size(); ++i) {
+            const auto& guide = guides[i];
+            const bool active = order[i] == target_;
+            const auto ink = active ? palette.onAccent : palette.accent;
+            painter.fillRoundedRect(guide, 5, active ? palette.accent : palette.surface);
+            painter.strokeRoundedRect(guide, 5, 1, palette.accent);
+            const auto frame = guide.inflated(-badge * 0.24f);
+            painter.strokeRoundedRect(frame, 2, 1, ink);
+            auto pane = frame.inflated(-2);
+            if (i < 2) {
+                if (i == 0) pane.x += pane.width / 2;
+                pane.width /= 2;
+            } else {
+                if (i == 3) pane.y += pane.height / 2;
+                pane.height /= 2;
+            }
+            painter.fillRoundedRect(pane, 1, ink);
+        }
+    }
+
+    const Form& form_;
+    std::string container_;
+    LayoutSurface::Drop drop_;
+    std::optional<Side> target_;
+};
+
+class DesignerDockArea final : public glw::DockArea {
+public:
+    DesignerDockArea(std::function<void(const std::string&)> select,
+                     std::function<void(const std::string&, bool)> tabHidden)
+        : select_(std::move(select)), tabHidden_(std::move(tabHidden)) {}
+private:
+    void onPreviewMouse(glw::MouseEvent& event) override {
+        if (event.type != glw::MouseEventType::Press) return;
+        for (const auto& id : panelIds()) {
+            auto* tabs = tabsOf(id);
+            if (!tabs || tabs->area() != this) continue;
+            const auto point = tabs->mapFromRoot(mapToRoot(event.position));
+            if (tabs->tabBarHidden() && tabs->revealCorner().inflated(3).contains(point) &&
+                event.button == glw::platform::MouseButton::Left) {
+                event.handled = true;
+                tabHidden_(id, false);
+                return;
+            }
+            if (!glw::Rect{0, 0, tabs->size().width, tabs->barHeight()}.contains(point)) continue;
+            event.handled = true;
+            if (event.button == glw::platform::MouseButton::Left) {
+                grab_ = std::pair{id, event.position};
+                select_(id);
+            } else if (event.button == glw::platform::MouseButton::Right) {
+                glw::showContextMenu(*this, event.position, {{.text = tr("Hide tab bar"),
+                    .onTriggered = [tabHidden = tabHidden_, id] { tabHidden(id, true); }}});
+            }
+            return;
+        }
+    }
+    void onMouse(glw::MouseEvent& event) override {
+        if (event.type == glw::MouseEventType::Release) grab_.reset();
+        if (event.type == glw::MouseEventType::Move && grab_ && root() &&
+            std::hypot(event.position.x - grab_->second.x, event.position.y - grab_->second.y) > 5) {
+            auto id = std::exchange(grab_, std::nullopt)->first;
+            event.handled = root()->startDrag({.data = {formItemDrag, std::move(id)}});
+        }
+    }
+    std::function<void(const std::string&)> select_;
+    std::function<void(const std::string&, bool)> tabHidden_;
+    std::optional<std::pair<std::string, glw::Point>> grab_;
+};
+
+class DesignMenuBar final : public glw::Widget {
+public:
+    DesignMenuBar(bool titleBar, std::function<void()> select) : titleBar_(titleBar), select_(std::move(select)) {
+        stack(*this, glw::Orientation::Horizontal);
+        setPadding({6, 3, 6, 3});
+        setAlignment(glw::Alignment::Stretch, glw::Alignment::Start);
+        setSizePolicy(glw::SizePolicy::Expanding, glw::SizePolicy::Fixed);
+    }
+    void setSelected(bool selected) {
+        selected_ = selected;
+        invalidatePaint();
+    }
+private:
+    void onPreviewMouse(glw::MouseEvent& event) override {
+        if (event.type == glw::MouseEventType::Press && event.button == glw::platform::MouseButton::Left) select_();
+    }
+    void paint(glw::PaintContext& context) override {
+        const auto& palette = context.ui.theme.palette;
+        const auto bounds = glw::Rect{0, 0, size().width, size().height};
+        context.painter.fillRoundedRect(bounds, 4, titleBar_ ? palette.titleBar : palette.layer);
+        context.painter.strokeRoundedRect(bounds.inflated(-0.5f), 4, 1, selected_ ? palette.accent : palette.border);
+    }
+    bool titleBar_;
+    bool selected_ = false;
+    std::function<void()> select_;
 };
 
 class PropertyGrid final : public glw::Widget {
@@ -404,9 +616,10 @@ public:
         auto scroll = std::make_unique<glw::ScrollArea>(glw::ScrollArea::Props{
             .horizontal = glw::ScrollBarPolicy::Auto, .fitViewport = true
         });
-        auto canvas = makeSurface({});
-        canvas_ = canvas.get();
-        scroll->setContent(std::move(canvas));
+        auto canvasHost = std::make_unique<glw::Widget>();
+        canvasHost_ = canvasHost.get();
+        canvasHost_->setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 0.0f));
+        scroll->setContent(std::move(canvasHost));
         setCenter(std::move(scroll));
 
         auto detailsPanel = std::make_unique<ToolPanelScroll>();
@@ -460,6 +673,8 @@ private:
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Line Edit"), Glyph::LineEdit);
             else if (type.type == "CheckBox")
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Check Box"), Glyph::CheckBox);
+            else if (type.type == "MenuBar")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Menu Bar"), Glyph::MenuBar);
             else
                 addPaletteItem(controls, {paletteDrag, type.type}, tr(type.type), type.type == "Button" ? Glyph::Button : Glyph::Control);
         }
@@ -468,6 +683,7 @@ private:
                 choice.value == LayoutKind::Horizontal ? Glyph::Horizontal : Glyph::Vertical;
             addPaletteItem(layouts, {layoutDrag, choice.key}, tr(choice.label), glyph);
         }
+        addPaletteItem(layouts, {dockDrag, {}}, tr("Dock Widget"), Glyph::Dock);
         auto scroll = std::make_unique<ToolPanelScroll>();
         scroll->setContent(std::move(palette));
         return scroll;
@@ -510,6 +726,7 @@ private:
     void select(std::string id) {
         selection_ = std::move(id);
         for (const auto& [key, item] : items_) item->setSelected(key == selection_);
+        for (const auto& [key, menu] : menus_) menu->setSelected(key == selection_);
         for (const auto& [key, surface] : surfaces_) surface->setSelected(key == selection_);
         deleteAction_->setEnabled(!selection_.empty());
         inspector_->selectItem(selection_);
@@ -524,7 +741,7 @@ private:
         const auto removal = candidate.remove(id);
         if (!item || !removal) return;
         const bool bound = callbacks_.hasBindings(*removal);
-        const bool containsItems = item->layout() && !item->layout()->items.empty();
+        const bool containsItems = item->layout() && (!item->layout()->items.empty() || !item->layout()->docks.empty());
         if (!bound && !containsItems) {
             deferDelete(id);
             return;
@@ -774,7 +991,7 @@ private:
             }
         }));
         const bool caption = control && (control->type == "Button" || control->type == "Label" || control->type == "CheckBox");
-        identity.addRow(caption ? tr("Text") : type ? tr("Title") : tr("Name"),
+        identity.addRow(caption ? tr("Text") : type || item->dock ? tr("Title") : tr("Name"),
                         std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
             .text = item->title, .onChanged = [this, id, type](const std::string& title) {
                 auto changed = form_;
@@ -783,13 +1000,17 @@ private:
                 edited->title = title;
                 if (!save(std::move(changed))) return;
                 inspector_->renameItem(*form_.find(id));
-                if (!type) return;
+                if (!type) {
+                    if (form_.find(id)->dock) refreshLater();
+                    return;
+                }
                 auto& view = *items_.at(id)->children().front();
                 if (type->setTitle) type->setTitle(view, title);
                 else refreshLater();
             }
         }));
-        slotFields(section(*body, "Slot", false).addContent(std::make_unique<PropertyGrid>()), *item);
+        if (item->dock) dockFields(*body, *item);
+        else slotFields(section(*body, "Slot", false).addContent(std::make_unique<PropertyGrid>()), *item);
         propertySection(*body, "Behavior").addRow(tr("Initially visible"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
             .checked = item->placement.visible, .onToggled = [this, id](bool value) {
                 auto changed = form_;
@@ -800,6 +1021,40 @@ private:
         if (type) controlFields(*body, *item, *control, *type);
         else layoutFields(*body, id, *item->layout());
         return body;
+    }
+
+    void dockFields(glw::Widget& body, const FormItem& item) {
+        auto& dock = propertySection(body, "Docking");
+        dock.addRow(tr("Hide tab bar"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
+            .checked = item.dock->tabBarHidden, .onToggled = [this, id = item.id](bool hidden) { setDockTabHidden(id, hidden); }}));
+        choiceField(dock, tr("Initial side"), item.dock->side, dockSides, [this, id = item.id](glw::DockSide side) {
+            auto changed = form_;
+            changed.find(id)->dock->side = side;
+            if (save(std::move(changed))) refreshLater();
+        });
+        dock.addRow(tr("Initial share (%)"), std::make_unique<glw::SpinBox>(glw::SpinBox::Props{
+            .value = double(item.dock->share) * 100, .minimum = 5, .maximum = 90,
+            .onChanged = [this, id = item.id](double percent) {
+                auto changed = form_;
+                changed.find(id)->dock->share = static_cast<float>(percent / 100);
+                if (save(std::move(changed))) refreshLater();
+            }
+        }));
+        dock.addRow(tr("Closable"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
+            .checked = item.dock->closable, .onToggled = [this, id = item.id](bool value) {
+                auto changed = form_;
+                changed.find(id)->dock->closable = value;
+                save(std::move(changed));
+            }
+        }));
+    }
+
+    void setDockTabHidden(const std::string& id, bool hidden) {
+        auto changed = form_;
+        auto* item = changed.find(id);
+        if (!item || item->dock->tabBarHidden == hidden) return;
+        item->dock->tabBarHidden = hidden;
+        if (save(std::move(changed))) refreshItemDetails(id);
     }
 
     void slotFields(PropertyGrid& body, const FormItem& item) {
@@ -916,7 +1171,33 @@ private:
     }
 
     void controlFields(glw::Widget& body, const FormItem& item, const Control& control, const ControlType& type) {
+        if (type.type == "MenuBar") {
+            const auto* windowMenu = form_.titleBarMenu();
+            propertySection(body, "Appearance").addRow(tr("Show in title bar"),
+                std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
+                    .checked = windowMenu && windowMenu->id == item.id,
+                    .onToggled = [this, id = item.id](bool enabled) {
+                        auto changed = form_;
+                        if (enabled) form_.forEachControl([&](const FormItem& other) {
+                            if (other.id != id && other.control()->type == "MenuBar" &&
+                                other.control()->properties["titleBar"].asBool())
+                                changed.find(other.id)->control()->properties.set("titleBar", false);
+                        });
+                        changed.find(id)->control()->properties.set("titleBar", enabled);
+                        if (save(std::move(changed))) refreshItemDetails(id);
+                    }}));
+            menuFields(body, item);
+            eventField(propertySection(body, "Events"), item.id, "Action Triggered");
+            return;
+        }
         auto& appearance = propertySection(body, "Appearance");
+        if (type.type == "Button") iconField(appearance, control.properties["icon"], [this, id = item.id](fg::Json icon) {
+            auto changed = form_;
+            if (auto* button = changed.find(id)) {
+                button->control()->properties.set("icon", std::move(icon));
+                if (save(std::move(changed))) refreshItemDetails(id);
+            }
+        });
         auto* axes = type.type == "LineChart" ? &propertySection(body, "Axes") : nullptr;
         const bool hasEvents = std::ranges::any_of(type.events, [](const ControlType::Event& event) { return !event.advanced; });
         auto* events = hasEvents ? &propertySection(body, "Events") : nullptr;
@@ -940,9 +1221,318 @@ private:
                 const std::string_view fieldKey = key;
                 if (fieldKey == "appearance" || fieldKey == "yMode" || fieldKey == "y2Mode") refreshItemDetails(id);
                 else refreshLater();
-            });
+            }, key == "color");
         }
         for (const auto& event : type.events) eventField(event.advanced ? *advanced : *events, item.id, event.name);
+    }
+
+    using MenuPath = std::vector<std::size_t>;
+
+    void iconField(PropertyGrid& fields, const fg::Json& icon, std::function<void(fg::Json)> apply) {
+        auto row = std::make_unique<glw::Widget>();
+        stack(*row, glw::Orientation::Horizontal);
+        const auto name = icon["name"].asString();
+        auto choose = std::make_shared<glw::Action>(tr("Choose SVG icon"), [this, apply] {
+            app_.showFileDialog({.kind = glw::platform::FileDialogKind::Open,
+                .title = translate(tr("Choose SVG icon")), .filters = {{"SVG", "svg"}}},
+                [this, alive = std::weak_ptr<int>(alive_), apply](glw::platform::FileDialogResult result) {
+                    if (alive.expired()) return;
+                    if (result.failed()) { error(*this, result.error); return; }
+                    if (result.files.empty()) return;
+                    const auto path = fg::file::path(result.files.front());
+                    std::ifstream input(path, std::ios::binary | std::ios::ate);
+                    const auto bytes = input.tellg();
+                    if (bytes <= 0 || bytes > 1024 * 1024) {
+                        glw::showMessage(*this, tr("Choose SVG icon"), tr("Choose a readable SVG file under 1 MiB."), {tr("Close")});
+                        return;
+                    }
+                    std::string svg(static_cast<std::size_t>(bytes), '\0');
+                    input.seekg(0);
+                    if (!input.read(svg.data(), static_cast<std::streamsize>(svg.size()))) {
+                        error(*this, result.files.front());
+                        return;
+                    }
+                    auto resource = fg::Json::object();
+                    resource.set("name", fg::file::utf8(path.filename()));
+                    resource.set("svg", std::move(svg));
+                    if (resourceIcon(resource).empty()) {
+                        glw::showMessage(*this, tr("Choose SVG icon"), tr("The file is not a valid SVG icon."), {tr("Close")});
+                        return;
+                    }
+                    apply(std::move(resource));
+                }, root() ? dynamic_cast<glw::Window*>(root()->host()) : nullptr);
+        });
+        auto image = resourceIcon(icon);
+        choose->setIcon(image.empty() ? fged::gl::studioIcon("open") : std::move(image));
+        row->add(std::make_unique<glw::ToolButton>(std::move(choose)));
+        auto label = std::make_unique<glw::Label>(glw::Label::Props{
+            .text = name.empty() ? tr("None") : glw::LocalizedText(name), .muted = name.empty(), .elide = true});
+        label->setStretch(1);
+        row->add(std::move(label));
+        if (!name.empty()) {
+            auto remove = std::make_shared<glw::Action>(tr("Remove icon"), [apply] { apply(fg::Json::object()); });
+            remove->setIcon(fged::gl::studioIcon("delete"));
+            row->add(std::make_unique<glw::ToolButton>(std::move(remove)));
+        }
+        fields.addRow(tr("Icon"), std::move(row));
+    }
+
+    const fg::Json& menuRows(const FormItem& item) const {
+        const auto& saved = item.control()->properties["menus"];
+        if (saved.isArray()) return saved;
+        return findControl(catalog_, "MenuBar").properties.front().initial;
+    }
+
+    fg::Json& editableMenus(FormItem& item) const {
+        auto& rows = item.control()->properties["menus"];
+        if (!rows.isArray()) rows = menuRows(item);
+        return rows;
+    }
+
+    static fg::Json* menuRow(fg::Json& rows, const MenuPath& path) {
+        fg::Json* entry = nullptr;
+        auto* level = &rows;
+        for (const auto index : path) {
+            if (!level->isArray() || index >= level->size()) return nullptr;
+            entry = &level->items()[index];
+            level = &(*entry)["items"];
+        }
+        return entry;
+    }
+
+    static bool hasMenuKey(const fg::Json& entries, const std::string& key) {
+        for (const auto& row : entries.items())
+            if (row["id"].asString() == key || hasMenuKey(row["items"], key)) return true;
+        return false;
+    }
+
+    void addMenuRow(const std::string& id, const MenuPath& path, std::string_view kind) {
+        auto changed = form_;
+        auto* item = changed.find(id);
+        if (!item || path.size() >= Form::maxDepth) return;
+        auto& menus = editableMenus(*item);
+        auto* parent = menuRow(menus, path);
+        if (!path.empty() && !parent) return;
+        auto& entries = parent ? (*parent)["items"] : menus;
+        if (!entries.isArray()) entries = fg::Json::array();
+        auto row = fg::Json::object();
+        if (!path.empty()) row.set("kind", std::string(kind));
+        if (kind == "action") {
+            std::size_t n = 1;
+            std::string key;
+            do { key = "action" + std::to_string(n++); } while (hasMenuKey(menus, key));
+            row.set("id", key);
+            row.set("text", "Action " + std::to_string(n - 1));
+        } else if (kind != "separator") {
+            row.set("text", path.empty() ? "Menu" : "Submenu");
+            row.set("items", fg::Json::array());
+        }
+        entries.push(std::move(row));
+        if (save(std::move(changed))) refreshItemDetails(id);
+    }
+
+    void removeMenuRow(const std::string& id, MenuPath path) {
+        auto changed = form_;
+        auto* item = changed.find(id);
+        if (!item || path.empty()) return;
+        auto& menus = editableMenus(*item);
+        const auto index = path.back();
+        path.pop_back();
+        auto* parent = menuRow(menus, path);
+        if (!path.empty() && !parent) return;
+        auto& entries = (parent ? (*parent)["items"] : menus).items();
+        if (index >= entries.size()) return;
+        entries.erase(entries.begin() + index);
+        if (save(std::move(changed))) refreshItemDetails(id);
+    }
+
+    void editMenuLabel(const std::string& id, const MenuPath& path) {
+        const auto* item = form_.find(id);
+        if (!item) return;
+        auto menus = menuRows(*item);
+        const auto* row = menuRow(menus, path);
+        if (!row) return;
+        const auto kind = (*row)["kind"].asString();
+        if (kind == "separator") {
+            glw::showMessage(*this, tr("Remove separator?"), {}, {tr("Remove"), tr("Cancel")},
+                [this, alive = std::weak_ptr<int>(alive_), id, path](auto choice) {
+                    if (!alive.expired() && choice == 0u) removeMenuRow(id, path);
+                });
+            return;
+        }
+        auto text = std::make_shared<std::string>((*row)["text"].asString());
+        auto edit = std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
+            .text = *text, .onChanged = [text](const std::string& value) { *text = value; }
+        });
+        edit->setMinimumSize({240, 0});
+        edit->selectAll();
+        glw::showDialog(*this, {.title = tr("Edit menu text"), .content = std::move(edit),
+            .buttons = {tr("Save"), tr("Cancel"), tr("Remove")},
+            .onClosed = [this, alive = std::weak_ptr<int>(alive_), id, path, text](auto choice) {
+                if (alive.expired()) return;
+                if (choice == 2u) {
+                    removeMenuRow(id, path);
+                } else if (choice == 0u && !text->empty()) {
+                    auto changed = form_;
+                    auto* item = changed.find(id);
+                    if (!item) return;
+                    if (auto* row = menuRow(editableMenus(*item), path)) {
+                        row->set("text", *text);
+                        if (save(std::move(changed))) refreshItemDetails(id);
+                    }
+                }
+            }});
+    }
+
+    std::vector<glw::MenuItem> designMenuItems(const std::string& id, const MenuPath& path, const fg::Json& menu) {
+        const auto edit = [this, id, alive = std::weak_ptr<int>(alive_)](MenuPath entry) {
+            return [this, id, entry = std::move(entry), alive] {
+                if (!alive.expired()) editMenuLabel(id, entry);
+            };
+        };
+        std::vector<glw::MenuItem> items;
+        const auto& entries = menu["items"];
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            const auto& entry = entries[i];
+            auto child = path;
+            child.push_back(i);
+            const auto kind = entry["kind"].asString("action");
+            if (kind == "submenu") {
+                items.push_back({.text = glw::LocalizedText(entry["text"].asString()), .items = designMenuItems(id, child, entry),
+                                 .icon = resourceIcon(entry["icon"])});
+            } else if (kind == "separator") {
+                items.push_back({.text = tr("Separator"), .onTriggered = edit(child)});
+            } else {
+                items.push_back({.text = glw::LocalizedText(entry["text"].asString()), .onTriggered = edit(child),
+                    .checked = entry["checkable"].asBool() ? std::optional{entry["checked"].asBool()} : std::nullopt,
+                    .icon = resourceIcon(entry["icon"])});
+            }
+        }
+        if (!items.empty()) items.push_back(glw::MenuItem::separatorItem());
+        items.push_back({.text = tr("Edit menu text"), .onTriggered = edit(path)});
+        if (path.size() < Form::maxDepth) {
+            const auto add = [this, id, path, &items](const char* label, const char* kind) {
+                items.push_back({.text = tr(label), .onTriggered = [this, id, path, kind, alive = std::weak_ptr<int>(alive_)] {
+                    if (!alive.expired()) addMenuRow(id, path, kind);
+                }});
+            };
+            add("Add action", "action");
+            add("Add separator", "separator");
+            add("Add submenu", "submenu");
+        }
+        return items;
+    }
+
+    std::unique_ptr<DesignMenuBar> designMenuView(const FormItem& item, bool titleBar) {
+        auto row = std::make_unique<DesignMenuBar>(titleBar, [this, id = item.id] {
+            if (selection_ != id) select(id);
+        });
+        auto bar = std::make_unique<glw::MenuBar>();
+        std::vector<glw::MenuItem> menus;
+        const auto& entries = menuRows(item);
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            menus.push_back({.text = glw::LocalizedText(entries[i]["text"].asString()), .items = designMenuItems(item.id, {i}, entries[i])});
+        bar->setMenus(std::move(menus));
+        bar->setAlignment(glw::Alignment::Start, glw::Alignment::Center);
+        if (!titleBar) {
+            auto handle = std::make_unique<DesignItem>(glw::DragData{formItemDrag, item.id},
+                [this, id = item.id] { canvasSelect(id); });
+            handle->setAlignment(glw::Alignment::Start, glw::Alignment::Center);
+            handle->setToolTip(tr("Drag to the layout"));
+            handle->add(std::make_unique<PaletteGlyph>(Glyph::MenuBar));
+            row->add(std::move(handle));
+        }
+        if (entries.size()) row->add(std::move(bar));
+        auto add = std::make_unique<glw::Button>("+", [this, id = item.id] { addMenuRow(id, {}, "menu"); });
+        add->setAlignment(glw::Alignment::Start, glw::Alignment::Center);
+        add->setToolTip(tr("Add menu"));
+        row->add(std::move(add));
+        if (titleBar) {
+            auto title = std::make_unique<glw::Label>(glw::Label::Props{
+                .text = glw::LocalizedText(form_.logic.name), .muted = true, .elide = true});
+            title->setAlignment(glw::Alignment::End, glw::Alignment::Center);
+            title->setStretch(1);
+            row->add(std::move(title));
+        }
+        row->setSelected(item.id == selection_);
+        menus_.emplace(item.id, row.get());
+        return row;
+    }
+
+    void menuFields(glw::Widget& body, const FormItem& item) {
+        auto& panel = section(body, "Menus");
+        auto add = std::make_shared<glw::Action>(tr("Add menu"), [this, id = item.id] { addMenuRow(id, {}, "menu"); });
+        add->setIcon(fged::gl::studioIcon("add"));
+        panel.addAction(std::move(add));
+        const auto& rows = menuRows(item);
+        for (std::size_t i = 0; i < rows.size(); ++i) menuRowFields(panel, item.id, {i}, rows[i]);
+    }
+
+    void menuRowFields(EditorSection& parent, const std::string& id, const MenuPath& path, const fg::Json& row) {
+        const auto kind = path.size() == 1 ? std::string("menu") : row["kind"].asString("action");
+        const auto title = kind == "separator" ? tr("Separator") : glw::LocalizedText(row["text"].asString());
+        auto& entry = parent.addContent(std::make_unique<EditorSection>(EditorSection::Props{.title = title, .expanded = true}));
+        auto remove = std::make_shared<glw::Action>(tr("Remove"), [this, id, path] { removeMenuRow(id, path); });
+        remove->setIcon(fged::gl::studioIcon("delete"));
+        entry.addAction(std::move(remove));
+        if (kind == "separator") return;
+        auto& fields = entry.addContent(std::make_unique<PropertyGrid>());
+        const auto edit = [this, id, path, section = &entry](const char* key, fg::Json value) {
+            auto changed = form_;
+            auto* item = changed.find(id);
+            if (!item) return;
+            auto& menus = editableMenus(*item);
+            auto* entry = menuRow(menus, path);
+            if (!entry) return;
+            const std::string_view field = key;
+            const auto text = value.asString();
+            if (field == "id" && (text.empty() || text == (*entry)["id"].asString() || hasMenuKey(menus, text))) return;
+            entry->set(key, std::move(value));
+            if (save(std::move(changed))) {
+                if (field == "text") section->setTitle(glw::LocalizedText(text));
+                if (field == "checkable" || field == "icon") refreshItemDetails(id);
+                else refreshLater();
+            }
+        };
+        const auto field = [&](const ControlType::Property& property) {
+            propertyField(fields, property, row[property.key], [edit, key = property.key](fg::Json value) {
+                edit(key, std::move(value));
+            });
+        };
+        field({"text", "Text", ""});
+        if (kind != "menu") {
+            field({"enabled", "Enabled", true});
+            iconField(fields, row["icon"], [edit](fg::Json icon) { edit("icon", std::move(icon)); });
+        }
+        if (kind == "action") {
+            field({"id", "Key", ""});
+            field({"checkable", "Checkable", false});
+            if (row["checkable"].asBool()) field({"checked", "Initially checked", false});
+            return;
+        }
+        const auto& children = row["items"];
+        for (std::size_t i = 0; i < children.size(); ++i) {
+            auto child = path;
+            child.push_back(i);
+            menuRowFields(entry, id, child, children[i]);
+        }
+        if (path.size() < Form::maxDepth) {
+            auto add = std::make_shared<glw::Action>(tr("Add menu item"));
+            add->setIcon(fged::gl::studioIcon("add"));
+            auto& button = entry.addAction(add);
+            add->setOnTriggered([this, id, path, &button] {
+                std::vector<glw::MenuItem> choices;
+                const auto choice = [&](const char* label, const char* type) {
+                    choices.push_back({.text = tr(label), .onTriggered = [this, id, path, type, alive = std::weak_ptr<int>(alive_)] {
+                        if (!alive.expired()) addMenuRow(id, path, type);
+                    }});
+                };
+                choice("Add action", "action");
+                choice("Add separator", "separator");
+                choice("Add submenu", "submenu");
+                glw::showMenu(button, {0, 0, button.size().width, button.size().height}, std::move(choices));
+            });
+        }
     }
 
     void dataFields(glw::Widget& body, const FormItem& item, ChartRows rows) {
@@ -1056,13 +1646,14 @@ private:
         });
     }
 
-    std::unique_ptr<glw::Widget> itemView(const FormItem& item) {
-        if (const auto* layout = item.layout()) {
-            auto surface = makeSurface(item.id);
-            surface->setStretch(1);
-            fillSurface(*surface, *layout);
-            return surface;
+    std::unique_ptr<glw::Widget> itemView(const FormItem& item, const FormItem* titleMenu, bool inDock) {
+        if (&item == titleMenu) {
+            auto placeholder = std::make_unique<glw::Widget>();
+            placeholder->setVisible(false);
+            return placeholder;
         }
+        if (const auto* layout = item.layout()) return layoutView(item.id, *layout, titleMenu, inDock);
+        if (item.control()->type == "MenuBar") return designMenuView(item, false);
         auto handle = std::make_unique<DesignItem>(glw::DragData{formItemDrag, item.id},
             [this, id = item.id] { canvasSelect(id); }, false);
         handle->setSelected(item.id == selection_);
@@ -1076,18 +1667,48 @@ private:
         return handle;
     }
 
-    void fillSurface(LayoutSurface& surface, const FormLayout& layout) {
-        buildLayout(surface, layout, [this](const FormItem& item) { return itemView(item); });
+    std::unique_ptr<glw::Widget> layoutView(const std::string& id, const FormLayout& layout,
+                                           const FormItem* titleMenu, bool inDock) {
+        auto dropSurface = std::make_unique<DockDropSurface>(form_, id,
+            [this](glw::DragData data, DropLocation where) { postDrop(std::move(data), std::move(where)); });
+        auto surface = makeSurface(id);
+        surface->setStretch(1);
+        if (id.empty()) canvas_ = surface.get();
+        buildLayout(*surface, layout, [this, titleMenu, inDock](const FormItem& item) {
+            return itemView(item, titleMenu, inDock);
+        });
         if (layout.kind != LayoutKind::Grid && layout.items.empty())
-            surface.setMinimumSize({layout.margins.horizontal() + 58, layout.margins.vertical() + 38});
+            surface->setMinimumSize({layout.margins.horizontal() + 58, layout.margins.vertical() + 38});
+        if (layout.docks.empty()) {
+            dropSurface->add(std::move(surface));
+            return dropSurface;
+        }
+        auto area = std::make_unique<DesignerDockArea>(
+            [this](const std::string& dockId) { canvasSelect(dockId); },
+            [this, alive = std::weak_ptr<int>(alive_)](const std::string& dockId, bool hidden) {
+                if (!alive.expired()) setDockTabHidden(dockId, hidden);
+            });
+        area->setStretch(1);
+        area->setCenter(std::move(surface));
+        for (const auto& dock : layout.docks) {
+            area->addPanel({.id = dock.id, .title = glw::LocalizedText(dock.title),
+                            .content = layoutView(dock.id, *dock.layout(), titleMenu, true),
+                            .closable = false, .animatePageChange = false},
+                            nullptr, dock.dock->side, dock.dock->share).setTabBarHidden(dock.dock->tabBarHidden);
+        }
+        if (inDock) dropSurface->add(frameNestedDockArea(std::move(area)));
+        else dropSurface->add(std::move(area));
+        return dropSurface;
     }
 
     void refresh() {
         items_.clear();
+        menus_.clear();
         surfaces_.clear();
-        surfaces_.emplace("", canvas_);
-        while (!canvas_->children().empty()) canvas_->removeChild(*canvas_->children().back());
-        fillSurface(*canvas_, form_.root);
+        while (!canvasHost_->children().empty()) canvasHost_->removeChild(*canvasHost_->children().back());
+        const auto* titleMenu = form_.titleBarMenu();
+        if (titleMenu) canvasHost_->add(designMenuView(*titleMenu, true));
+        canvasHost_->add(layoutView({}, form_.root, titleMenu, false));
         for (const auto& [key, surface] : surfaces_) surface->setSelected(key == selection_);
     }
 
@@ -1116,12 +1737,18 @@ private:
                                                      const std::string& parent, Inspector::DropPosition position) const {
         using Position = Inspector::DropPosition;
         const auto* source = data.format == formItemDrag ? form_.find(data.content) : nullptr;
-        if (!source && data.format != paletteDrag && data.format != layoutDrag) return {};
+        if (!source && data.format != paletteDrag && data.format != layoutDrag && data.format != dockDrag) return {};
         const auto* target = position == Position::Into ? form_.layout(row) : nullptr;
         DropLocation where{.container = target ? row : parent};
         const bool intoLayout = target != nullptr;
         if (!target) target = form_.layout(parent);
         if (!target) return {};
+        if (data.format == dockDrag)
+            return form_.canAddDock(where.container) ? std::optional{where} : std::nullopt;
+        if (source && source->dock)
+            return form_.canMove(source->id, where) ? std::optional{where} : std::nullopt;
+        if (!intoLayout)
+            if (const auto* sibling = form_.find(row); sibling && sibling->dock) return {};
         const auto valid = [&] { return source ? form_.canMove(source->id, where) : form_.canAdd(where); };
         if (target->kind == LayoutKind::Grid) {
             const auto* sourceParent = source ? form_.parentLayout(source->id) : nullptr;
@@ -1183,7 +1810,11 @@ private:
         const ControlType* type = nullptr;
         FormItem added;
         std::string prefix;
-        if (data.format == layoutDrag) {
+        if (data.format == dockDrag) {
+            prefix = "DockWidget";
+            added.content = FormLayout{.kind = LayoutKind::Vertical};
+            added.dock.emplace();
+        } else if (data.format == layoutDrag) {
             const auto kind = std::ranges::find(layoutChoices, data.content, &FormChoice<LayoutKind>::key);
             if (kind == layoutChoices.end()) return;
             prefix = kind->label;
@@ -1215,10 +1846,12 @@ private:
     Form& form_;
     const ControlCatalog& catalog_;
     DesignerCallbacks callbacks_;
+    glw::Widget* canvasHost_ = nullptr;
     LayoutSurface* canvas_ = nullptr;
     glw::ScrollArea* details_ = nullptr;
     Inspector* inspector_ = nullptr;
     std::map<std::string, DesignItem*> items_;
+    std::map<std::string, DesignMenuBar*> menus_;
     std::map<std::string, LayoutSurface*> surfaces_;
     std::map<std::string, bool> sectionOpen_;
     std::string selection_;

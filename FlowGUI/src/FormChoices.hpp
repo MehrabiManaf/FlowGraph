@@ -12,6 +12,12 @@ inline constexpr std::array layoutChoices{
     FormChoice{LayoutKind::Horizontal, "horizontal", "Horizontal"},
     FormChoice{LayoutKind::Vertical, "vertical", "Vertical"}
 };
+inline constexpr std::array dockSides{
+    FormChoice{glw::DockSide::End, "end", "End"},
+    FormChoice{glw::DockSide::Start, "start", "Start"},
+    FormChoice{glw::DockSide::Top, "top", "Top"},
+    FormChoice{glw::DockSide::Bottom, "bottom", "Bottom"}
+};
 inline constexpr std::array alignmentChoices{
     FormChoice<std::optional<glw::Alignment>>{std::nullopt, "automatic", "Automatic"},
     FormChoice<std::optional<glw::Alignment>>{glw::Alignment::Stretch, "stretch", "Stretch"},
