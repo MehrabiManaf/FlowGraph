@@ -139,6 +139,7 @@ private:
 Inspector::Inspector(std::function<void(const std::string&)> selected, std::function<void()> remove,
                      Destination destination, Drop drop)
     : remove_(std::move(remove)), destination_(std::move(destination)), drop_(std::move(drop)) {
+    setPadding(glw::Insets::all(6));
     setHeaderVisible(false);
     setDelegate(std::make_unique<InspectorDelegate>(
         [this](ItemCell& cell, glw::TreeNode node) { cell.bind(node, model_->id(node), model_->text(node)); },
@@ -183,8 +184,8 @@ void Inspector::renameItem(const FormItem& item) { model_->rename(item); }
 glw::Size Inspector::leastSize() const {
     const auto size = TreeView::leastSize();
     const auto& appearance = style();
-    return {std::max(size.width, appearance.columnWidth + 2 * appearance.inset),
-            std::max(size.height, 2 * appearance.rowHeight)};
+    return {std::max(size.width, appearance.columnWidth + 2 * appearance.inset + padding().horizontal()),
+            std::max(size.height, 2 * appearance.rowHeight + padding().vertical())};
 }
 
 void Inspector::onPreviewKey(glw::KeyEvent& event) {

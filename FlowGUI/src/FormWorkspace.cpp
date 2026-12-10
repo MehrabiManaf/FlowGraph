@@ -5,6 +5,7 @@
 #include "PersianCatalog.hpp"
 #include <FlowGraphGLEditor/Icons.hpp>
 #include <FlowGraphGLEditor/Studio.hpp>
+#include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
 #include <GLWidgets/Widgets/Docking.hpp>
@@ -46,6 +47,29 @@ fged::gl::StudioOptions editorOptions() {
     options.organization = "FlowGUI";
     options.settingsName = "Graph Editor";
     return options;
+}
+
+class WorkspaceMenuBar final : public glw::MenuBar {
+public:
+    WorkspaceMenuBar() { setPadding({5, 0, 13, 0}); }
+
+private:
+    void paint(glw::PaintContext& context) override {
+        MenuBar::paint(context);
+        const auto& palette = context.ui.theme.palette;
+        const float x = rightToLeft() ? 6.0f : size().width - 6.0f;
+        const float inset = size().height * 0.2f;
+        context.painter.drawLine({x, inset}, {x, size().height - inset}, 1.0f,
+                                 glw::mix(palette.border, palette.mutedText, 0.45f));
+    }
+};
+
+void useWorkspaceMenuBar(glw::Window& window) {
+    auto* frame = window.frame();
+    if (!frame || dynamic_cast<WorkspaceMenuBar*>(frame->menuBar())) return;
+    auto menu = std::make_unique<WorkspaceMenuBar>();
+    if (auto* old = frame->menuBar()) menu->setMenus(old->menus());
+    window.setMenuBar(std::move(menu), glw::MenuBarPlacement::TitleBar);
 }
 
 class DocumentPage final : public glw::MajorTabPage {
@@ -396,7 +420,7 @@ public:
         auto strip = group->makeStrip();
         auto& window = app_.openWindow({.title = tr("FlowStudio"), .size = normalSize_}, std::move(tabs));
         window.frame()->titleBar().setCenter(std::move(strip));
-        window.setMenuBar(std::make_unique<glw::MenuBar>(), glw::MenuBarPlacement::TitleBar);
+        useWorkspaceMenuBar(window);
         try {
             setDocument(std::move(form), path, *group);
         } catch (...) {
@@ -495,6 +519,7 @@ private:
         auto* logicWindow = document_->logic().window();
         for (auto* view : {designerWindow, logicWindow}) {
             if (!view) continue;
+            useWorkspaceMenuBar(*view);
             view->setOnCloseRequested([this, alive = std::weak_ptr<int>(alive_), view] {
                 if (alive.expired()) return true;
                 if (document_->split()) {

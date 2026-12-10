@@ -91,6 +91,12 @@ double finite(double value) {
     return value;
 }
 
+std::string checkedSliceName(std::string name) {
+    if (name.empty() || name.find_first_of("\x1d\x1e\x1f") != std::string::npos)
+        throw fg::ScriptError("Each pie slice level needs a nonempty name.");
+    return name;
+}
+
 std::vector<glw::ChartPoint> numberedPoints(const std::vector<double>& values) {
     std::vector<glw::ChartPoint> points;
     points.reserve(values.size());
@@ -410,7 +416,12 @@ public:
     }
     void changeValue(const std::string& id, double value) {
         const auto found = std::ranges::find(values_, id, &Slice::id);
-        if (found == values_.end() || found->value == value) return;
+        if (found == values_.end()) {
+            values_.push_back({id, id, value, {}, {}});
+            setSlices(pieTree(values_));
+            return;
+        }
+        if (found->value == value) return;
         found->value = value;
         if (found->parent.empty()) {
             for (std::size_t i = 0; i < sliceCount(); ++i) {
@@ -418,6 +429,32 @@ public:
             }
         }
         setSlices(pieTree(values_));
+    }
+    void setSlice(std::span<const std::string> path, double value) {
+        std::string parent;
+        bool added = false;
+        for (const auto& name : path) {
+            const auto sibling = [&](const Slice& slice) { return slice.parent == parent; };
+            auto found = std::ranges::find_if(values_, [&](const Slice& slice) { return sibling(slice) && slice.id == name; });
+            if (found == values_.end())
+                found = std::ranges::find_if(values_, [&](const Slice& slice) { return sibling(slice) && slice.label == name; });
+            if (found != values_.end()) {
+                parent = found->id;
+                continue;
+            }
+            std::string id = name;
+            for (int suffix = 2; std::ranges::find(values_, id, &Slice::id) != values_.end(); ++suffix)
+                id = name + "#" + std::to_string(suffix);
+            values_.push_back({id, name, 0, {}, parent});
+            parent = std::move(id);
+            added = true;
+        }
+        if (added) {
+            std::ranges::find(values_, parent, &Slice::id)->value = value;
+            setSlices(pieTree(values_));
+        } else {
+            changeValue(parent, value);
+        }
     }
     void changeValues(const std::vector<std::pair<std::string, double>>& values) {
         auto next = values_;
@@ -574,8 +611,12 @@ ControlType pieType() {
                 return Data{std::move(values), std::move(tree)};
             }, replace);
             commands.validated("Set Slice Value", {"Key", "Value"}, +[](std::string key, double value) {
-                return std::pair{std::move(key), finite(value)};
+                return std::pair{checkedSliceName(std::move(key)), finite(value)};
             }, +[](FormPieChart& chart, std::pair<std::string, double> data) { chart.changeValue(data.first, data.second); });
+            if (id.empty()) {
+                reg.mutableFunction("FormPieChart.Set Slice Value")->userCreatable = false;
+                reg.markDirty();
+            }
             commands.add("Set Focus", {"Key"}, +[](FormPieChart& chart, std::string id) { chart.drillTo(std::move(id)); });
             commands.add("Go Up", {}, +[](FormPieChart& chart) { chart.zoomOut(); });
         },
@@ -586,17 +627,52 @@ ControlType pieType() {
         .targetType = "FormPieChart", .targetLabel = "Pie", .target = makeTarget<TypedControlReference<FormPieChart>>};
 }
 
-fg::NodeDef batchNode(const char* id, const char* title, const char* target, const char* inputType, const char* doc) {
+fg::NodeDef chartCommand(const char* id, const char* title, const char* target, const char* doc) {
     fg::NodeDef node;
     node.id = id;
     node.title = title;
     node.category = std::string("Charts|") + target;
     node.doc = doc;
     node.pins = {fg::execIn(), fg::execOut(), fg::modifies(fg::dataIn("Target", target))};
-    node.customInputs = true;
-    node.customInputType = inputType;
     node.mutatesFirstInput = true;
     return node;
+}
+
+fg::NodeDef batchNode(const char* id, const char* title, const char* target, const char* inputType, const char* doc) {
+    auto node = chartCommand(id, title, target, doc);
+    node.customInputs = true;
+    node.customInputType = inputType;
+    return node;
+}
+
+void registerSetSlice(fg::Registry& registry) {
+    auto node = chartCommand("m:FormPieChart.Set Slice", "Set Slice", "FormPieChart",
+        "Adds or updates a pie slice. In Details, increase Path Levels to add a name pin for each nested level.");
+    node.keywords = "pie slice value add update category nested drill";
+    node.pins.push_back(fg::dataIn("Level 1", "string"));
+    node.pins.push_back(fg::dataIn("Value", "float"));
+    node.settings.push_back({.key = "levels", .label = "Path Levels", .kind = fg::NodeSetting::Kind::Count,
+                             .def = "1", .min = 1, .max = Form::maxDepth});
+    node.dynamicPins = [](const fg::Node& graphNode, const fg::NodeBuildCtx&, std::vector<fg::PinDef>& pins) {
+        const auto text = graphNode.prop("levels", "1");
+        int levels = 1;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), levels);
+        if (error != std::errc{} || end != text.data() + text.size()) return;
+        levels = std::clamp(levels, 1, Form::maxDepth);
+        for (int level = 2; level <= levels; ++level)
+            pins.insert(pins.end() - 1, fg::dataIn("Level " + std::to_string(level), "string"));
+    };
+    node.run = [](fg::NodeCtx& context) {
+        const auto target = context.registry().unwrap<TypedControlReference<FormPieChart>>(context.in(0));
+        if (!target) throw fg::ScriptError("Connect a pie chart to Target.");
+        const auto last = context.node().dataIn.size() - 1;
+        std::vector<std::string> path;
+        path.reserve(last - 1);
+        for (std::size_t i = 1; i < last; ++i) path.push_back(checkedSliceName(context.inString(i)));
+        const double value = finite(context.inFloat(last));
+        target->update<FormPieChart>([path = std::move(path), value](FormPieChart& chart) { chart.setSlice(path, value); });
+    };
+    registry.addNode(std::move(node));
 }
 
 void registerChartBatches(fg::Registry& registry) {
@@ -712,6 +788,7 @@ void registerFormNodes(fg::Registry& reg) {
         }, {"Text"});
     for (const auto& control : standardControls())
         control.operations(reg, {}, nullptr, {});
+    registerSetSlice(reg);
     registerChartBatches(reg);
     reg.addFunction("Charts.Theme Color", [](std::int64_t index) {
         if (index < 0) throw fg::ScriptError("Theme color index must be nonnegative.");

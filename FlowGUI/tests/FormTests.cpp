@@ -186,6 +186,51 @@ void checkControlDashboard(const std::string& path) {
     check(pie.focus() == std::vector<std::size_t>{0}, "renaming and reordering a slice must preserve its focused identity");
 }
 
+void checkSetSlice() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    auto properties = fg::Json::parse(R"({"slices":[{"id":"primary","label":"Cat1","value":2,"color":"#E08020"}]})");
+    form.root.items = {{.id = "Pie", .content = Control{"PieChart", std::move(properties)}}};
+    auto& graph = form.logic.addEventGraph();
+    auto previous = graph.addNode("event:Form.Opened").id;
+    const auto target = graph.addNode("hostvar:Pie").id;
+    const auto set = [&](std::initializer_list<std::string> names, double value) {
+        auto& slice = graph.addNode("m:FormPieChart.Set Slice");
+        slice.props["levels"] = std::to_string(names.size());
+        int level = 1;
+        for (const auto& name : names) slice.defaults["Level " + std::to_string(level++)] = name;
+        slice.defaults["Value"] = value;
+        graph.connections.push_back({previous, "Then", slice.id, "In"});
+        graph.connections.push_back({target, "Value", slice.id, "Target"});
+        previous = slice.id;
+    };
+    set({"Cat1"}, 20);
+    set({"Cat1", "Shared"}, 5);
+    set({"Cat2", "Shared"}, 8);
+    set({"Cat1", "Shared"}, 12);
+    set({"Cat2", "Other", "Deep"}, 3);
+    auto& legacy = graph.addNode("m:FormPieChart.Set Slice Value");
+    legacy.defaults["Key"] = "Legacy";
+    legacy.defaults["Value"] = 4.0;
+    graph.connections.push_back({previous, "Then", legacy.id, "In"});
+    graph.connections.push_back({target, "Value", legacy.id, "Target"});
+
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> executor;
+    auto view = makeFormView(form, {}, {}, queue.dispatcher(), &executor);
+    auto& pie = dynamic_cast<glw::PieChart&>(*view->children().front());
+    executor.lock()->postEvent("Form.Opened");
+    queue.applyNext();
+    check(pie.sliceCount() == 1 && pie.slice(0).id == "primary" && pie.slice(0).value == 20 && pie.slice(0).color,
+          "Set Slice must update a root slice by name and keep its original identity and color");
+    for (int i = 0; i < 5; ++i) queue.applyNext();
+    check(pie.sliceCount() == 3 && pie.slice(0).children.size() == 1 && pie.slice(0).children[0].value == 12 &&
+          pie.slice(1).children.size() == 2 && pie.slice(1).children[0].value == 8 &&
+          pie.slice(1).children[1].children.size() == 1 && pie.slice(1).children[1].children[0].value == 3 &&
+          pie.slice(2).id == "Legacy" && pie.slice(2).value == 4,
+          "Nested Set Slice paths must create parents and update same-named children independently");
+}
+
 void checkReusableTargets() {
     using namespace flowgui;
     Form form;
@@ -367,6 +412,7 @@ int main(int argc, char** argv) {
         check(argc == 6, "expected the plugin directory and the dashboard examples");
         checkTrackSizing();
         checkControlDashboard(argv[4]);
+        checkSetSlice();
         checkReusableTargets();
         checkDeletedTarget();
         checkAppendSinglePoint();
