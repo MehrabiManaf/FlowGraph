@@ -2,6 +2,7 @@
 #include "Form.hpp"
 #include "FormLayoutView.hpp"
 #include <FlowGraph/Intellisense.hpp>
+#include <GLWidgets/Charts/BarChart.hpp>
 #include <GLWidgets/Charts/LineChart.hpp>
 #include <GLWidgets/Charts/PieChart.hpp>
 #include <GLWidgets/Charts/TreeMap.hpp>
@@ -633,6 +634,79 @@ void checkChartDecorationAndColors() {
           (line.series()[0]->props().color == blue || line.series()[0]->props().color == green),
           "Random Theme Color must return the RGB value of an entry from the current palette");
 }
+
+void checkChartGetters() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {
+        {.id = "Bars", .content = Control{"BarChart", fg::Json::parse(
+            R"({"barLayout":1,"categories":["North"],"series":[{"id":"Sales","values":[2]}]})")}},
+        {.id = "Pie", .content = Control{"PieChart"}},
+        {.id = "Tiles", .content = Control{"TreeMap", fg::Json::parse(R"({"tiles":[{"id":"A","value":9}]})")}},
+        {.id = "Line", .content = Control{"LineChart", fg::Json::parse(R"({"series":[{"id":"Series","values":[1,2,3]}]})")}},
+        {.id = "PieCount", .content = Control{"Label"}},
+        {.id = "BarValue", .content = Control{"Label"}},
+        {.id = "TileValue", .content = Control{"Label"}},
+        {.id = "PointCount", .content = Control{"Label"}}
+    };
+    auto& graph = form.logic.addEventGraph();
+    const auto opened = graph.addNode("event:Form.Opened").id;
+    const auto bar = graph.addNode("hostvar:Bars").id;
+    const auto pie = graph.addNode("hostvar:Pie").id;
+    const auto tiles = graph.addNode("hostvar:Tiles").id;
+    const auto line = graph.addNode("hostvar:Line").id;
+
+    auto& array = graph.addNode("array.make");
+    array.props["count"] = "1";
+    array.defaults["[0]"] = 17.0;
+    const auto values = array.id;
+    auto& series = graph.addNode("m:FormBarChart.Set Series Values");
+    series.defaults["Series"] = "Sales";
+    const auto setBars = series.id;
+    auto& slice = graph.addNode("m:FormPieChart.Set Slice");
+    slice.defaults = {{"Level 1", "New"}, {"Value", 8.0}};
+    const auto setPie = slice.id;
+    auto& category = graph.addNode("m:FormBarChart.Add Category");
+    category.defaults = {{"Category", "South"}, {"Value", 23.0}};
+    const auto addCategory = category.id;
+    graph.connections = {{opened, "Then", setBars, "In"}, {bar, "Value", setBars, "Target"},
+                         {values, "Array", setBars, "Values"}, {setBars, "Then", addCategory, "In"},
+                         {bar, "Value", addCategory, "Target"}, {addCategory, "Then", setPie, "In"}, {pie, "Value", setPie, "Target"}};
+
+    auto previous = setPie;
+    const auto readIntoLabel = [&](const char* method, fg::NodeId target, const char* label,
+                                   std::map<std::string, fg::Value> defaults = {}) {
+        auto& getter = graph.addNode(method);
+        for (auto& [key, value] : defaults) getter.defaults.emplace(key, std::move(value));
+        const auto query = getter.id;
+        const auto text = graph.addNode(std::string("hostvar:") + label).id;
+        const auto update = graph.addNode("m:FormLabel.Set Text").id;
+        graph.connections.insert(graph.connections.end(),
+            {{previous, "Then", query, "In"}, {target, "Value", query, "Target"}, {query, "Then", update, "In"},
+             {query, "Result", update, "Text"}, {text, "Value", update, "Target"}});
+        previous = update;
+    };
+    readIntoLabel("m:FormPieChart.Get Slice Count", pie, "PieCount");
+    readIntoLabel("m:FormBarChart.Get Bar Value", bar, "BarValue", {{"Series", "Sales"}, {"Category Index", 1}});
+    readIntoLabel("m:FormTreeMap.Get Tile Value", tiles, "TileValue", {{"Key", "A"}});
+    readIntoLabel("m:FormLineChart.Get Point Count", line, "PointCount", {{"Series", "Series"}});
+
+    form.save("ChartGetters-roundtrip.flowui");
+    const auto restored = Form::load("ChartGetters-roundtrip.flowui", standardControls());
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &worker);
+    const auto& bars = dynamic_cast<const glw::BarChart&>(*view->children()[0]);
+    check(bars.layout() == glw::BarLayout::Stacked && bars.category(0).source == "North" && bars.value(0, 0) == 2,
+          "the authored BarChart must retain its layout, categories and initial series values");
+    worker.lock()->postEvent("Form.Opened");
+    for (int i = 0; i < 11; ++i) queue.applyNext();
+    check(bars.categoryCount() == 2 && bars.category(1).source == "South" && bars.value(0, 0) == 17,
+          "adding a category must keep the earlier values and use the first series by default");
+    const auto text = [&](std::size_t index) { return dynamic_cast<const glw::Label&>(*view->children()[index]).text().source; };
+    check(text(4) == "1" && text(5) == "23.0" && text(6) == "9.0" && text(7) == "3",
+          "chart getter outputs must reflect the data, including mutations queued just before the read");
+}
 }
 
 int main(int argc, char** argv) {
@@ -649,6 +723,7 @@ int main(int argc, char** argv) {
         checkDeletedTarget();
         checkAppendSinglePoint();
         checkChartDecorationAndColors();
+        checkChartGetters();
         auto form = Form::load(argv[5], standardControls());
         check(form.heartbeatHz == 1.0, "forms without heartbeat settings use the default frequency");
         form.heartbeatHz = 2.5;

@@ -23,6 +23,7 @@ namespace glw {
 class Application;
 class Window;
 class Widget;
+struct MenuItem;
 }
 
 namespace fged::gl {
@@ -44,6 +45,7 @@ struct EmbeddedHost {
     glw::Widget* page = nullptr;
     // A host-owned run. The host attaches the debugger when it opens its preview.
     std::optional<EmbeddedPreview> preview;
+    std::function<void()> appearanceChanged;
 };
 
 struct StudioOptions {
@@ -63,6 +65,8 @@ struct StudioOptions {
     std::function<void(const std::string&)> onProjectPath;  // a successfully opened or saved script
     // Add a File menu command to return to the host's project browser. A page host handles its own save and close.
     std::function<void()> onProjectBrowserRequested;
+    // Use FlowGraph Studio's appearance preferences while keeping this editor's own layout settings.
+    bool sharedAppearance = false;
 };
 
 // Apply the same saved appearance and language to a host before opening its own windows.
@@ -90,6 +94,7 @@ public:
     void runScript();
     void openProfiler();
     void refreshProfileTarget();
+    std::vector<glw::MenuItem> appearanceMenu();
     void whenSaved(std::function<void()> then);
     bool isAttached() const;
     bool attach(std::shared_ptr<fg::AsyncExecutor> target);

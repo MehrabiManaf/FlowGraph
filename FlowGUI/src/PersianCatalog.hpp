@@ -165,6 +165,14 @@ inline constexpr const char persianCatalog[] = R"flowgui(
     "Automatic": ["Automatic", "\u062e\u0648\u062f\u06a9\u0627\u0631"],
 )flowgui"
 R"flowgui(
+    "Bar Chart": ["Bar Chart", "\u0646\u0645\u0648\u062f\u0627\u0631 \u0645\u06cc\u0644\u0647\u200c\u0627\u06cc"],
+    "Bar layout": ["Bar layout", "\u0686\u06cc\u062f\u0645\u0627\u0646 \u0645\u06cc\u0644\u0647\u200c\u0647\u0627"],
+    "Grouped": ["Grouped", "\u06af\u0631\u0648\u0647\u200c\u0628\u0646\u062f\u06cc\u200c\u0634\u062f\u0647"],
+    "Stacked": ["Stacked", "\u0627\u0646\u0628\u0627\u0634\u062a\u0647"],
+    "Percent": ["Percent", "\u062f\u0631\u0635\u062f\u06cc"],
+    "Categories": ["Categories", "\u062f\u0633\u062a\u0647\u200c\u0647\u0627"],
+    "Orientation": ["Orientation", "\u062c\u0647\u062a"],
+    "\"First\", \"Second\"": ["\"First\", \"Second\"", "\"\u0627\u0648\u0644\", \"\u062f\u0648\u0645\""],
     "Hide tab bar": ["Hide tab bar", "\u067e\u0646\u0647\u0627\u0646 \u06a9\u0631\u062f\u0646 \u0646\u0648\u0627\u0631 \u062a\u0628"],
     "Add menu item": ["Add menu item", "\u0627\u0641\u0632\u0648\u062f\u0646 \u0622\u06cc\u062a\u0645 \u0645\u0646\u0648"],
     "Choose SVG icon": ["Choose SVG icon", "\u0627\u0646\u062a\u062e\u0627\u0628 \u0622\u06cc\u06a9\u0648\u0646 SVG"],

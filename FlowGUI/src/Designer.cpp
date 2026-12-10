@@ -60,7 +60,7 @@ private:
     }
 };
 
-enum class Glyph { Control, Button, Label, LineEdit, CheckBox, MenuBar, Dock, LineChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
+enum class Glyph { Control, Button, Label, LineEdit, CheckBox, MenuBar, Dock, LineChart, BarChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
 
 struct ChartRows {
     const char* key;
@@ -131,6 +131,13 @@ private:
             painter.drawPolyline(points, 1.7f, accent);
             break;
         }
+        case Glyph::BarChart:
+            painter.drawLine({3, 3}, {3, 17}, 1.4f, ink);
+            painter.drawLine({3, 17}, {17, 17}, 1.4f, ink);
+            painter.fillRoundedRect({5, 10, 3, 5}, 1, accent);
+            painter.fillRoundedRect({9, 5, 3, 10}, 1, accent);
+            painter.fillRoundedRect({13, 8, 3, 7}, 1, accent);
+            break;
         case Glyph::PieChart:
             painter.fillArc({10, 10}, 0, 7, 0, 4.71f, 0.65f, ink);
             painter.fillArc({10, 10}, 0, 7, 4.71f, 1.57f, 0.65f, accent);
@@ -485,7 +492,8 @@ private:
                 select_(id);
             } else if (event.button == glw::platform::MouseButton::Right) {
                 glw::showContextMenu(*this, event.position, {{.text = tr("Hide tab bar"),
-                    .onTriggered = [tabHidden = tabHidden_, id] { tabHidden(id, true); }}});
+                    .onTriggered = [tabHidden = tabHidden_, id] { tabHidden(id, true); },
+                    .icon = fged::gl::studioIcon("tabbar-hide")}});
             }
             return;
         }
@@ -625,7 +633,7 @@ public:
         auto detailsPanel = std::make_unique<ToolPanelScroll>();
         details_ = detailsPanel.get();
         details_->setPadding(glw::Insets::all(8));
-        auto& palette = addPanel({.id = "form-palette", .title = tr("Palette"), .content = makePalette(), .closable = false},
+        auto& palette = addPanel({.id = "form-palette", .title = tr("Palette"), .content = makePalette()},
                                  center(), glw::DockSide::Start, 0.17f);
         auto inspector = std::make_unique<Inspector>(
             [this](const std::string& id) { select(id); }, [this] { requestDelete(); },
@@ -634,9 +642,9 @@ public:
             },
             [this](glw::DragData data, DropLocation where) { postDrop(std::move(data), std::move(where)); });
         inspector_ = inspector.get();
-        addPanel({.id = "form-inspector", .title = tr("Inspector"), .content = std::move(inspector), .closable = false},
+        addPanel({.id = "form-inspector", .title = tr("Inspector"), .content = std::move(inspector)},
                  &palette, glw::DockSide::Bottom, 0.48f);
-        addPanel({.id = "form-details", .title = tr("Details"), .content = std::move(detailsPanel), .closable = false},
+        addPanel({.id = "form-details", .title = tr("Details"), .content = std::move(detailsPanel)},
                  center(), glw::DockSide::End, 0.32f);
         deleteAction_ = std::make_shared<glw::Action>(tr("Delete Item"), [this, alive = std::weak_ptr<int>(alive_)] {
             if (!alive.expired()) requestDelete();
@@ -663,6 +671,8 @@ private:
         for (const auto& type : catalog_) {
             if (type.type == "LineChart")
                 addPaletteItem(charts, {paletteDrag, type.type}, tr("Line Chart"), Glyph::LineChart);
+            else if (type.type == "BarChart")
+                addPaletteItem(charts, {paletteDrag, type.type}, tr("Bar Chart"), Glyph::BarChart);
             else if (type.type == "PieChart")
                 addPaletteItem(charts, {paletteDrag, type.type}, tr("Pie Chart"), Glyph::PieChart);
             else if (type.type == "TreeMap")
@@ -1144,21 +1154,25 @@ private:
         } else {
             const bool color = std::string_view(field.key) == "color";
             const bool values = std::string_view(field.key) == "values";
+            const bool categories = std::string_view(field.key) == "categories";
             const bool key = std::string_view(field.key) == "id";
             auto text = current.asString();
-            if (values && current.isArray()) {
+            if ((values || categories) && current.isArray()) {
                 text = current.dump(0);
                 text = text.substr(1, text.size() - 2);
             }
             auto editor = std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
-                .text = std::move(text), .placeholder = color ? glw::LocalizedText("#RRGGBB") : values ? glw::LocalizedText("1, 2, 3") : glw::LocalizedText{},
-                .onChanged = [apply, color, values, key, chartColor](const std::string& text) {
+                .text = std::move(text), .placeholder = color ? glw::LocalizedText("#RRGGBB") :
+                    values ? glw::LocalizedText("1, 2, 3") : categories ? tr("\"First\", \"Second\"") : glw::LocalizedText{},
+                .onChanged = [apply, color, values, categories, key, chartColor](const std::string& text) {
                     if (key) return;
                     if (color && !validColor(text, chartColor)) return;
-                    if (values) {
+                    if (values || categories) {
                         fg::Json array;
                         try { array = fg::Json::parse("[" + text + "]"); } catch (const std::exception&) { return; }
-                        if (std::ranges::any_of(array.items(), [](const fg::Json& value) { return !value.isNumber() || !std::isfinite(value.asFloat()); })) return;
+                        if (std::ranges::any_of(array.items(), [categories](const fg::Json& value) {
+                            return categories ? !value.isString() : !value.isNumber() || !std::isfinite(value.asFloat());
+                        })) return;
                         apply(std::move(array));
                     } else apply(text);
                 },
@@ -1201,7 +1215,7 @@ private:
         auto* axes = type.type == "LineChart" ? &propertySection(body, "Axes") : nullptr;
         const bool hasEvents = std::ranges::any_of(type.events, [](const ControlType::Event& event) { return !event.advanced; });
         auto* events = hasEvents ? &propertySection(body, "Events") : nullptr;
-        if (type.type == "LineChart") dataFields(body, item, seriesRows);
+        if (type.type == "LineChart" || type.type == "BarChart") dataFields(body, item, seriesRows);
         else if (type.type == "PieChart") dataFields(body, item, sliceRows);
         else if (type.type == "TreeMap") dataFields(body, item, tileRows);
         const bool hasAdvanced = std::ranges::any_of(type.properties, &ControlType::Property::advanced) ||
@@ -1227,6 +1241,14 @@ private:
     }
 
     using MenuPath = std::vector<std::size_t>;
+
+    static glw::Icon menuItemIcon(std::string_view kind) {
+        if (kind == "separator") return glw::Icon::fromPainter([](glw::paint::Painter& painter, const glw::Rect& rect, glw::Color ink) {
+            painter.drawLine({rect.x + rect.width * 0.2f, rect.center().y},
+                             {rect.right() - rect.width * 0.2f, rect.center().y}, 1.5f, ink);
+        });
+        return fged::gl::studioIcon(kind == "submenu" ? "open-function" : "add");
+    }
 
     void iconField(PropertyGrid& fields, const fg::Json& icon, std::function<void(fg::Json)> apply) {
         auto row = std::make_unique<glw::Widget>();
@@ -1401,7 +1423,7 @@ private:
                 items.push_back({.text = glw::LocalizedText(entry["text"].asString()), .items = designMenuItems(id, child, entry),
                                  .icon = resourceIcon(entry["icon"])});
             } else if (kind == "separator") {
-                items.push_back({.text = tr("Separator"), .onTriggered = edit(child)});
+                items.push_back({.text = tr("Separator"), .onTriggered = edit(child), .icon = menuItemIcon("separator")});
             } else {
                 items.push_back({.text = glw::LocalizedText(entry["text"].asString()), .onTriggered = edit(child),
                     .checked = entry["checkable"].asBool() ? std::optional{entry["checked"].asBool()} : std::nullopt,
@@ -1409,12 +1431,12 @@ private:
             }
         }
         if (!items.empty()) items.push_back(glw::MenuItem::separatorItem());
-        items.push_back({.text = tr("Edit menu text"), .onTriggered = edit(path)});
+        items.push_back({.text = tr("Edit menu text"), .onTriggered = edit(path), .icon = fged::gl::studioIcon("rename")});
         if (path.size() < Form::maxDepth) {
             const auto add = [this, id, path, &items](const char* label, const char* kind) {
                 items.push_back({.text = tr(label), .onTriggered = [this, id, path, kind, alive = std::weak_ptr<int>(alive_)] {
                     if (!alive.expired()) addMenuRow(id, path, kind);
-                }});
+                }, .icon = menuItemIcon(kind)});
             };
             add("Add action", "action");
             add("Add separator", "separator");
@@ -1525,7 +1547,7 @@ private:
                 const auto choice = [&](const char* label, const char* type) {
                     choices.push_back({.text = tr(label), .onTriggered = [this, id, path, type, alive = std::weak_ptr<int>(alive_)] {
                         if (!alive.expired()) addMenuRow(id, path, type);
-                    }});
+                    }, .icon = menuItemIcon(type)});
                 };
                 choice("Add action", "action");
                 choice("Add separator", "separator");
@@ -1575,7 +1597,8 @@ private:
             };
             const auto add = [&](const ControlType::Property& field) {
                 propertyField(fields, field, row[field.key],
-                    [change, column = field.key](fg::Json value) { change(column, std::move(value)); }, true);
+                    [change, column = field.key](fg::Json value) { change(column, std::move(value)); },
+                    item.control()->type != "BarChart");
             };
             add({"id", "Key", ""});
             add({"label", "Label", ""});
@@ -1603,11 +1626,13 @@ private:
                     .onChanged = [change, parents = std::move(parents)](std::size_t index) { change("parent", parents[index]); }
                 }));
             } else {
-                add({"mode", "Drawing mode", 0, {"Line", "Area", "Steps"}});
-                add({"markers", "Markers", true});
                 add({"values", "Initial values", ""});
-                add({"secondAxis", "Second Y axis", false});
-                add({"capacity", "Point limit", 0, {}, 0, 1000000});
+                if (item.control()->type == "LineChart") {
+                    add({"mode", "Drawing mode", 0, {"Line", "Area", "Steps"}});
+                    add({"markers", "Markers", true});
+                    add({"secondAxis", "Second Y axis", false});
+                    add({"capacity", "Point limit", 0, {}, 0, 1000000});
+                }
             }
             add({"color", "Color", ""});
             entry.addContent(std::make_unique<glw::Button>(tr("Remove"), [this, id = item.id, rows, i] {

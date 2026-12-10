@@ -2,6 +2,7 @@
 #include "Form.hpp"
 #include "FormLayoutView.hpp"
 
+#include <GLWidgets/Charts/BarChart.hpp>
 #include <GLWidgets/Charts/LineChart.hpp>
 #include <GLWidgets/Charts/PieChart.hpp>
 #include <GLWidgets/Charts/TreeMap.hpp>
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <future>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -592,7 +594,40 @@ template<class Widget, class Target = TypedControlReference<Widget>> struct Comm
             });
         }, std::move(pins)).userCreatable = false;
     }
+
+    template<class Result, class... Args>
+    void read(const char* name, std::vector<std::string> pins, Result (*query)(const Widget&, Args...), const char* doc = "") {
+        if (!methods) return;
+        methods->method(name, [query](const Target& target, Args... args) {
+            auto result = std::make_shared<std::promise<Result>>();
+            auto ready = result->get_future();
+            // Read on the UI thread, after any widget updates queued by preceding nodes.
+            target.template update<Widget>([query, result, ... args = std::move(args)](const Widget& view) mutable {
+                try { result->set_value(query(view, std::move(args)...)); }
+                catch (...) { result->set_exception(std::current_exception()); }
+            });
+            return ready;
+        }, std::move(pins)).describe(doc);
+    }
 };
+
+std::size_t chartIndex(std::int64_t index, std::size_t count, const char* message) {
+    if (index < 0 || static_cast<std::uint64_t>(index) >= count) throw fg::ScriptError(message);
+    return static_cast<std::size_t>(index);
+}
+
+double partValue(const std::vector<Slice>& parts, const std::string& id) {
+    const auto item = std::ranges::find(parts, id, &Slice::id);
+    if (item == parts.end()) throw fg::ScriptError("Chart item not found: " + id);
+    return item->value;
+}
+
+std::vector<std::string> partKeys(const std::vector<Slice>& parts) {
+    std::vector<std::string> keys;
+    keys.reserve(parts.size());
+    for (const auto& part : parts) keys.push_back(part.id);
+    return keys;
+}
 
 void bindLegacyVisibility(fg::Registry& registry, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
     registry.addFunction(id + ".Set Visible", [widget, dispatch](bool visible) {
@@ -670,6 +705,12 @@ public:
             removeSeries(*existing);
         }
     }
+    std::vector<std::string> keys() const {
+        std::vector<std::string> keys;
+        keys.reserve(ids_.size());
+        for (const auto& entry : ids_) keys.push_back(entry.id);
+        return keys;
+    }
 private:
     static Props chartProps(const FormItem& item) {
         const ControlSettings p(item);
@@ -691,6 +732,67 @@ private:
     }
     struct Entry { std::string id; glw::LineSeries* series; };
     std::vector<Entry> ids_;
+};
+
+class FormBarChart final : public glw::BarChart {
+public:
+    explicit FormBarChart(const FormItem& item) {
+        const ControlSettings props(item);
+        configureChart(*this, props);
+        setTitle(glw::LocalizedText(item.title));
+        constexpr glw::BarLayout layouts[]{glw::BarLayout::Grouped, glw::BarLayout::Stacked, glw::BarLayout::Percent};
+        setLayout(layouts[std::clamp<std::int64_t>(props["barLayout"].asInt(), 0, 2)]);
+        setOrientation(props["orientation"].asInt() == 1 ? glw::Orientation::Horizontal : glw::Orientation::Vertical);
+        std::vector<std::string> categories;
+        for (const auto& category : props["categories"].items()) categories.push_back(category.asString());
+        setLabels(std::move(categories));
+        for (const auto& row : props["series"].items()) {
+            const auto key = row["id"].asString();
+            if (key.empty() || indexOf(key)) continue;
+            add(key, row["label"].asString(key), parseColor(row["color"].asString()));
+            std::vector<double> values;
+            for (const auto& value : row["values"].items()) values.push_back(finite(value.asFloat()));
+            setSeriesValues(key, std::move(values));
+        }
+    }
+
+    void setLabels(std::vector<std::string> names) {
+        std::vector<glw::LocalizedText> labels;
+        labels.reserve(names.size());
+        for (auto& name : names) labels.emplace_back(std::move(name));
+        setCategories(std::move(labels));
+    }
+
+    void add(const std::string& key, std::string name, std::optional<glw::Color> color) {
+        if (indexOf(key)) return;
+        addSeries(glw::LocalizedText(name.empty() ? key : std::move(name)), color);
+        keys_.push_back(key);
+    }
+
+    void setSeriesValues(const std::string& key, std::vector<double> values) {
+        add(key, {}, {});
+        while (categoryCount() < values.size()) appendCategory(glw::LocalizedText(std::to_string(categoryCount() + 1)));
+        values.resize(categoryCount());
+        setValues(*indexOf(key), values);
+    }
+
+    void addCategoryValue(std::string category, double value, std::string series) {
+        if (series.empty()) series = keys_.empty() ? "Values" : keys_.front();
+        add(series, {}, {});
+        appendCategory(glw::LocalizedText(std::move(category)));
+        setValue(*indexOf(series), categoryCount() - 1, value);
+    }
+
+    std::optional<std::size_t> indexOf(std::string_view key) const {
+        const auto found = std::ranges::find(keys_, key);
+        if (found == keys_.end()) return {};
+        return static_cast<std::size_t>(found - keys_.begin());
+    }
+
+    const std::vector<std::string>& keys() const { return keys_; }
+
+private:
+    std::vector<std::string> keys_;
 };
 
 class FormPieChart final : public glw::PieChart {
@@ -770,6 +872,7 @@ public:
         }
         setFocus(std::move(path));
     }
+    const std::vector<Slice>& parts() const { return values_; }
 private:
     static Props chartProps(const FormItem& item) {
         const ControlSettings p(item);
@@ -818,6 +921,7 @@ public:
         part.value = value;
         updateTree();
     }
+    const std::vector<Slice>& parts() const { return values_; }
 
     void changeValues(const NamedValues& values) {
         applyNamedValues(values_, values);
@@ -1061,6 +1165,19 @@ ControlType lineType() {
                 return glw::ChartRange{low, high};
             }, +[](FormLineChart& chart, glw::ChartRange range) { chart.setXView(range); });
             commands.add("Reset View", {}, +[](FormLineChart& chart) { chart.resetView(); });
+            commands.read("Get Series Count", {}, +[](const FormLineChart& chart) { return std::int64_t(chart.series().size()); });
+            commands.read("Get Series Keys", {}, +[](const FormLineChart& chart) { return chart.keys(); });
+            commands.read("Get Point Count", {"Series"}, +[](const FormLineChart& chart, std::string key) {
+                const auto* series = chart.find(key);
+                return series ? std::int64_t(series->data().size()) : std::int64_t{0};
+            });
+            commands.read("Get Point", {"Series", "Index"}, +[](const FormLineChart& chart, std::string key, std::int64_t index) {
+                const auto* series = chart.find(key);
+                if (!series) throw fg::ScriptError("Line series not found: " + key);
+                const auto& data = series->data();
+                const auto point = chartIndex(index, data.size(), "Point index is out of range.");
+                return std::make_shared<glw::ChartPoint>(data.x(point), data.y(point));
+            }, "Returns a point at a zero-based index in the series.");
         },
         .properties = chartProperties({{"xAxis", "X axis", 0, {"Number", "Time"}},
             {"yMode", "Y range", 0, {"Automatic", "Manual"}}, {"yMin", "Y minimum", 0.0, {}, -1e12, 1e12},
@@ -1071,6 +1188,55 @@ ControlType lineType() {
             {"window", "Live window", 0.0, {}, 0, 1e12, true}}),
         .setTitle = [](glw::Widget& widget, const std::string& title) { static_cast<FormLineChart&>(widget).setTitle(glw::LocalizedText(title)); },
         .targetType = "FormLineChart", .targetLabel = "Line", .target = makeTarget<TypedControlReference<FormLineChart>>};
+}
+
+ControlType barType() {
+    using Values = std::pair<std::string, std::vector<double>>;
+    struct Series { std::string key, name; std::optional<glw::Color> color; };
+    struct Category { std::string name; double value; std::string series; };
+    return {.type = "BarChart",
+        .create = [](const FormItem& item, FormEvent) { return std::make_unique<FormBarChart>(item); },
+        .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
+            if (!id.empty()) return;
+            Commands<FormBarChart> commands{reg, id, widget, dispatch, "FormBarChart", "Charts"};
+            registerChartCommands(commands);
+            commands.add("Set Categories", {"Categories"}, +[](FormBarChart& chart, std::vector<std::string> names) {
+                chart.setLabels(std::move(names));
+            });
+            commands.validated("Add Category", {"Category", "Value", "Series"}, +[](std::string category, double value, std::string series) {
+                if (!series.empty()) series = checkedLevelName(std::move(series));
+                return Category{checkedLevelName(std::move(category)), finite(value), std::move(series)};
+            }, +[](FormBarChart& chart, Category category) {
+                chart.addCategoryValue(std::move(category.name), category.value, std::move(category.series));
+            });
+            reg.mutableFunction("FormBarChart.Add Category")->doc =
+                "Appends a category with a value. Leave Series empty to use the first series or create one on an empty chart.";
+            commands.validated("Add Series", {"Series", "Name", "Color"}, +[](std::string key, std::string name, std::string color) {
+                return Series{checkedLevelName(std::move(key)), std::move(name), parseColor(color)};
+            }, +[](FormBarChart& chart, Series series) { chart.add(series.key, std::move(series.name), series.color); });
+            commands.validated("Set Series Values", {"Series", "Values"}, +[](std::string key, std::vector<double> values) {
+                for (const double value : values) finite(value);
+                return Values{checkedLevelName(std::move(key)), std::move(values)};
+            }, +[](FormBarChart& chart, Values data) { chart.setSeriesValues(data.first, std::move(data.second)); });
+            commands.add("Set Series Visible", {"Series", "Visible"}, +[](FormBarChart& chart, std::string key, bool visible) {
+                if (const auto series = chart.indexOf(key)) chart.setSeriesVisible(*series, visible);
+            });
+            commands.read("Get Category Count", {}, +[](const FormBarChart& chart) { return std::int64_t(chart.categoryCount()); });
+            commands.read("Get Category Name", {"Index"}, +[](const FormBarChart& chart, std::int64_t index) {
+                return chart.category(chartIndex(index, chart.categoryCount(), "Category index is out of range.")).source;
+            });
+            commands.read("Get Series Count", {}, +[](const FormBarChart& chart) { return std::int64_t(chart.seriesCount()); });
+            commands.read("Get Series Keys", {}, +[](const FormBarChart& chart) { return chart.keys(); });
+            commands.read("Get Bar Value", {"Series", "Category Index"}, +[](const FormBarChart& chart, std::string key, std::int64_t index) {
+                const auto series = chart.indexOf(key);
+                if (!series) throw fg::ScriptError("Bar series not found: " + key);
+                return chart.value(*series, chartIndex(index, chart.categoryCount(), "Category index is out of range."));
+            }, "Returns the series value at a zero-based category index.");
+        },
+        .properties = chartProperties({{"barLayout", "Bar layout", 0, {"Grouped", "Stacked", "Percent"}},
+            {"orientation", "Orientation", 0, {"Vertical", "Horizontal"}}, {"categories", "Categories", fg::Json::array()}}),
+        .setTitle = [](glw::Widget& widget, const std::string& title) { static_cast<FormBarChart&>(widget).setTitle(glw::LocalizedText(title)); },
+        .targetType = "FormBarChart", .targetLabel = "Bar Chart", .target = makeTarget<TypedControlReference<FormBarChart>>};
 }
 
 ControlType pieType() {
@@ -1110,6 +1276,12 @@ ControlType pieType() {
             }
             commands.add("Set Focus", {"Key"}, +[](FormPieChart& chart, std::string id) { chart.drillTo(std::move(id)); });
             commands.add("Go Up", {}, +[](FormPieChart& chart) { chart.zoomOut(); });
+            commands.read("Get Slice Count", {}, +[](const FormPieChart& chart) { return std::int64_t(chart.parts().size()); },
+                "Counts all slices, including nested slices.");
+            commands.read("Get Slice Keys", {}, +[](const FormPieChart& chart) { return partKeys(chart.parts()); });
+            commands.read("Get Slice Value", {"Key"}, +[](const FormPieChart& chart, std::string key) {
+                return partValue(chart.parts(), key);
+            });
         },
         .properties = chartProperties({{"shares", "Show percentages", true}, {"hole", "Donut hole (%)", 0.0, {}, 0, 90},
             {"totalLabel", "Total label", "", {}, 0, 100, true}, {"angle", "Start angle", -90.0, {}, -360, 360, true},
@@ -1152,6 +1324,12 @@ ControlType treeMapType() {
             });
             commands.add("Set Focus", {"Key"}, +[](FormTreeMap& chart, std::string key) { chart.focusOn(std::move(key)); });
             commands.add("Go Up", {}, +[](FormTreeMap& chart) { chart.zoomOut(); });
+            commands.read("Get Tile Count", {}, +[](const FormTreeMap& chart) { return std::int64_t(chart.parts().size()); },
+                "Counts all tiles, including nested tiles.");
+            commands.read("Get Tile Keys", {}, +[](const FormTreeMap& chart) { return partKeys(chart.parts()); });
+            commands.read("Get Tile Value", {"Key"}, +[](const FormTreeMap& chart, std::string key) {
+                return partValue(chart.parts(), key);
+            });
         },
         .properties = {{"titleLocation", "Title location", 0, {"Top", "Bottom"}},
                        {"titleAlignment", "Title alignment", 0, {"Start", "Center", "End"}},
@@ -1271,7 +1449,7 @@ void registerChartBatches(fg::Registry& registry) {
 
 const ControlCatalog& standardControls() {
     static const ControlCatalog types{buttonType(), labelType(), lineEditType(), checkBoxType(), menuBarType(),
-                                      lineType(), pieType(), treeMapType()};
+                                      lineType(), barType(), pieType(), treeMapType()};
     return types;
 }
 

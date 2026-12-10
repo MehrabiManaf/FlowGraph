@@ -18,6 +18,8 @@
 #include <GLWidgets/Widgets/WindowFrame.hpp>
 #include <algorithm>
 #include <iostream>
+#include <iterator>
+#include <map>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -46,8 +48,21 @@ fged::gl::StudioOptions editorOptions() {
     options.applicationName = "FlowGUI";
     options.organization = "FlowGUI";
     options.settingsName = "Graph Editor";
+    options.sharedAppearance = true;
     return options;
 }
+
+struct DesignerTool {
+    const char* id;
+    const char* title;
+    const char* icon;
+};
+constexpr DesignerTool designerTools[] = {
+    {"form-toolbar", "Toolbar", "toolbar"},
+    {"form-palette", "Palette", "style"},
+    {"form-inspector", "Inspector", "struct"},
+    {"form-details", "Details", "configure"},
+};
 
 class WorkspaceMenuBar final : public glw::MenuBar {
 public:
@@ -100,8 +115,8 @@ private:
 
 class DocumentSession {
 public:
-    DocumentSession(Form form, std::string path, glw::Application& app, std::string plugins)
-        : app_(app), form_(std::move(form)), path_(std::move(path)), plugins_(std::move(plugins)) {}
+    DocumentSession(Form form, std::string path, glw::Application& app, std::string plugins, glw::Settings& settings)
+        : app_(app), settings_(settings), form_(std::move(form)), path_(std::move(path)), plugins_(std::move(plugins)) {}
 
     ~DocumentSession() {
         closePreview();
@@ -159,7 +174,9 @@ public:
         toolbar->addSeparator();
         toolbar->addAction(workspace.rootLayout);
         toolbar->addAction(workspace.deleteItem);
-        workspace.view->addToolBar("form-toolbar", tr("Toolbar"), std::move(toolbar));
+        workspace.view->addToolBar("form-toolbar", tr("Toolbar"), std::move(toolbar), nullptr, glw::DockSide::Top, 0.05f, true);
+        designerArea_ = workspace.view.get();
+        makeDesignerPanelActions();
         designer->add(std::move(workspace.view));
         fullScreenAction_ = std::make_shared<glw::Action>(tr("F&ull Screen"), [this] {
             if (auto* window = designer_->window()) window->setFullScreen(fullScreenAction_->checked());
@@ -167,12 +184,11 @@ public:
         fullScreenAction_->setShortcut({glw::platform::Key::F11});
         fullScreenAction_->setIcon(fged::gl::studioIcon("full-screen"));
         fullScreenAction_->setCheckable(true);
-        designer->setMenus({
+        designerMenus_ = {
             {.text = tr("&File"), .items = std::move(fileMenu)},
             {.text = tr("F&orm"), .items = {{.action = std::move(workspace.rootLayout)}, {.action = std::move(previewAction)},
-                glw::MenuItem::separatorItem(), {.shortcut = tr("Delete"), .action = std::move(workspace.deleteItem)}}},
-            {.text = tr("&View"), .items = {{.action = fullScreenAction_}}}
-        });
+                glw::MenuItem::separatorItem(), {.shortcut = tr("Delete"), .action = std::move(workspace.deleteItem)}}}
+        };
         tabs.addTab(tr("Form Designer"), std::move(designer), false);
 
         auto logic = std::make_unique<DocumentPage>(logic_, std::move(attached));
@@ -204,7 +220,8 @@ public:
                 .open = [this] { openPreview(*logic_); },
                 .close = [this] { closePreview(); },
                 .revealDebugger = [this] { activate(*logic_); }
-            }
+            },
+            .appearanceChanged = [this] { refreshDesignerMenu(); }
         };
         editor_ = std::make_unique<fged::gl::Studio>(app_, runtime_, std::move(options));
         editor_->document().setScript(form_.logic, form_.logic.name);
@@ -214,6 +231,7 @@ public:
             reserveReferencedIds(editor_->document().script());
             closePreview();
         });
+        refreshDesignerMenu();
         activate(*designer_);
     }
 
@@ -253,34 +271,89 @@ public:
         dirty_ = false;
     }
 
-    void saveDesignerLayout(glw::Settings& settings) {
-        auto& area = static_cast<glw::DockArea&>(*designer_->children().front());
-        settings.setString("dockLayout", area.saveLayout());
-        auto* tabs = area.tabsOf("form-toolbar");
+    void saveDesignerLayout() {
+        settings_.setString("dockLayout", designerArea_->saveLayout());
+        std::vector<std::string> hidden;
+        for (const auto& [id, panel] : hiddenDesignerPanels_) hidden.push_back(id);
+        settings_.setStrings("hiddenPanels", hidden);
+        rememberDesignerToolbar();
+    }
+
+    void restoreDesignerLayout() {
+        const auto hidden = settings_.strings("hiddenPanels");
+        for (const auto& id : hidden)
+            if (designerPanelActions_.contains(id)) designerArea_->closePanel(id);
+        const auto layout = settings_.string("dockLayout");
+        if (!layout.empty()) designerArea_->restoreLayout(layout);
+        restoreDesignerToolbar();
+        designerArea_->setOnPanelClosing([this](const std::string& id) {
+            if (id == "form-toolbar") rememberDesignerToolbar();
+        });
+    }
+
+private:
+    void makeDesignerPanelActions() {
+        for (const auto& tool : designerTools) {
+            const std::string id = tool.id;
+            auto toggle = std::make_shared<glw::Action>(tr(tool.title), [this, id] {
+                if (designerArea_->tabsOf(id)) designerArea_->closePanel(id);
+                else if (auto panel = hiddenDesignerPanels_.extract(id); !panel.empty()) {
+                    designerArea_->reopenPanel(std::move(panel.mapped()));
+                    if (id == "form-toolbar") restoreDesignerToolbar();
+                    designerPanelActions_.at(id)->setChecked(true);
+                }
+            });
+            toggle->setCheckable(true);
+            toggle->setChecked(true);
+            toggle->setIcon(fged::gl::studioIcon(tool.icon));
+            designerPanelActions_.emplace(id, std::move(toggle));
+        }
+        designerArea_->setOnPanelClosed([this](glw::DockPanel panel) {
+            const auto id = panel.id;
+            const auto toggle = designerPanelActions_.find(id);
+            if (toggle == designerPanelActions_.end()) return;
+            toggle->second->setChecked(false);
+            hiddenDesignerPanels_.insert_or_assign(id, std::move(panel));
+        });
+    }
+
+    void refreshDesignerMenu() {
+        std::vector<glw::MenuItem> panels;
+        for (const auto& tool : designerTools) panels.push_back({.action = designerPanelActions_.at(tool.id)});
+        std::vector<glw::MenuItem> view{{.action = fullScreenAction_}, {.text = tr("Panels"), .items = std::move(panels)},
+                                        glw::MenuItem::separatorItem()};
+        auto appearance = editor_->appearanceMenu();
+        view.insert(view.end(), std::make_move_iterator(appearance.begin()), std::make_move_iterator(appearance.end()));
+        auto menus = designerMenus_;
+        menus.push_back({.text = tr("&View"), .items = std::move(view)});
+        designer_->setMenus(std::move(menus));
+    }
+
+    void rememberDesignerToolbar() {
+        auto* tabs = designerArea_->tabsOf("form-toolbar");
         if (!tabs) return;
         const auto* bar = tabs->panelContent(*tabs->indexOf("form-toolbar"));
-        settings.setNumber("toolbarWidth", bar->size().width);
-        settings.setNumber("toolbarHeight", bar->size().height);
+        settings_.setNumber("toolbarWidth", bar->size().width);
+        settings_.setNumber("toolbarHeight", bar->size().height);
         const auto* floating = tabs->area()->floating() ? tabs->area() : nullptr;
-        settings.setString("toolbarFloatingLayout", floating ? floating->saveLayout() : std::string{});
+        settings_.setString("toolbarFloatingLayout", floating ? floating->saveLayout() : std::string{});
         if (floating && floating->root()) {
             const auto* root = floating->root();
             const auto position = app_.docking().windowPosition(*root);
-            settings.setNumber("toolbarX", position.x);
-            settings.setNumber("toolbarY", position.y);
-            settings.setNumber("toolbarWindowWidth", root->size().width);
-            settings.setNumber("toolbarWindowHeight", root->size().height);
+            settings_.setNumber("toolbarX", position.x);
+            settings_.setNumber("toolbarY", position.y);
+            settings_.setNumber("toolbarWindowWidth", root->size().width);
+            settings_.setNumber("toolbarWindowHeight", root->size().height);
         }
     }
 
-    void restoreDesignerLayout(const glw::Settings& settings) {
-        auto& area = static_cast<glw::DockArea&>(*designer_->children().front());
-        const auto layout = settings.string("dockLayout");
-        if (!layout.empty()) area.restoreLayout(layout);
-        const auto number = [&settings](const char* name, double fallback = 0) {
-            return static_cast<float>(settings.number(name, fallback));
+    void restoreDesignerToolbar() {
+        auto& area = *designerArea_;
+        if (!area.tabsOf("form-toolbar")) return;
+        const auto number = [this](const char* name, double fallback = 0) {
+            return static_cast<float>(settings_.number(name, fallback));
         };
-        const auto floating = settings.string("toolbarFloatingLayout");
+        const auto floating = settings_.string("toolbarFloatingLayout");
         if (!floating.empty())
             area.restoreFloating(floating, {number("toolbarX"), number("toolbarY")},
                 {std::clamp(number("toolbarWindowWidth", 640), 32.0f, 65535.0f),
@@ -295,7 +368,6 @@ public:
         }
     }
 
-private:
     void openPreview(DocumentPage& owner) {
         if (previewWindow_) {
             app_.docking().raiseWindow(previewWindow_->ui());
@@ -420,6 +492,7 @@ private:
     }
 
     glw::Application& app_;
+    glw::Settings& settings_;
     Form form_;
     std::string path_;
     std::string plugins_;
@@ -431,6 +504,10 @@ private:
     std::vector<std::unique_ptr<fg::NodeDef>> retiredBindings_;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     std::unique_ptr<fged::gl::Studio> editor_;
+    glw::DockArea* designerArea_ = nullptr;
+    std::vector<glw::MenuItem> designerMenus_;
+    std::map<std::string, glw::DockPanel> hiddenDesignerPanels_;
+    std::map<std::string, std::shared_ptr<glw::Action>> designerPanelActions_;
     std::shared_ptr<glw::Action> fullScreenAction_;
     glw::Window* previewWindow_ = nullptr;
     std::weak_ptr<fg::AsyncExecutor> previewExecutor_;
@@ -487,9 +564,10 @@ public:
     fged::gl::Studio& logic() const { return document_->editor(); }
 
 private:
-    static glw::MenuItem command(glw::LocalizedText label, Continuation run, glw::Shortcut shortcut) {
+    static glw::MenuItem command(glw::LocalizedText label, Continuation run, glw::Shortcut shortcut, const char* icon) {
         auto action = std::make_shared<glw::Action>(std::move(label), std::move(run));
         action->setShortcut(shortcut);
+        action->setIcon(fged::gl::studioIcon(icon));
         return {.action = std::move(action)};
     }
 
@@ -498,8 +576,7 @@ private:
         using glw::platform::KeyModifiers;
         using glw::platform::shortcutModifier;
         const auto withButton = [&](const char* label, Continuation run, Key key, const char* icon) {
-            auto item = command(tr(label), std::move(run), {key, shortcutModifier});
-            item.action->setIcon(fged::gl::studioIcon(icon));
+            auto item = command(tr(label), std::move(run), {key, shortcutModifier}, icon);
             toolbar.addAction(item.action);
             return item;
         };
@@ -510,12 +587,16 @@ private:
             withButton("Open", [this] { whenSaved([this] { open(); }); }, Key::O, "open"),
             glw::MenuItem::separatorItem(),
             withButton("Save", [this] { save({}); }, Key::S, "save"),
-            command(tr("Save As"), [this] { chooseSave({}); }, {Key::S, shortcutModifier | KeyModifiers::Shift}),
+            command(tr("Save As"), [this] { chooseSave({}); }, {Key::S, shortcutModifier | KeyModifiers::Shift}, "save-as"),
             glw::MenuItem::separatorItem()
         };
-        if (options_.onProjectBrowserRequested)
-            items.push_back(command(tr("Project Browser…"), [this] { requestBrowser(); }, {Key::O, shortcutModifier | KeyModifiers::Shift}));
-        items.push_back(command(tr("Quit"), [this] { requestQuit(); }, {Key::Q, shortcutModifier}));
+        if (options_.onProjectBrowserRequested) {
+            auto browser = command(tr("Project Browser…"), [this] { requestBrowser(); },
+                                   {Key::O, shortcutModifier | KeyModifiers::Shift}, "grid");
+            toolbar.addAction(browser.action);
+            items.push_back(std::move(browser));
+        }
+        items.push_back(command(tr("Quit"), [this] { requestQuit(); }, {Key::Q, shortcutModifier}, "exit"));
         return items;
     }
 
@@ -528,8 +609,8 @@ private:
     }
 
     void setDocument(Form form, const std::string& path, glw::MajorTabs& tabs) {
-        if (document_) document_->saveDesignerLayout(settings_);
-        auto next = std::make_unique<DocumentSession>(std::move(form), path, app_, plugins_);
+        if (document_) document_->saveDesignerLayout();
+        auto next = std::make_unique<DocumentSession>(std::move(form), path, app_, plugins_, settings_);
         Continuation browse;
         if (options_.onProjectBrowserRequested) browse = [this] { requestBrowser(); };
         auto toolbar = std::make_unique<glw::ToolBar>();
@@ -540,7 +621,7 @@ private:
             app_.post([this, alive] { if (!alive.expired()) updateWindows(); });
         }, [this] { save({}); }, std::move(browse), std::move(menu), std::move(toolbar));
         document_ = std::move(next);
-        document_->restoreDesignerLayout(settings_);
+        document_->restoreDesignerLayout();
         const auto layout = [this] {
             document_->refreshWindowActions();
             rememberWindow();
@@ -552,7 +633,12 @@ private:
     }
 
     void setDocument(Form form, const std::string& path) {
-        setDocument(std::move(form), path, *document_->designer().tabs());
+        // The page owns the actions that request a new document. Keep it alive until input dispatch has ended.
+        app_.post([this, alive = std::weak_ptr<int>(alive_), form = std::move(form), path]() mutable {
+            if (alive.expired()) return;
+            try { setDocument(std::move(form), path, *document_->designer().tabs()); }
+            catch (const std::exception& e) { warn(e.what()); }
+        });
     }
 
     void updateWindows() {
@@ -594,7 +680,7 @@ private:
     void saveWindow() {
         if (settings_.path().empty()) return;
         rememberWindow();
-        if (document_) document_->saveDesignerLayout(settings_);
+        if (document_) document_->saveDesignerLayout();
         settings_.setNumber("windowWidth", normalSize_.width);
         settings_.setNumber("windowHeight", normalSize_.height);
         settings_.setBoolean("windowMaximized", maximized_);

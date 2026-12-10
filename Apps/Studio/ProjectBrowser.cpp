@@ -159,9 +159,6 @@ private:
         style.border = {.normal = palette.border, .hovered = glw::mix(palette.border, palette.accent, .55f),
                         .pressed = palette.accent, .focused = palette.accent};
         style.padding = {14, 10, 14, 10};
-        style.cornerRadius = 9;
-        style.bevel = {};
-        style.hoverLift = 0;
         setStyle(style);
     }
 };

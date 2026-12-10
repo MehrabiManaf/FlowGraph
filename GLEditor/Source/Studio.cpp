@@ -38,6 +38,7 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -192,27 +193,30 @@ protected:
 };
 
 void applyTheme(glw::Application& app, const glw::Settings& settings, bool animated) {
-    const auto style = glw::themeStyleNamed(settings.string("style", ""));
-    app.setStyle(style.value_or(glw::defaultThemeStyle), animated);
+    const auto style = glw::themeStyleNamed(settings.string("style")).value_or(glw::defaultThemeStyle);
     const std::string colors = settings.string("colors", "system");
     app.setFollowsSystemColors(colors == "system");
-    if (colors == "system" && !app.systemPrefersDark())
-        app.setColorScheme(glw::ColorScheme::Dark, animated);      // a system that does not say: dark
-    for (const auto& [name, scheme] : schemes) {
-        if (name == colors)
-            app.setColorScheme(scheme, animated);
+    auto scheme = app.systemPrefersDark().value_or(true) ? glw::ColorScheme::Dark : glw::ColorScheme::Light;
+    if (const auto selection = std::ranges::find_if(schemes, [&](const auto& entry) { return entry.first == colors; });
+        selection != schemes.end())
+        scheme = selection->second;
+    app.setTheme(glw::Theme::of(scheme, style), animated);
+}
+
+glw::Settings readSettings(glw::Application& app, const StudioOptions& options) {
+    const auto folder = app.platform().preferencesFolder(options.organization, options.settingsName);
+    glw::Settings settings;
+    if (!folder.empty()) {
+        settings.setPath(folder + "settings.json");
+        settings.load();
     }
+    return settings;
 }
 
 } // namespace
 
 void applyStudioPreferences(glw::Application& app, const StudioOptions& options) {
-    glw::Settings settings;
-    const auto folder = app.platform().preferencesFolder(options.organization, options.settingsName);
-    if (!folder.empty()) {
-        settings.setPath(folder + "settings.json");
-        settings.load();
-    }
+    const auto settings = readSettings(app, options.sharedAppearance ? StudioOptions{} : options);
     applyTheme(app, settings, false);
     applyLanguage(app, settings.string("language", "system"));
 }
@@ -224,6 +228,7 @@ struct Studio::Impl {
     core::Document doc;
     core::Launches launches;                    // the script's launch configurations
     glw::Settings settings;
+    std::optional<glw::Settings> sharedAppearance;
     AppThread uiThread;
     std::unique_ptr<core::RunSession> run;      // after the thread it posts to: gone before it
 
@@ -297,17 +302,26 @@ struct Studio::Impl {
     // ---- preferences ----
 
     void loadSettings() {
-        const std::string folder = app.platform().preferencesFolder(options.organization, options.settingsName);
-        if (folder.empty())
-            return;
-        settings.setPath(folder + "settings.json");
-        settings.load();
-        applyTheme(app, settings, false);
+        settings = readSettings(app, options);
+        if (options.sharedAppearance) {
+            auto shared = readSettings(app, {});
+            if (shared.path() != settings.path()) sharedAppearance = std::move(shared);
+        }
+        applyTheme(app, appearance(), false);
+    }
+
+    const glw::Settings& appearance() const { return sharedAppearance ? *sharedAppearance : settings; }
+
+    void saveAppearance(const std::string& key, const std::string& value) {
+        auto& prefs = sharedAppearance ? *sharedAppearance : settings;
+        if (sharedAppearance && !prefs.path().empty()) prefs.load();
+        prefs.setString(key, value);
+        if (!prefs.path().empty()) prefs.save();
     }
 
     // The texts in the language chosen (the system's at first); the nodes' too, and the plugins' as they are loaded.
     void applyLanguage() {
-        const auto language = gl::applyLanguage(app, settings.string("language", "system"));
+        const auto language = gl::applyLanguage(app, appearance().string("language", "system"));
         if (options.embedded && options.embedded->loadNodeTexts)
             options.embedded->loadNodeTexts(language, editableNodeTexts());
         loadPluginTexts(rt);
@@ -374,10 +388,14 @@ struct Studio::Impl {
     }
 
     void setTheme(std::string key, std::string value) {
-        settings.setString(key, value);
-        applyTheme(app, settings, true);
-        saveSettings();
+        saveAppearance(key, value);
+        applyTheme(app, appearance(), true);
+        refreshAppearanceMenus();
+    }
+
+    void refreshAppearanceMenus() {
         rebuildMenus();
+        if (options.embedded && options.embedded->appearanceChanged) options.embedded->appearanceChanged();
     }
 
     std::vector<std::string> recentFiles() const { return settings.strings("recentFiles"); }
@@ -649,8 +667,10 @@ struct Studio::Impl {
         openAction = action(tr("&Open..."), [this] { whenSaved([this] { chooseFile(); }); }, key(Key::O));
         saveAction = action(tr("&Save"), [this] { save({}); }, key(Key::S));
         saveAsAction = action(tr("Save &As..."), [this] { saveAs({}); }, key(Key::S, true));
-        if (options.onProjectBrowserRequested)
+        if (options.onProjectBrowserRequested) {
             browserAction = action(tr("Project Browser…"), [this] { requestProjectBrowser(); }, key(Key::O, true));
+            browserAction->setIcon(studioIcon("grid"));
+        }
         quitAction = action(page() ? tr("Close") : tr("&Quit"), [this] {
             if (page()) whenSaved(options.embedded->editorClosed);
             else window->requestClose();
@@ -736,6 +756,26 @@ struct Studio::Impl {
         showUndoState();
     }
 
+    std::vector<glw::MenuItem> appearanceMenu() {
+        const auto selection = appearance().string("colors", "system");
+        std::vector<glw::MenuItem> colors{{.text = tr("As the System"),
+                                           .onTriggered = [this] { setTheme("colors", "system"); },
+                                           .checked = selection == "system"},
+                                          glw::MenuItem::separatorItem()};
+        for (const auto& [name, scheme] : schemes)
+            colors.push_back({.text = schemeTitle(scheme),
+                              .onTriggered = [this, n = std::string(name)] { setTheme("colors", n); },
+                              .checked = selection == name});
+        std::vector<glw::MenuItem> looks;
+        for (const auto& [name, style] : styles)
+            looks.push_back({.text = styleTitle(style),
+                             .onTriggered = [this, n = std::string(name)] { setTheme("style", n); },
+                             .checked = app.style() == style});
+        return {{.text = tr("&Colors"), .items = std::move(colors), .icon = studioIcon("colors")},
+                {.text = tr("&Style"), .items = std::move(looks), .icon = studioIcon("style")},
+                {.text = tr("&Language"), .items = languageItems(), .icon = studioIcon("language")}};
+    }
+
     void rebuildMenus() {
         if (!window && !page())
             return;
@@ -750,20 +790,6 @@ struct Studio::Impl {
                                   rebuildMenus();
                               }});
         }
-
-        std::vector<glw::MenuItem> colors{{.text = tr("As the System"),
-                                           .onTriggered = [this] { setTheme("colors", "system"); },
-                                           .checked = settings.string("colors", "system") == "system"},
-                                          glw::MenuItem::separatorItem()};
-        for (const auto& [name, scheme] : schemes)
-            colors.push_back({.text = schemeTitle(scheme),
-                              .onTriggered = [this, n = std::string(name)] { setTheme("colors", n); },
-                              .checked = settings.string("colors", "system") == name});
-        std::vector<glw::MenuItem> looks;
-        for (const auto& [name, style] : styles)
-            looks.push_back({.text = styleTitle(style),
-                             .onTriggered = [this, n = std::string(name)] { setTheme("style", n); },
-                             .checked = app.style() == style});
 
         std::vector<glw::MenuItem> panels;
         for (const auto& tool : tools)
@@ -809,10 +835,7 @@ struct Studio::Impl {
                        glw::MenuItem::separatorItem(),
                        {.action = snapAction},
                        {.text = tr("Grid Snap Si&ze"), .items = snapStepItems()},
-                       glw::MenuItem::separatorItem(),
-                       {.text = tr("&Colors"), .items = std::move(colors)},
-                       {.text = tr("&Style"), .items = std::move(looks)},
-                       {.text = tr("&Language"), .items = languageItems()}}},
+                       glw::MenuItem::separatorItem()}},
             {.text = tr("&Debug"),
              .items = {{.action = runAction},
                        {.action = pauseAction},
@@ -828,6 +851,9 @@ struct Studio::Impl {
                        {.enabled = options.launchConfigurations, .action = configureAction}}},
             {.text = tr("&Help"), .items = {{.text = tr("&About FlowGraph Studio"), .onTriggered = [this] { about(); }}}},
         };
+        auto appearance = appearanceMenu();
+        auto& view = menus[2].items;
+        view.insert(view.end(), std::make_move_iterator(appearance.begin()), std::make_move_iterator(appearance.end()));
         giveIcons(menus);
         if (auto* document = dynamic_cast<glw::MajorTabPage*>(page())) {
             document->setMenus(std::move(menus));
@@ -855,7 +881,7 @@ struct Studio::Impl {
 
     // System, then every language there is a translation of, each in its own; chosen, it shows at once
     std::vector<glw::MenuItem> languageItems() {
-        const std::string chosen = settings.string("language", "system");
+        const std::string chosen = appearance().string("language", "system");
         std::vector<glw::MenuItem> items{{.text = tr("System"), .onTriggered = [this] { chooseLanguage("system"); }, .checked = chosen == "system"},
                                          glw::MenuItem::separatorItem()};
         for (const std::string& code : availableLanguages())
@@ -864,10 +890,9 @@ struct Studio::Impl {
     }
 
     void chooseLanguage(const std::string& code) {
-        if (settings.string("language", "system") == code)
+        if (appearance().string("language", "system") == code)
             return;
-        settings.setString("language", code);
-        saveSettings();
+        saveAppearance("language", code);
         // at once: what GLWidgets shows of the texts follows by itself; what was made of them (the nodes' titles and pins,
         // the panels' rows, the window's title) is made again
         applyLanguage();
@@ -878,7 +903,7 @@ struct Studio::Impl {
         find->refresh();
         debugger->refresh();
         showTitle();
-        rebuildMenus();
+        refreshAppearanceMenus();
     }
 
     // Full speed, or a delay between two nodes: slow motion, to watch the links (it applies at once, to a run too)
@@ -1130,6 +1155,7 @@ struct Studio::Impl {
             bar->addAction(openAction);
         }
         bar->addAction(saveAction);
+        if (browserAction) bar->addAction(browserAction);
         bar->addSeparator();
         bar->addAction(undoAction);
         bar->addAction(redoAction);
@@ -1638,6 +1664,7 @@ void Studio::refreshProfileTarget() {
         impl_->run->setProfileTarget(impl_->options.embedded->debugTarget());
     if (impl_->profiler) impl_->profiler->sync();
 }
+std::vector<glw::MenuItem> Studio::appearanceMenu() { return impl_->appearanceMenu(); }
 void Studio::openProfiler() { impl_->openProfiler(); }
 void Studio::whenSaved(std::function<void()> then) { impl_->whenSaved(std::move(then)); }
 bool Studio::isAttached() const { return impl_->run->isAttached(); }

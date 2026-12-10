@@ -66,6 +66,10 @@ In a chart's **Details → Appearance**, set the title above or below the plot a
 
 **Theme Color** and **Random Theme Color** return an RGB value as `#RRGGBB`, ready to connect to any Color input that accepts that format. Theme Color takes a zero-based index and wraps at the end of the active palette. Random Theme Color chooses a palette entry each time it is evaluated. A returned RGB value is fixed. Evaluate the node again after a theme change to get a color from the new palette.
 
+**Bar Chart** is in **Palette → Charts**. In Details, set the bar layout and orientation, enter quoted category names separated by commas, and add series with initial values. In Logic, **Add Category** takes a category name and value together. Leave **Series** empty to use the first series or create one on an empty chart. Use **Set Categories** and **Set Series Values** for bulk updates. A series with more values than categories gets numbered categories for the extra values.
+
+Charts expose **Get** nodes for series, categories, points, slices, and tiles. Connect their execution pins after the chart updates they should read. Point and category indices start at zero. Slice and tile counts include nested items. Get Slice Value and Get Tile Value take the item key and return its stored value.
+
 Use the **Icon** picker in Details to give a Button, menu action, or submenu an SVG icon. The selected SVG is included in the form file. Use the **+** in a menu's Details heading to add an action, separator, or submenu.
 
 Press Enter to commit a changed series or slice key. Keep keys stable when changing labels or updating data from Logic.
