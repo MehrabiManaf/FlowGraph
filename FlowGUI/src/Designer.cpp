@@ -56,7 +56,7 @@ private:
     }
 };
 
-enum class Glyph { Control, Button, LineChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
+enum class Glyph { Control, Button, Label, LineEdit, CheckBox, LineChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
 
 struct ChartRows {
     const char* key;
@@ -93,6 +93,22 @@ private:
             painter.strokeRoundedRect({2, 5, 16, 10}, 3, 1.5f, ink);
             painter.drawLine({7, 10}, {13, 10}, 1.5f, accent);
             break;
+        case Glyph::Label:
+            painter.drawLine({5, 5}, {15, 5}, 1.6f, ink);
+            painter.drawLine({10, 5}, {10, 15}, 1.6f, ink);
+            painter.drawLine({7, 15}, {13, 15}, 1.6f, accent);
+            break;
+        case Glyph::LineEdit:
+            painter.strokeRoundedRect({2, 5, 16, 10}, 2, 1.4f, ink);
+            painter.drawLine({7, 7}, {7, 13}, 1.5f, accent);
+            painter.drawLine({10, 11}, {15, 11}, 1.2f, ink);
+            break;
+        case Glyph::CheckBox: {
+            painter.strokeRoundedRect({3, 3, 14, 14}, 3, 1.4f, ink);
+            constexpr std::array check{glw::Point{6, 10}, glw::Point{9, 13}, glw::Point{14, 7}};
+            painter.drawPolyline(check, 1.7f, accent);
+            break;
+        }
         case Glyph::LineChart: {
             constexpr std::array axes{glw::Point{3, 3}, glw::Point{3, 17}, glw::Point{18, 17}};
             constexpr std::array points{glw::Point{5, 13}, glw::Point{9, 9}, glw::Point{12, 11}, glw::Point{17, 5}};
@@ -438,6 +454,12 @@ private:
                 addPaletteItem(charts, {paletteDrag, type.type}, tr("Pie Chart"), Glyph::PieChart);
             else if (type.type == "TreeMap")
                 addPaletteItem(charts, {paletteDrag, type.type}, tr("TreeMap"), Glyph::TreeMap);
+            else if (type.type == "Label")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Label"), Glyph::Label);
+            else if (type.type == "LineEdit")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Line Edit"), Glyph::LineEdit);
+            else if (type.type == "CheckBox")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Check Box"), Glyph::CheckBox);
             else
                 addPaletteItem(controls, {paletteDrag, type.type}, tr(type.type), type.type == "Button" ? Glyph::Button : Glyph::Control);
         }
@@ -751,7 +773,8 @@ private:
                 if (save(std::move(changed))) inspector_->renameItem(*form_.find(id));
             }
         }));
-        identity.addRow(control && control->type == "Button" ? tr("Text") : type ? tr("Title") : tr("Name"),
+        const bool caption = control && (control->type == "Button" || control->type == "Label" || control->type == "CheckBox");
+        identity.addRow(caption ? tr("Text") : type ? tr("Title") : tr("Name"),
                         std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
             .text = item->title, .onChanged = [this, id, type](const std::string& title) {
                 auto changed = form_;
@@ -895,18 +918,21 @@ private:
     void controlFields(glw::Widget& body, const FormItem& item, const Control& control, const ControlType& type) {
         auto& appearance = propertySection(body, "Appearance");
         auto* axes = type.type == "LineChart" ? &propertySection(body, "Axes") : nullptr;
-        auto& events = propertySection(body, "Events");
+        const bool hasEvents = std::ranges::any_of(type.events, [](const ControlType::Event& event) { return !event.advanced; });
+        auto* events = hasEvents ? &propertySection(body, "Events") : nullptr;
         if (type.type == "LineChart") dataFields(body, item, seriesRows);
         else if (type.type == "PieChart") dataFields(body, item, sliceRows);
         else if (type.type == "TreeMap") dataFields(body, item, tileRows);
-        auto& advanced = section(body, "Advanced", false).addContent(std::make_unique<PropertyGrid>());
+        const bool hasAdvanced = std::ranges::any_of(type.properties, &ControlType::Property::advanced) ||
+                                 std::ranges::any_of(type.events, &ControlType::Event::advanced);
+        auto* advanced = hasAdvanced ? &section(body, "Advanced", false).addContent(std::make_unique<PropertyGrid>()) : nullptr;
         for (const auto& field : type.properties) {
             const std::string_view key = field.key;
             if ((key == "yMin" || key == "yMax") && control.properties["yMode"].asInt() != 1) continue;
             if ((key == "y2Min" || key == "y2Max") && control.properties["y2Mode"].asInt() != 1) continue;
             if (type.type == "Button" && key == "color" && control.properties["appearance"].asInt() != 3) continue;
             const bool decoration = key.starts_with("title") || key.starts_with("legend");
-            auto& group = field.advanced ? advanced : axes && !decoration ? *axes : appearance;
+            auto& group = field.advanced ? *advanced : axes && !decoration ? *axes : appearance;
             propertyField(group, field, control.properties[field.key], [this, id = item.id, key = field.key](fg::Json value) {
                 auto changed = form_;
                 changed.find(id)->control()->properties.set(key, std::move(value));
@@ -916,7 +942,7 @@ private:
                 else refreshLater();
             });
         }
-        for (const auto& event : type.events) eventField(event.advanced ? advanced : events, item.id, event.name);
+        for (const auto& event : type.events) eventField(event.advanced ? *advanced : *events, item.id, event.name);
     }
 
     void dataFields(glw::Widget& body, const FormItem& item, ChartRows rows) {

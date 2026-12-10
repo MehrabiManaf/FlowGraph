@@ -5,12 +5,16 @@
 #include <GLWidgets/Charts/PieChart.hpp>
 #include <GLWidgets/Charts/TreeMap.hpp>
 #include <GLWidgets/Widgets/Button.hpp>
+#include <GLWidgets/Widgets/CheckBox.hpp>
+#include <GLWidgets/Widgets/Label.hpp>
+#include <GLWidgets/Widgets/LineEdit.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <random>
 #include <ranges>
 #include <set>
@@ -26,6 +30,8 @@ struct Slice {
     std::string color, parent;
 };
 using Slices = std::vector<std::shared_ptr<const Slice>>;
+struct Tile { Slice part; };
+using Tiles = std::vector<std::shared_ptr<const Tile>>;
 
 class BindingSource {
 public:
@@ -152,6 +158,26 @@ std::vector<glw::PieSlice> pieTree(const std::vector<Slice>& slices) {
     });
 }
 
+template<class PaletteColor>
+std::vector<glw::TreeMapNode> tileTree(const std::vector<Slice>& parts, PaletteColor paletteColor) {
+    return buildChartTree<glw::TreeMapNode>(parts, [paletteColor](const Slice& part, std::vector<glw::TreeMapNode> children) {
+        const auto color = parseChartColor(part.color);
+        return glw::TreeMapNode{.label = glw::LocalizedText(part.label), .value = finite(part.value),
+                                .color = color.themeIndex ? paletteColor(*color.themeIndex) : color.fixed,
+                                .children = std::move(children)};
+    });
+}
+
+using NamedValues = std::vector<std::pair<std::string, double>>;
+
+void applyNamedValues(std::vector<Slice>& parts, const NamedValues& values) {
+    for (const auto& [key, value] : values) {
+        const auto found = std::ranges::find(parts, key, &Slice::id);
+        if (found == parts.end()) parts.push_back({key, key, value, {}, {}});
+        else found->value = value;
+    }
+}
+
 std::vector<Slice> chartParts(const fg::Json& rows) {
     std::vector<Slice> parts;
     for (const auto& row : rows.items())
@@ -250,6 +276,100 @@ private:
     bool mousePressed_ = false;
 };
 
+template<class Value>
+class ControlValue {
+public:
+    explicit ControlValue(Value initial) : value_(std::move(initial)) {}
+    Value read() const {
+        std::lock_guard lock(mutex_);
+        return value_;
+    }
+    void write(Value value) {
+        std::lock_guard lock(mutex_);
+        value_ = std::move(value);
+    }
+private:
+    mutable std::mutex mutex_;
+    Value value_;
+};
+
+template<class Widget, class Value>
+class ValueWidget : public Widget {
+public:
+    using ValueType = Value;
+    ValueWidget(typename Widget::Props props, Value initial)
+        : Widget(std::move(props)), value_(std::make_shared<ControlValue<Value>>(std::move(initial))) {}
+    const std::shared_ptr<ControlValue<Value>>& valueState() const { return value_; }
+    static Value normalizeValue(Value value) { return value; }
+private:
+    std::shared_ptr<ControlValue<Value>> value_;
+};
+
+class FormLabel final : public ValueWidget<glw::Label, std::string> {
+public:
+    explicit FormLabel(const FormItem& item)
+        : ValueWidget(props(item), item.title) {
+        setHitTestVisible(true);
+        setToolTip(glw::LocalizedText(ControlSettings(item)["tooltip"].asString()));
+    }
+    void applyValue() { setText(glw::LocalizedText(valueState()->read())); }
+    void setCaption(const std::string& text) {
+        valueState()->write(text);
+        applyValue();
+    }
+private:
+    static Props props(const FormItem& item) {
+        const ControlSettings settings(item);
+        constexpr glw::text::TextAlignment alignments[]{glw::text::TextAlignment::Start, glw::text::TextAlignment::Center,
+                                                        glw::text::TextAlignment::End};
+        return {.text = glw::LocalizedText(item.title),
+                .fontSize = static_cast<float>(std::clamp(settings["fontSize"].asFloat(), 0.0, 96.0)),
+                .color = parseColor(settings["color"].asString()),
+                .alignment = alignments[std::clamp<std::int64_t>(settings["textAlignment"].asInt(), 0, 2)],
+                .wrap = settings["wrap"].asBool()};
+    }
+};
+
+class FormLineEdit final : public ValueWidget<glw::LineEdit, std::string> {
+public:
+    FormLineEdit(const ControlSettings& settings, const FormEvent& fire)
+        : ValueWidget({.text = settings["text"].asString(), .placeholder = glw::LocalizedText(settings["placeholder"].asString())},
+                      settings["text"].asString()) {
+        valueState()->write(text());
+        setToolTip(glw::LocalizedText(settings["tooltip"].asString()));
+        setEnabled(settings["enabled"].asBool());
+        setOnChanged([this, fire](const std::string& text) {
+            valueState()->write(text);
+            emit(fire, "Text Changed", {text});
+        });
+        if (fire) setOnSubmit([fire](const std::string& text) { emit(fire, "Submitted", {text}); });
+    }
+    static std::string normalizeValue(std::string value) {
+        std::erase(value, '\r');
+        std::ranges::replace(value, '\n', ' ');
+        return value;
+    }
+    void applyValue() {
+        auto value = valueState()->read();
+        if (value != text()) setText(std::move(value));
+    }
+};
+
+class FormCheckBox final : public ValueWidget<glw::CheckBox, bool> {
+public:
+    FormCheckBox(const FormItem& item, const ControlSettings& settings, const FormEvent& fire)
+        : ValueWidget({.text = glw::LocalizedText(item.title), .checked = settings["checked"].asBool()},
+                      settings["checked"].asBool()) {
+        setToolTip(glw::LocalizedText(settings["tooltip"].asString()));
+        setEnabled(settings["enabled"].asBool());
+        setOnToggled([this, fire](bool value) {
+            valueState()->write(value);
+            emit(fire, "Toggled", {value});
+        });
+    }
+    void applyValue() { setChecked(valueState()->read()); }
+};
+
 class ControlReference {
 public:
     ControlReference(glw::Widget& widget, UiDispatch dispatch, std::string label)
@@ -268,13 +388,30 @@ private:
 
 template<class Widget> struct TypedControlReference : ControlReference { using ControlReference::ControlReference; };
 
+template<class Widget>
+class ValueReference : public ControlReference {
+public:
+    using Value = typename Widget::ValueType;
+    ValueReference(glw::Widget& widget, UiDispatch dispatch, std::string label)
+        : ControlReference(widget, std::move(dispatch), std::move(label)),
+          value_(static_cast<Widget&>(widget).valueState()) {}
+
+    Value read() const { return value_->read(); }
+    void write(Value value) {
+        // A following Logic node can read the new value before the UI applies it.
+        value_->write(Widget::normalizeValue(std::move(value)));
+        update<Widget>([](Widget& view) { view.applyValue(); });
+    }
+private:
+    std::shared_ptr<ControlValue<Value>> value_;
+};
+
 template<class Reference>
 fg::Value makeTarget(fg::Registry& registry, const FormItem& item, glw::Widget& widget, const UiDispatch& dispatch) {
     return registry.wrap(std::make_shared<Reference>(widget, dispatch, item.displayTitle()));
 }
 
-template<class Widget> struct Commands {
-    using Target = TypedControlReference<Widget>;
+template<class Widget, class Target = TypedControlReference<Widget>> struct Commands {
     fg::Registry& registry;
     const std::string& legacyId;
     glw::Widget* widget;
@@ -477,13 +614,9 @@ public:
             changeValue(part.id, value);
         }
     }
-    void changeValues(const std::vector<std::pair<std::string, double>>& values) {
+    void changeValues(const NamedValues& values) {
         auto next = values_;
-        for (const auto& [id, value] : values) {
-            const auto found = std::ranges::find(next, id, &Slice::id);
-            if (found == next.end()) next.push_back({id, id, value, {}, {}});
-            else found->value = value;
-        }
+        applyNamedValues(next, values);
         auto tree = pieTree(next);
         replace(std::move(next), std::move(tree));
     }
@@ -557,18 +690,56 @@ public:
         updateTree();
     }
 
-    void focusOn(std::string key) {
-        if (!key.empty() && std::ranges::none_of(values_, [&](const Slice& part) { return part.parent == key; })) return;
+    void changeValues(const NamedValues& values) {
+        applyNamedValues(values_, values);
+        updateTree();
+    }
+
+    void replace(std::vector<Slice> values, std::vector<glw::TreeMapNode> tree) {
+        const auto keys = focusKeys();
+        values_ = std::move(values);
+        if (usesPaletteColors()) updateTree();
+        else setRoot({.children = std::move(tree)});
+        restoreFocus(keys);
+    }
+
+    void removePart(const std::string& key) {
+        if (std::ranges::find(values_, key, &Slice::id) == values_.end()) return;
+        const auto keys = focusKeys();
+        std::map<std::string, std::vector<std::string>> children;
+        for (const auto& part : values_) children[part.parent].push_back(part.id);
+        std::set<std::string> removed;
+        const auto collect = [&](const auto& self, const std::string& id) -> void {
+            removed.insert(id);
+            if (const auto group = children.find(id); group != children.end())
+                for (const auto& child : group->second) self(self, child);
+        };
+        collect(collect, key);
+        std::erase_if(values_, [&](const Slice& part) { return removed.contains(part.id); });
+        updateTree();
+        restoreFocus(keys);
+    }
+
+    void setPartColor(const std::string& key, std::string color) {
+        const auto part = std::ranges::find(values_, key, &Slice::id);
+        if (part == values_.end() || part->color == color) return;
+        part->color = std::move(color);
+        updateTree();
+    }
+
+    bool focusOn(std::string key) {
+        if (!key.empty() && std::ranges::none_of(values_, [&](const Slice& part) { return part.parent == key; })) return false;
         std::vector<std::size_t> path;
         while (!key.empty()) {
             const auto found = std::ranges::find(values_, key, &Slice::id);
-            if (found == values_.end()) return;
+            if (found == values_.end()) return false;
             const auto sibling = [&](const Slice& part) { return part.parent == found->parent; };
             path.push_back(static_cast<std::size_t>(std::count_if(values_.begin(), found, sibling)));
             key = found->parent;
         }
         std::ranges::reverse(path);
         setFocus(std::move(path));
+        return true;
     }
 
 private:
@@ -581,13 +752,23 @@ private:
         return nullptr;
     }
 
+    std::vector<std::string> focusKeys() const {
+        std::vector<std::string> keys;
+        for (auto index : focus()) {
+            const auto* part = partAt(keys.empty() ? std::string_view{} : std::string_view(keys.back()), index);
+            if (!part) break;
+            keys.push_back(part->id);
+        }
+        return keys;
+    }
+    void restoreFocus(const std::vector<std::string>& keys) {
+        for (const auto& key : keys | std::views::reverse)
+            if (focusOn(key)) return;
+        setFocus({});
+    }
+
     void updateTree() {
-        setRoot({.children = buildChartTree<glw::TreeMapNode>(values_, [this](const Slice& part, std::vector<glw::TreeMapNode> children) {
-            const auto color = parseChartColor(part.color);
-            return glw::TreeMapNode{.label = glw::LocalizedText(part.label), .value = finite(part.value),
-                                    .color = color.themeIndex ? std::optional{seriesColor(*color.themeIndex)} : color.fixed,
-                                    .children = std::move(children)};
-        })});
+        setRoot({.children = tileTree(values_, [this](std::size_t index) { return std::optional{seriesColor(index)}; })});
     }
 
     void onStyleChanged() override {
@@ -601,8 +782,10 @@ private:
     }
 
     void refreshThemeColors() {
-        if (std::ranges::any_of(values_, [](const Slice& part) { return part.color.starts_with(themeColorPrefix); }))
-            updateTree();
+        if (usesPaletteColors()) updateTree();
+    }
+    bool usesPaletteColors() const {
+        return std::ranges::any_of(values_, [](const Slice& part) { return part.color.starts_with(themeColorPrefix); });
     }
 
     std::vector<Slice> values_;
@@ -622,6 +805,67 @@ ControlType buttonType() {
                        {"appearance", "Appearance", 0, {"Theme", "Accent", "Warning", "Custom"}}, {"color", "Accent color", ""}},
         .setTitle = [](glw::Widget& widget, const std::string& text) { static_cast<FormButton&>(widget).setText(glw::LocalizedText(text)); },
         .targetType = "FormButton", .targetLabel = "Button", .target = makeTarget<TypedControlReference<FormButton>>};
+}
+
+template<class Widget>
+void addValueCommands(Commands<Widget, ValueReference<Widget>>& commands, const char* get, const char* set, const char* pin) {
+    using Target = ValueReference<Widget>;
+    commands.methods->method(get, &Target::read);
+    commands.methods->method(set, &Target::write, {pin});
+}
+
+ControlType labelType() {
+    return {.type = "Label",
+        .create = [](const FormItem& item, FormEvent) { return std::make_unique<FormLabel>(item); },
+        .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
+            if (!id.empty()) return;
+            Commands<FormLabel, ValueReference<FormLabel>> commands{reg, id, widget, dispatch, "FormLabel"};
+            addValueCommands(commands, "Get Text", "Set Text", "Text");
+            commands.validated("Set Text Color", {"Color"}, +[](std::string color) { return parseColor(color); },
+                +[](FormLabel& label, std::optional<glw::Color> color) { label.setColor(color); });
+        },
+        .properties = {{"tooltip", "Tooltip", ""}, {"color", "Text color", ""}, {"fontSize", "Font size", 0.0, {}, 0, 96},
+                       {"textAlignment", "Text alignment", 0, {"Start", "Center", "End"}}, {"wrap", "Wrap text", false}},
+        .setTitle = [](glw::Widget& widget, const std::string& text) { static_cast<FormLabel&>(widget).setCaption(text); },
+        .targetType = "FormLabel", .targetLabel = "Label", .target = makeTarget<ValueReference<FormLabel>>};
+}
+
+ControlType lineEditType() {
+    return {.type = "LineEdit", .events = {{"Text Changed", {{"Text", "string"}}}, {"Submitted", {{"Text", "string"}}}},
+        .create = [](const FormItem& item, FormEvent fire) {
+            return std::make_unique<FormLineEdit>(ControlSettings(item), fire);
+        },
+        .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
+            if (!id.empty()) return;
+            Commands<FormLineEdit, ValueReference<FormLineEdit>> commands{reg, id, widget, dispatch, "FormLineEdit"};
+            addValueCommands(commands, "Get Text", "Set Text", "Text");
+            commands.add("Set Placeholder", {"Text"}, +[](FormLineEdit& field, std::string text) {
+                field.setPlaceholder(glw::LocalizedText(std::move(text)));
+            });
+            commands.add("Set Enabled", {"Enabled"}, +[](FormLineEdit& field, bool enabled) { field.setEnabled(enabled); });
+        },
+        .properties = {{"text", "Initial text", ""}, {"placeholder", "Placeholder", ""}, {"tooltip", "Tooltip", ""},
+                       {"enabled", "Enabled", true}},
+        .targetType = "FormLineEdit", .targetLabel = "Line Edit", .target = makeTarget<ValueReference<FormLineEdit>>};
+}
+
+ControlType checkBoxType() {
+    return {.type = "CheckBox", .events = {{"Toggled", {{"Checked", "bool"}}}},
+        .create = [](const FormItem& item, FormEvent fire) {
+            return std::make_unique<FormCheckBox>(item, ControlSettings(item), fire);
+        },
+        .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
+            if (!id.empty()) return;
+            Commands<FormCheckBox, ValueReference<FormCheckBox>> commands{reg, id, widget, dispatch, "FormCheckBox"};
+            addValueCommands(commands, "Is Checked", "Set Checked", "Checked");
+            commands.add("Set Text", {"Text"}, +[](FormCheckBox& box, std::string text) { box.setText(glw::LocalizedText(std::move(text))); });
+            commands.add("Set Enabled", {"Enabled"}, +[](FormCheckBox& box, bool enabled) { box.setEnabled(enabled); });
+        },
+        .properties = {{"checked", "Initially checked", false}, {"tooltip", "Tooltip", ""}, {"enabled", "Enabled", true}},
+        .setTitle = [](glw::Widget& widget, const std::string& text) {
+            static_cast<FormCheckBox&>(widget).setText(glw::LocalizedText(text));
+        },
+        .targetType = "FormCheckBox", .targetLabel = "Check Box", .target = makeTarget<ValueReference<FormCheckBox>>};
 }
 
 template<class Chart> void registerChartCommands(Commands<Chart>& commands) {
@@ -729,6 +973,7 @@ ControlType pieType() {
 }
 
 ControlType treeMapType() {
+    using Data = std::pair<std::vector<Slice>, std::vector<glw::TreeMapNode>>;
     return {.type = "TreeMap", .events = {{"Tile Clicked", {{"Key", "string"}, {"Label", "string"}, {"Value", "float"},
                                                          {"Path", "array<string>"}}}},
         .create = [](const FormItem& item, const FormEvent& fire) { return std::make_unique<FormTreeMap>(item, fire); },
@@ -737,6 +982,27 @@ ControlType treeMapType() {
             Commands<FormTreeMap> commands{reg, id, widget, dispatch, "FormTreeMap", "Charts"};
             commands.add("Set Title", {"Title"}, +[](FormTreeMap& chart, std::string title) {
                 chart.setTitle(glw::LocalizedText(std::move(title)));
+            });
+            commands.validated("Set Tiles", {"Tiles"}, +[](Tiles tiles) {
+                std::vector<Slice> values;
+                values.reserve(tiles.size());
+                for (const auto& tile : tiles) {
+                    if (!tile) throw fg::ScriptError("A TreeMap tile is missing.");
+                    values.push_back(tile->part);
+                }
+                auto tree = tileTree(values, [](std::size_t) -> std::optional<glw::Color> { return {}; });
+                return Data{std::move(values), std::move(tree)};
+            }, +[](FormTreeMap& chart, Data data) { chart.replace(std::move(data.first), std::move(data.second)); });
+            commands.add("Remove Tile", {"Key"}, +[](FormTreeMap& chart, std::string key) { chart.removePart(key); });
+            commands.add("Clear Tiles", {}, +[](FormTreeMap& chart) { chart.replace({}, {}); });
+            commands.validated("Set Tile Color", {"Key", "Color"}, +[](std::string key, std::string color) {
+                parseChartColor(color);
+                return std::pair{std::move(key), std::move(color)};
+            }, +[](FormTreeMap& chart, std::pair<std::string, std::string> data) {
+                chart.setPartColor(data.first, std::move(data.second));
+            });
+            commands.add("Set Visible Levels", {"Levels"}, +[](FormTreeMap& chart, std::int64_t levels) {
+                chart.setDepth(static_cast<int>(std::clamp<std::int64_t>(levels, 1, Form::maxDepth)));
             });
             commands.add("Set Focus", {"Key"}, +[](FormTreeMap& chart, std::string key) { chart.focusOn(std::move(key)); });
             commands.add("Go Up", {}, +[](FormTreeMap& chart) { chart.zoomOut(); });
@@ -796,6 +1062,26 @@ void registerSetPartValue(fg::Registry& registry, const char* id, const char* ti
     registry.addNode(std::move(node));
 }
 
+template<class Chart>
+void registerNamedValues(fg::Registry& registry, const char* id, const char* title, const char* targetType, const char* doc) {
+    auto node = batchNode(id, title, targetType, "float", doc);
+    node.run = [](fg::NodeCtx& context) {
+        const auto target = context.registry().unwrap<TypedControlReference<Chart>>(context.in(0));
+        if (!target) throw fg::ScriptError("Connect a compatible chart to Target.");
+        const auto& compiled = context.node();
+        NamedValues values;
+        for (std::size_t i = 1; i < compiled.dataIn.size(); ++i) {
+            auto key = checkedLevelName(compiled.pins[compiled.dataIn[i]].name);
+            const auto& value = context.in(i);
+            if (!value.isNumber()) throw fg::ScriptError("Chart item '" + key + "' needs a number.");
+            values.emplace_back(std::move(key), finite(value.toFloat()));
+        }
+        if (values.empty()) return;
+        target->template update<Chart>([values = std::move(values)](Chart& chart) { chart.changeValues(values); });
+    };
+    registry.addNode(std::move(node));
+}
+
 void registerChartBatches(fg::Registry& registry) {
     auto series = batchNode("form.chart.set-named-series", "Set Named Series", "FormLineChart", "array<float>",
         "Add an input for each series in Details. Use the series key as the pin name. Supply an array of Y values or ChartPoint values.");
@@ -829,31 +1115,16 @@ void registerChartBatches(fg::Registry& registry) {
     };
     registry.addNode(std::move(series));
 
-    auto slices = batchNode("form.chart.set-named-slices", "Set Named Slices", "FormPieChart", "float",
+    registerNamedValues<FormPieChart>(registry, "form.chart.set-named-slices", "Set Named Slices", "FormPieChart",
         "Add an input for each slice in Details. The pin name is the slice key. Existing labels, colors and parents are kept.");
-    slices.run = [](fg::NodeCtx& context) {
-        const auto target = context.registry().unwrap<TypedControlReference<FormPieChart>>(context.in(0));
-        if (!target) throw fg::ScriptError("Connect a pie chart to Target.");
-        const auto& node = context.node();
-        std::vector<std::pair<std::string, double>> values;
-        for (std::size_t i = 1; i < node.dataIn.size(); ++i) {
-            const auto& name = node.pins[node.dataIn[i]].name;
-            if (name.empty() || name.find_first_of("\x1d\x1e\x1f") != std::string::npos)
-                throw fg::ScriptError("Invalid pie slice key.");
-            const auto& value = context.in(i);
-            if (!value.isNumber()) throw fg::ScriptError("Slice '" + name + "' needs a number.");
-            values.emplace_back(name, finite(value.toFloat()));
-        }
-        if (values.empty()) return;
-        target->update<FormPieChart>([values = std::move(values)](FormPieChart& chart) { chart.changeValues(values); });
-    };
-    registry.addNode(std::move(slices));
+    registerNamedValues<FormTreeMap>(registry, "form.chart.set-named-tiles", "Set Named Tiles", "FormTreeMap",
+        "Add a float input for each tile in Details and name it with the tile key. New keys become root tiles. Existing labels, colors and parents are kept.");
 }
 
 }
 
 const ControlCatalog& standardControls() {
-    static const ControlCatalog types{buttonType(), lineType(), pieType(), treeMapType()};
+    static const ControlCatalog types{buttonType(), labelType(), lineEditType(), checkBoxType(), lineType(), pieType(), treeMapType()};
     return types;
 }
 
@@ -899,6 +1170,7 @@ void registerFormNodes(fg::Registry& reg) {
     reg.registerClass<glw::ChartPoint>("ChartPoint", "Charts").property("X", &glw::ChartPoint::x).property("Y", &glw::ChartPoint::y);
     reg.registerClass<Slice>("PieSlice", "Charts").property("Key", &Slice::id).property("Label", &Slice::label)
         .property("Value", &Slice::value).property("Color", &Slice::color).property("Parent", &Slice::parent);
+    reg.registerClass<Tile>("TreeMapTile", "Charts");
     reg.registerClass<ControlReference>("FormControl", "UI")
         .toString([](const ControlReference& target) { return target.label(); })
         .method("Set Visible", [](ControlReference& target, bool visible) {
@@ -937,6 +1209,26 @@ void registerFormNodes(fg::Registry& reg) {
         parseChartColor(color);
         return std::make_shared<Slice>(std::move(key), std::move(label), finite(value), std::move(color), std::move(parent));
     }, {"Key", "Label", "Value", "Color", "Parent"}).makePure().withResultName("Slice");
+    reg.addFunction("Charts.Make Tile", [](std::string key, std::string label, double value, std::string color, std::string parent) {
+        parseChartColor(color);
+        if (label.empty()) label = key;
+        return std::make_shared<Tile>(Tile{{checkedLevelName(std::move(key)), std::move(label), finite(value),
+                                            std::move(color), std::move(parent)}});
+    }, {"Key", "Label", "Value", "Color", "Parent"}).makePure().withResultName("Tile");
+    reg.addFunction("Charts.Tiles From Columns", [](std::vector<std::string> keys, std::vector<double> values,
+                                                  std::vector<std::string> labels, std::vector<std::string> parents) {
+        const auto count = keys.size();
+        if (values.size() != count || (!labels.empty() && labels.size() != count) || (!parents.empty() && parents.size() != count))
+            throw fg::ScriptError("Supply one key and value per tile. Labels and parents can be empty or have the same length.");
+        std::vector<std::shared_ptr<Tile>> tiles;
+        tiles.reserve(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            auto label = labels.empty() || labels[i].empty() ? keys[i] : std::move(labels[i]);
+            tiles.push_back(std::make_shared<Tile>(Tile{{checkedLevelName(std::move(keys[i])), std::move(label), finite(values[i]),
+                                                        {}, parents.empty() ? std::string{} : std::move(parents[i])}}));
+        }
+        return tiles;
+    }, {"Keys", "Values", "Labels", "Parents"}).makePure().withResultName("Tiles");
     reg.addFunction("Charts.Slices From Columns", [](std::vector<std::string> keys, std::vector<std::string> labels, std::vector<double> values) {
         if (keys.size() != values.size() || (!labels.empty() && labels.size() != values.size()))
             throw fg::ScriptError("Supply a key for each value and either all labels or none.");

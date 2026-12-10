@@ -6,6 +6,9 @@
 #include <GLWidgets/Charts/PieChart.hpp>
 #include <GLWidgets/Charts/TreeMap.hpp>
 #include <GLWidgets/Widgets/Button.hpp>
+#include <GLWidgets/Widgets/CheckBox.hpp>
+#include <GLWidgets/Widgets/Label.hpp>
+#include <GLWidgets/Widgets/LineEdit.hpp>
 #include <GLWidgets/Widgets/ScrollArea.hpp>
 #include <algorithm>
 #include <chrono>
@@ -251,12 +254,40 @@ void checkTreeMap() {
     };
     const auto update = addValue("Group", 4);
     const auto insert = addValue("Second", 6);
+    auto& named = graph.addNode("form.chart.set-named-tiles");
+    named.inputs = {{"first", "float", false, false, 9.0}, {"Summary", "float", false, false, 3.0}};
+    const auto batch = named.id;
     auto& focus = graph.addNode("m:FormTreeMap.Set Focus");
     focus.defaults["Key"] = "group";
     graph.connections.push_back({opened, "Then", update, "In"});
     graph.connections.push_back({update, "Then", insert, "In"});
-    graph.connections.push_back({insert, "Then", focus.id, "In"});
+    graph.connections.push_back({insert, "Then", batch, "In"});
+    graph.connections.push_back({target, "Value", batch, "Target"});
+    graph.connections.push_back({batch, "Then", focus.id, "In"});
     graph.connections.push_back({target, "Value", focus.id, "Target"});
+
+    auto& reload = form.logic.addEventGraph("Replace tiles");
+    const auto beat = reload.addNode("event:Form.HeartBeat").id;
+    const auto map = reload.addNode("hostvar:Map").id;
+    auto& columns = reload.addNode("fn:Charts.Tiles From Columns");
+    const auto array = [](std::initializer_list<fg::Value> values) {
+        auto data = std::make_shared<fg::ArrayData>();
+        data->items = values;
+        return fg::Value(std::move(data));
+    };
+    columns.defaults["Keys"] = array({"New", "group", "first"});
+    columns.defaults["Values"] = array({7.0, 0.0, 10.0});
+    columns.defaults["Parents"] = array({"", "", "group"});
+    const auto tileList = columns.id;
+    const auto replace = reload.addNode("m:FormTreeMap.Set Tiles").id;
+    reload.connections = {{beat, "Then", replace, "In"}, {map, "Value", replace, "Target"}, {tileList, "Tiles", replace, "Tiles"}};
+
+    auto& erase = form.logic.addEventGraph("Remove branch");
+    const auto click = erase.addNode("event:Map.Tile Clicked").id;
+    const auto eraseTarget = erase.addNode("hostvar:Map").id;
+    auto& remove = erase.addNode("m:FormTreeMap.Remove Tile");
+    remove.defaults["Key"] = "group";
+    erase.connections = {{click, "Then", remove.id, "In"}, {eraseTarget, "Value", remove.id, "Target"}};
 
     form.save("TreeMap.flowui");
     const auto restored = Form::load("TreeMap.flowui", standardControls());
@@ -265,13 +296,22 @@ void checkTreeMap() {
     auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &executor);
     auto& tree = dynamic_cast<glw::TreeMap&>(*view->children().front());
     executor.lock()->postEvent("Form.Opened");
-    for (int i = 0; i < 3; ++i) queue.applyNext();
+    for (int i = 0; i < 4; ++i) queue.applyNext();
     const auto& branches = tree.root().children;
-    check(branches.size() == 2 && branches[0].children.size() == 1 && branches[0].children[0].value == 4 &&
+    check(branches.size() == 3 && branches[0].children.size() == 1 && branches[0].children[0].value == 9 &&
           branches[0].children[0].color == tree.style().series[1] &&
           branches[1].children.size() == 1 && branches[1].children[0].value == 6 &&
+          branches[2].label.source == "Summary" && branches[2].value == 3 &&
           tree.focus() == std::vector<std::size_t>{0},
-          "TreeMap must restore initial tiles, update separate branches, and focus by key");
+          "TreeMap must preserve named nested tiles, add new roots, and focus by key");
+    executor.lock()->postEvent("Form.HeartBeat");
+    queue.applyNext();
+    check(tree.root().children.size() == 2 && tree.root().children[1].children[0].value == 10 &&
+          tree.focus() == std::vector<std::size_t>{1}, "replacing the tiles must retain focus when a branch moves");
+    executor.lock()->postEvent("Map.Tile Clicked", {"first", "first", 10.0, array({"group", "first"})});
+    queue.applyNext();
+    check(tree.root().children.size() == 1 && tree.root().children.front().label.source == "New" && tree.focus().empty(),
+          "removing a TreeMap branch must remove its children and leave that branch's focus");
 
     fg::Runtime editor;
     auto& registry = editor.registry();
@@ -281,13 +321,64 @@ void checkTreeMap() {
     const auto palette = fg::buildPalette({registry, &restored.logic, &restored.logic.graphs.front()});
     const auto fits = fg::filterPalette(registry, palette, {.type = registry.findType("FormTreeMap")});
     const auto has = [&](std::string_view id) { return std::ranges::find(fits, id, &fg::NodeTemplate::defId) != fits.end(); };
-    check(has("m:FormTreeMap.Set Tile Value") && has("m:FormControl.Set Visible") && has("util.print") &&
+    check(has("m:FormTreeMap.Set Tile Value") && has("form.chart.set-named-tiles") && has("m:FormTreeMap.Set Tiles") &&
+          has("m:FormControl.Set Visible") && has("util.print") &&
           !has("m:FormPieChart.Set Slice") && !has("m:FormLineChart.Set Values") && !has("fn:Unrelated.Query"),
           "TreeMap suggestions must contain compatible chart and control methods, without unrelated any nodes");
     const auto slice = std::ranges::find(palette, "m:FormPieChart.Set Slice", &fg::NodeTemplate::defId);
     check(slice != palette.end() && slice->title == "Set Slice Value" &&
           std::ranges::find(palette, "m:FormPieChart.Set Slice Value", &fg::NodeTemplate::defId) == palette.end(),
           "the renamed Pie node must keep its ID, with the older key-only node hidden");
+}
+
+void checkBasicControls() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {
+        {.id = "Caption", .title = "Idle", .content = Control{"Label"}},
+        {.id = "Input", .content = Control{"LineEdit", fg::Json::parse(R"({"text":"Initial","placeholder":"Write here"})")}},
+        {.id = "Flag", .title = "Enabled", .content = Control{"CheckBox"}}
+    };
+    auto& graph = form.logic.addEventGraph();
+    const auto open = graph.addNode("event:Form.Opened").id;
+    const auto caption = graph.addNode("hostvar:Caption").id;
+    const auto input = graph.addNode("hostvar:Input").id;
+    const auto checkBox = graph.addNode("hostvar:Flag").id;
+    auto& write = graph.addNode("m:FormLineEdit.Set Text");
+    write.defaults["Text"] = "Updated\r\nin Logic";
+    const auto textSetter = write.id;
+    auto& flag = graph.addNode("m:FormCheckBox.Set Checked");
+    flag.defaults["Checked"] = true;
+    const auto flagSetter = flag.id;
+    const auto text = graph.addNode("m:FormLineEdit.Get Text").id;
+    const auto show = graph.addNode("m:FormLabel.Set Text").id;
+    const auto toggle = graph.addNode("event:Flag.Toggled").id;
+    const auto isChecked = graph.addNode("m:FormCheckBox.Is Checked").id;
+    const auto enable = graph.addNode("m:FormLineEdit.Set Enabled").id;
+    graph.connections = {
+        {open, "Then", textSetter, "In"}, {input, "Value", textSetter, "Target"},
+        {textSetter, "Then", flagSetter, "In"}, {checkBox, "Value", flagSetter, "Target"},
+        {flagSetter, "Then", show, "In"}, {input, "Value", text, "Target"},
+        {caption, "Value", show, "Target"}, {text, "Result", show, "Text"},
+        {toggle, "Then", enable, "In"}, {input, "Value", enable, "Target"},
+        {checkBox, "Value", isChecked, "Target"}, {isChecked, "Result", enable, "Enabled"}
+    };
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> executor;
+    auto view = makeFormView(form, {}, {}, queue.dispatcher(), &executor);
+    auto& label = dynamic_cast<glw::Label&>(*view->children()[0]);
+    auto& field = dynamic_cast<glw::LineEdit&>(*view->children()[1]);
+    auto& box = dynamic_cast<glw::CheckBox&>(*view->children()[2]);
+    check(label.text().source == "Idle" && field.text() == "Initial" && !box.checked(), "controls must use their initial values");
+    executor.lock()->postEvent("Form.Opened");
+    check(executor.lock()->waitIdle(2000), "initial control Logic did not finish");
+    for (int i = 0; i < 3; ++i) queue.applyNext();
+    check(field.text() == "Updated in Logic", "Line Edit must apply Set Text");
+    check(box.checked(), "Check Box must apply Set Checked");
+    check(label.text().source == "Updated in Logic", "Logic getters must read the value queued by an earlier setter");
+    box.toggle();
+    queue.applyNext();
+    check(!box.checked() && !field.enabled(), "the checkbox event must expose the latest selection to Logic");
 }
 
 void checkReusableTargets() {
@@ -473,6 +564,7 @@ int main(int argc, char** argv) {
         checkControlDashboard(argv[4]);
         checkSetSlice();
         checkTreeMap();
+        checkBasicControls();
         checkReusableTargets();
         checkDeletedTarget();
         checkAppendSinglePoint();
