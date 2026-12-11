@@ -176,12 +176,14 @@ struct Form {
     bool move(const std::string& id, const DropLocation& to);
     std::optional<RemovedItem> remove(const std::string& id);
 };
-glw::Window& openFormWindow(glw::Application&, const std::string& path, const std::string& plugins);
+glw::Window& openFormWindow(glw::Application&, const std::string& path, const std::string& plugins,
+                           std::function<void(int)> onExit = {});
 glw::Window& openFormWindow(glw::Application&, const glw::WindowOptions&, const Form&, const std::string& path,
-                           const std::string& plugins, std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr);
+                           const std::string& plugins, std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr,
+                           std::function<void(int)> onExit = {});
 // The view owns the runtime and executor. The designer detaches before closing the view.
 std::unique_ptr<glw::Widget> makeFormView(const Form&, const std::string& path, const std::string& plugins, UiDispatch dispatch,
-                                        std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr);
+                                        std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr, std::function<void(int)> onExit = {});
 std::vector<std::string> configureRuntime(fg::Runtime&, const std::string& path, const std::string& plugins);
 void checkForm(const Form&, const std::string& path, const std::string& plugins);
 }

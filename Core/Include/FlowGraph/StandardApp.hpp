@@ -21,6 +21,9 @@ inline constexpr const char* kMainEvent = "Main";
 // A new script of a standard application: one event graph that handles Main and prints a greeting.
 FG_CORE_EXPORT void createMainTemplate(Script& script, const Registry& reg);
 
+// An application can offer Exit on its own and handle RunResult::exited when a task finishes.
+FG_CORE_EXPORT void registerExitNode(Registry& reg);
+
 // Declares the event Main(Args: array<string>) and the "Exit" node (category Application), and registers the System nodes
 // (registerSystemNodes: Run Command, For Each Output Line, Operating System).
 FG_CORE_EXPORT void registerStandardApp(Registry& reg);

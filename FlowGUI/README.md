@@ -39,6 +39,8 @@ Select a button and choose **Edit Logic** on the **Clicked** row under **Events*
 
 The Designer toolbar has commands to create, open, save, and preview a form, select the root layout, and delete the selected item. Open **Details → Events** for the root layout to add the `Form.HeartBeat` event. **HeartBeat Frequency (Hz)** defaults to 1, accepts 0.1 through 60, and uses 0 to disable the event. Preview and the standalone runner skip ticks while an earlier heartbeat is queued or running.
 
+Use **Application → Exit** in Logic to close the running form. For example, connect the **Clicked** event of a Close button to **Exit**. In FlowStudio, this ends the Preview session. The standalone `flowgui` runner returns the node's **Exit Code** to the operating system.
+
 Select an item and press Delete on the canvas or in **Inspector**, or choose **Form → Delete Item**. Designer asks for confirmation when deleting a layout with children or when the selection has bindings in Logic. Its nodes and connections stay in Logic, where references to the deleted item report errors. Control events are registered as transient, and host events registered through the standard FlowGraph API remain permanent.
 
 `flowgui --check FORM.flowui` loads the form and checks its graph without opening a window.

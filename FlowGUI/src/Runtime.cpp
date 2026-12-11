@@ -5,6 +5,7 @@
 #include <GLWidgets/Widgets/Application.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
 #include <GLWidgets/Widgets/MenuBar.hpp>
+#include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -44,7 +45,7 @@ auto compileForm(fg::Runtime& runtime, const Form& form, const std::vector<std::
 class FormView final : public glw::Widget {
 public:
     FormView(const Form& form, const std::string& path, const std::string& plugins, const UiDispatch& post,
-             const FormItem* titleMenu = nullptr)
+             const FormItem* titleMenu, std::function<void(int)> onExit)
         : post_(post), heartbeatHz_(form.heartbeatHz) {
         const auto errors = configureRuntime(runtime_, path, plugins);
         const auto dispatch = [post, alive = std::weak_ptr<int>(alive_)](std::function<void()> action) {
@@ -65,7 +66,17 @@ public:
         callbacks.log = [](fg::LogLevel level, const std::string& message) {
             std::osyncstream(level == fg::LogLevel::Info ? std::cout : std::cerr) << message << '\n';
         };
-        callbacks.completed = [this, dispatch, pending = heartbeatPending_](const fg::Executor::Completion& done) {
+        callbacks.completed = [this, dispatch, pending = heartbeatPending_, onExit = std::move(onExit)](const fg::Executor::Completion& done) {
+            if (done.result.exited) {
+                // The serial executor may already have other events queued for this form.
+                done.result.task->instance().requestAbort();
+                dispatch([this, onExit, code = done.result.exitCode] {
+                    heartbeatTimer_.stop();
+                    if (auto* ui = root(); ui && ui->host()) ui->host()->requestClose();
+                    if (onExit) onExit(code);
+                });
+                return;
+            }
             const bool heartbeat = pending && done.name == formHeartbeatEvent;
             if (done.result.state == fg::TaskState::Failed) {
                 dispatch([this, heartbeat, message = done.result.error] {
@@ -193,8 +204,8 @@ private:
 }
 
 std::unique_ptr<glw::Widget> makeFormView(const Form& form, const std::string& path, const std::string& plugins, UiDispatch dispatch,
-                                        std::weak_ptr<fg::AsyncExecutor>* debugTarget) {
-    auto view = std::make_unique<FormView>(form, path, plugins, dispatch);
+                                        std::weak_ptr<fg::AsyncExecutor>* debugTarget, std::function<void(int)> onExit) {
+    auto view = std::make_unique<FormView>(form, path, plugins, dispatch, nullptr, std::move(onExit));
     if (debugTarget) *debugTarget = view->executor();
     return view;
 }
@@ -206,16 +217,17 @@ void checkForm(const Form& form, const std::string& path, const std::string& plu
     compileForm(runtime, form, errors);
 }
 
-glw::Window& openFormWindow(glw::Application& app, const std::string& path, const std::string& plugins) {
+glw::Window& openFormWindow(glw::Application& app, const std::string& path, const std::string& plugins,
+                           std::function<void(int)> onExit) {
     auto form = Form::load(path, standardControls());
-    return openFormWindow(app, {.title = glw::LocalizedText(form.logic.name)}, form, path, plugins);
+    return openFormWindow(app, {.title = glw::LocalizedText(form.logic.name)}, form, path, plugins, nullptr, std::move(onExit));
 }
 
 glw::Window& openFormWindow(glw::Application& app, const glw::WindowOptions& options, const Form& form,
                            const std::string& path, const std::string& plugins,
-                           std::weak_ptr<fg::AsyncExecutor>* debugTarget) {
+                           std::weak_ptr<fg::AsyncExecutor>* debugTarget, std::function<void(int)> onExit) {
     auto view = std::make_unique<FormView>(form, path, plugins, [&app](auto action) { app.post(std::move(action)); },
-                                          form.titleBarMenu());
+                                          form.titleBarMenu(), std::move(onExit));
     if (debugTarget) *debugTarget = view->executor();
     auto titleMenu = view->takeTitleMenu();
     auto& window = app.openWindow(options, std::move(view));

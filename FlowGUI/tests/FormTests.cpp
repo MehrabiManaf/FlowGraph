@@ -154,6 +154,41 @@ private:
     std::deque<std::function<void()>> updates_;
 };
 
+void checkExitClosesTheFormSession() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {{.id = "Close", .title = "Close form", .content = Control{"Button"}}};
+    auto& fn = form.logic.addFunction("Close Form");
+    const auto entry = fn.nodes.front().id;
+    auto& exit = fn.addNode("std.exit");
+    exit.defaults["Exit Code"] = 7;
+    fn.connections = {{entry, "Then", exit.id, "In"}};
+
+    auto& events = form.logic.addEventGraph();
+    const auto clicked = events.addNode("event:Close.Clicked").id;
+    auto& call = events.addNode("func.call");
+    call.props["function"] = fn.name;
+    const auto callId = call.id;
+    const auto target = events.addNode("hostvar:Close").id;
+    auto& set = events.addNode("m:FormButton.Set Text");
+    set.defaults["Text"] = "Changed after Exit";
+    events.connections = {{clicked, "Then", callId, "In"}, {callId, "Then", set.id, "In"},
+                          {target, "Value", set.id, "Target"}};
+
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    std::vector<int> exitCodes;
+    auto view = makeFormView(form, {}, {}, queue.dispatcher(), &worker, [&](int code) { exitCodes.push_back(code); });
+    auto& button = dynamic_cast<glw::Button&>(*view->children().front());
+    button.click();
+    button.click();
+    check(worker.lock()->waitIdle(5000), "Exit must finish the current event and abort the queued one");
+    check(exitCodes.empty(), "Exit must notify the host on the form's UI thread");
+    queue.applyNext();
+    check(exitCodes == std::vector<int>{7} && queue.empty() && button.text().source == "Close form",
+          "Exit inside a function must end the form session once, without continuing the caller");
+}
+
 void checkControlDashboard(const std::string& path) {
     using namespace flowgui;
     auto form = Form::load(path, standardControls());
@@ -921,6 +956,7 @@ int main(int argc, char** argv) {
         check(argc == 7, "expected the plugin directory and the dashboard examples");
         checkTrackSizing();
         checkControlDashboard(argv[4]);
+        checkExitClosesTheFormSession();
         checkSetSlice();
         checkTreeMap();
         checkBasicControls();

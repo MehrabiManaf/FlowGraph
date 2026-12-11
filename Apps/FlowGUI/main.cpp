@@ -49,9 +49,11 @@ int run(const std::vector<std::string>& args, const std::string& plugins) {
     if (args.size() == 3 && args[1] == "--frames") frames = std::max(1, std::stoi(args[2]));
     else if (args.size() != 1 || args[0].starts_with("--")) throw std::runtime_error(usage);
 
+    int scriptExitCode = 0;
     glw::Application app;
-    flowgui::openFormWindow(app, args[0], plugins);
-    return app.run(frames);
+    flowgui::openFormWindow(app, args[0], plugins, [&scriptExitCode](int code) { scriptExitCode = code; });
+    const int status = app.run(frames);
+    return status != 0 ? status : scriptExitCode;
 }
 
 template<class Character>

@@ -15,10 +15,7 @@
 
 namespace fg::standard {
 
-void registerStandardApp(Registry& reg) {
-    reg.beginSource("standard");
-    EventDesc& ev = reg.addEvent(kMainEvent, {{"Args", "array<string>"}});
-    ev.doc = "Entry point of a standard application. Args holds the command line arguments of the script.";
+void registerExitNode(Registry& reg) {
     NodeDef d;
     d.id = "std.exit";
     d.title = "Exit";
@@ -29,6 +26,13 @@ void registerStandardApp(Registry& reg) {
     d.pins = {execIn(), dataIn("Exit Code", "int", Value(0))};
     d.run = [](NodeCtx& c) { c.exit(static_cast<int>(c.inInt(0))); };
     reg.addNode(std::move(d));
+}
+
+void registerStandardApp(Registry& reg) {
+    reg.beginSource("standard");
+    EventDesc& ev = reg.addEvent(kMainEvent, {{"Args", "array<string>"}});
+    ev.doc = "Entry point of a standard application. Args holds the command line arguments of the script.";
+    registerExitNode(reg);
     reg.endSource();
     registerSystemNodes(reg);              // a standard application is a program the user runs: it may run others
 }
