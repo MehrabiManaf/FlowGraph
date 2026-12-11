@@ -1162,8 +1162,10 @@ private:
                     if (form_.find(id)->dock || form_.parentLayoutKind(id) == LayoutKind::Tabs) refreshLater();
                     return;
                 }
-                auto& view = *items_.at(id)->children().front();
-                if (type->setTitle) type->setTitle(view, title);
+                // Menu bars use a separate preview whose labels come from its menu entries.
+                const auto view = items_.find(id);
+                if (view == items_.end()) return;
+                if (type->setTitle) type->setTitle(*view->second->children().front(), title);
                 else refreshLater();
             }
         }));
