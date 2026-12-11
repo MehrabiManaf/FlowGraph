@@ -15,7 +15,7 @@ endif()
 add_subdirectory("${PROJECT_SOURCE_DIR}/Apps/FlowGUI" "${CMAKE_CURRENT_BINARY_DIR}/runner")
 
 if(FG_BUILD_TESTS)
-    foreach(example Dashboard NestedDashboard ControlDashboard)
+    foreach(example Dashboard NestedDashboard ControlDashboard Charts)
         add_test(NAME FlowGUI${example} COMMAND flowgui --check "${CMAKE_CURRENT_SOURCE_DIR}/examples/${example}.flowui")
     endforeach()
     if(TARGET FileSystem)
@@ -24,7 +24,8 @@ if(FG_BUILD_TESTS)
         add_dependencies(FlowGUIFormTests FileSystem)
         add_test(NAME FlowGUIFormTests COMMAND FlowGUIFormTests "$<TARGET_FILE_DIR:FileSystem>"
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/FileDashboard.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/NestedDashboard.flowui"
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/ControlDashboard.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/Dashboard.flowui")
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/ControlDashboard.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/Dashboard.flowui"
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/Charts.flowui")
         add_test(NAME FlowGUIFileDashboard COMMAND flowgui --check "${CMAKE_CURRENT_SOURCE_DIR}/examples/FileDashboard.flowui")
     endif()
 endif()

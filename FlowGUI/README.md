@@ -31,7 +31,7 @@ Open `examples/NestedDashboard.flowui` for a dashboard that uses Grid, Horizonta
 
 In **Details**, edit the layout type, grid dimensions, and content margins, or set an item's alignment and size policy on each axis. Margins are measured in logical pixels and apply inside the layout, around its children. Start and End follow the form's writing direction. **Form → Preview** (F5) and `flowgui` use the same layout rules.
 
-The **Palette** groups draggable items into **Controls**, **Charts**, and **Layouts**. Each group can collapse. **Details** groups related properties, including alignment and sizing under **Slot** and graph entry points under **Events**.
+The **Palette** groups draggable items into **Layouts**, **Controls**, and **Charts**. Each group can collapse. **Details** groups related properties, including alignment and sizing under **Slot** and graph entry points under **Events**.
 
 The **Grid Rows** and **Grid Columns** sections show each track's sizing and weight side by side. **Automatic** fits tracks whose items stay at their content size and grows tracks with expanding content. **Fit to Content** reserves the preferred content size when room permits. **Weighted** divides the space left after reserving content-sized tracks and gaps. Weights 1 and 3 produce one quarter and three quarters of that space when both tracks can meet their minimum sizes. A track that hits its minimum is held there and the other weighted tracks share the remaining space. Items in a stack use the same modes under **Slot → Stack sizing**. A fixed-size item in a stack retains its size.
 
@@ -44,6 +44,8 @@ Select an item and press Delete on the canvas or in **Inspector**, or choose **F
 `flowgui --check FORM.flowui` loads the form and checks its graph without opening a window.
 
 ## Configure controls and handle events
+
+Drag **Scroll Area** from **Palette → Layouts** onto the canvas or into Inspector. Its content starts with a vertical layout and can hold controls and nested layouts. In Details, change its layout, spacing and margins. Under **Scrollbars**, set each axis to **As needed**, **Always** or **Never**. Vertical scrolling is on by default when the content exceeds the viewport.
 
 Open `examples/ControlDashboard.flowui` in Designer. It uses a fixed toolbar row, a button spanning both columns, two named line series, and a donut chart. **Form → Root Layout → Events → Opened** opens the startup event. Preview fills the charts through Logic. Clicking a pie slice or a line point shows its label or series key in the button. Clicking the button restores the chart view.
 
@@ -65,6 +67,8 @@ Open `examples/ControlDashboard.flowui` in Designer. It uses a fixed toolbar row
 In Logic, drag a typed reference from **My Script → Form Controls** onto the graph or directly onto a compatible **Target** pin. Drag a wire from the reference to find operations for that type. References are provided by the form and cannot be assigned to. Pass them to a script function to reuse the same logic with different controls. Changing a control's display name preserves its connections. Existing form files containing per-control calls continue to run.
 
 ## Work with charts
+
+Open [Charts.flowui](examples/Charts.flowui) in FlowStudio and press **F5**, or run `flowgui FlowGUI/examples/Charts.flowui`. The dashboard uses `Form.HeartBeat` to update a rolling Line Chart, stacked regional bars, a donut chart and a drillable TreeMap with simulated telemetry. Clear **Live updates** to pause the charts. Drag the **Regions** and **Distribution** tabs to float or re-dock them. Scroll within **Distribution** to reach the TreeMap.
 
 | Chart | Start with | Use for bulk data |
 | --- | --- | --- |

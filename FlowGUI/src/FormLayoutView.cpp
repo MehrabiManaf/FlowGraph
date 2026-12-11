@@ -324,6 +324,14 @@ void buildLayout(glw::Widget& owner, const FormLayout& layout, const ItemView& c
     for (const auto& item : layout.items) owner.add(placedItem(item, layout.kind, create));
 }
 
+std::unique_ptr<glw::ScrollArea> makeScrollArea(ScrollSettings settings, std::unique_ptr<glw::Widget> content) {
+    auto scroll = std::make_unique<glw::ScrollArea>(glw::ScrollArea::Props{
+        .horizontal = settings.horizontal, .vertical = settings.vertical});
+    scroll->setStretch(1);
+    scroll->setContent(std::move(content));
+    return scroll;
+}
+
 std::unique_ptr<glw::Widget> frameNestedDockArea(std::unique_ptr<glw::Widget> area) {
     return std::make_unique<NestedDockFrame>(std::move(area));
 }

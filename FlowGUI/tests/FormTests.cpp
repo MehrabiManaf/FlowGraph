@@ -143,6 +143,11 @@ public:
         update();
     }
 
+    bool empty() {
+        std::lock_guard lock(mutex_);
+        return updates_.empty();
+    }
+
 private:
     std::mutex mutex_;
     std::condition_variable ready_;
@@ -768,6 +773,57 @@ void checkChartGetters() {
           "chart getter outputs must reflect the data, including mutations queued just before the read");
 }
 
+void checkLiveCharts(const std::string& path) {
+    using namespace flowgui;
+    auto form = Form::load(path, standardControls());
+    auto& scrollSettings = form.layout("Distribution")->scroll;
+    check(scrollSettings && scrollSettings->horizontal == glw::ScrollBarPolicy::Never &&
+          scrollSettings->vertical == glw::ScrollBarPolicy::Auto, "scroll areas must use vertical scrolling by default");
+    scrollSettings->horizontal = glw::ScrollBarPolicy::Always;
+    form.save("Charts-roundtrip.flowui");
+    form = Form::load("Charts-roundtrip.flowui", standardControls());
+    check(form.layout("Distribution")->scroll->horizontal == glw::ScrollBarPolicy::Always,
+          "a scroll area's scrollbar policies must survive saving");
+
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(form, path, {}, queue.dispatcher(), &worker);
+    auto& docks = dynamic_cast<glw::DockArea&>(*view->children().front());
+    const auto dockContent = [&](const char* id) -> glw::Widget& {
+        auto* tabs = docks.tabsOf(id);
+        check(tabs != nullptr, "missing dashboard dock");
+        return *tabs->panelContent(*tabs->indexOf(id));
+    };
+    auto& scroll = dynamic_cast<glw::ScrollArea&>(*dockContent("Distribution").children().front());
+    auto& trend = dynamic_cast<glw::LineChart&>(*docks.center()->children()[1]);
+    auto& bars = dynamic_cast<glw::BarChart&>(*dockContent("Regional").children().front());
+    auto& pie = dynamic_cast<glw::PieChart&>(*scroll.content()->children()[0]->children().front());
+    auto& tree = dynamic_cast<glw::TreeMap&>(*scroll.content()->children()[1]->children().front());
+    auto& live = dynamic_cast<glw::CheckBox&>(*docks.center()->children()[0]->children()[1]);
+    scroll.measure({300, 260});
+    scroll.arrange({0, 0, 300, 260});
+    scroll.setOffset({0, 160});
+    check(scroll.offset().y == 160 && scroll.content()->bounds().top() < scroll.viewport().top(),
+          "a docked scroll area must reveal content outside its viewport");
+
+    const auto executor = worker.lock();
+    const auto& web = trend.series()[0]->data();
+    const auto first = web.size();
+    for (int tick = 0; tick < 2; ++tick) {
+        executor->postEvent(formHeartbeatEvent);
+        for (int i = 0; i < 6; ++i) queue.applyNext();
+        check(executor->waitIdle(2000), "the chart heartbeat must finish");
+    }
+    const auto last = first + 1;
+    check(web.size() == first + 2 && web.x(first) < web.x(last) && web.y(first) != web.y(last) &&
+          bars.value(0, 0) == web.y(last) && pie.slice(0).value == web.y(last) &&
+          tree.root().children[0].children[0].value == web.y(last),
+          "each heartbeat must update all four charts with the same live sample");
+    live.toggle();
+    executor->postEvent(formHeartbeatEvent);
+    check(executor->waitIdle(2000) && queue.empty(), "clearing Live updates must pause the charts");
+}
+
 void checkInputAndDataControls() {
     using namespace flowgui;
     auto form = Form::blank();
@@ -862,7 +918,7 @@ void checkInputAndDataControls() {
 int main(int argc, char** argv) {
     using namespace flowgui;
     try {
-        check(argc == 6, "expected the plugin directory and the dashboard examples");
+        check(argc == 7, "expected the plugin directory and the dashboard examples");
         checkTrackSizing();
         checkControlDashboard(argv[4]);
         checkSetSlice();
@@ -874,6 +930,7 @@ int main(int argc, char** argv) {
         checkAppendSinglePoint();
         checkChartDecorationAndColors();
         checkChartGetters();
+        checkLiveCharts(argv[6]);
         checkInputAndDataControls();
         auto form = Form::load(argv[5], standardControls());
         check(form.heartbeatHz == 1.0, "forms without heartbeat settings use the default frequency");

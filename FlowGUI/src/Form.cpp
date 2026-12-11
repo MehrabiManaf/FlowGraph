@@ -171,6 +171,15 @@ struct FormReader {
             if (depth == 1 || !json["docks"].isNull()) throw std::runtime_error("A tab view must be placed in a content layout.");
             result.initialTab = json["initialTab"].asString();
         }
+        if (const auto& scroll = json["scroll"]; !scroll.isNull()) {
+            if (!scroll.isObject() || result.kind == LayoutKind::Tabs)
+                throw std::runtime_error("A scroll area needs a content layout.");
+            result.scroll.emplace();
+            if (!scroll["horizontal"].isNull())
+                result.scroll->horizontal = readChoice(scroll["horizontal"], scrollPolicies);
+            if (!scroll["vertical"].isNull())
+                result.scroll->vertical = readChoice(scroll["vertical"], scrollPolicies);
+        }
         if (result.kind == LayoutKind::Grid) readTracks(result, json);
         result.margins = readMargins(json["margins"], result.margins);
         if (!json["spacing"].isNull()) result.spacing = readWeight(json["spacing"], FormLayout::maxMargin);
@@ -188,6 +197,13 @@ fg::Json writeLayout(const FormLayout& layout) {
         if (!layout.initialTab.empty()) json.set("initialTab", layout.initialTab);
     } else {
         json.set("kind", std::ranges::find(layoutChoices, layout.kind, &FormChoice<LayoutKind>::value)->key);
+    }
+    if (layout.scroll) {
+        auto scroll = fg::Json::object();
+        if (layout.scroll->horizontal != ScrollSettings{}.horizontal)
+            scroll.set("horizontal", std::ranges::find(scrollPolicies, layout.scroll->horizontal, &FormChoice<glw::ScrollBarPolicy>::value)->key);
+        writeChoice(scroll, "vertical", layout.scroll->vertical, scrollPolicies);
+        json.set("scroll", std::move(scroll));
     }
     if (layout.kind == LayoutKind::Grid) {
         json.set("rows", layout.rows);

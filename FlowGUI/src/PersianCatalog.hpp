@@ -165,6 +165,13 @@ inline constexpr const char persianCatalog[] = R"flowgui(
     "Automatic": ["Automatic", "\u062e\u0648\u062f\u06a9\u0627\u0631"],
 )flowgui"
 R"flowgui(
+    "Scroll Area": ["Scroll Area", "\u0646\u0627\u062d\u06cc\u0647\u0654 \u067e\u06cc\u0645\u0627\u06cc\u0634"],
+    "Scrollbars": ["Scrollbars", "\u0646\u0648\u0627\u0631\u0647\u0627\u06cc \u067e\u06cc\u0645\u0627\u06cc\u0634"],
+    "Horizontal scrollbar": ["Horizontal scrollbar", "\u0646\u0648\u0627\u0631 \u067e\u06cc\u0645\u0627\u06cc\u0634 \u0627\u0641\u0642\u06cc"],
+    "Vertical scrollbar": ["Vertical scrollbar", "\u0646\u0648\u0627\u0631 \u067e\u06cc\u0645\u0627\u06cc\u0634 \u0639\u0645\u0648\u062f\u06cc"],
+    "As needed": ["As needed", "\u062f\u0631 \u0635\u0648\u0631\u062a \u0646\u06cc\u0627\u0632"],
+    "Always": ["Always", "\u0647\u0645\u06cc\u0634\u0647"],
+    "Never": ["Never", "\u0647\u0631\u06af\u0632"],
     "Combo Box": ["Combo Box", "\u0641\u0647\u0631\u0633\u062a \u06a9\u0634\u0648\u06cc\u06cc"],
     "Spin Box": ["Spin Box", "\u0648\u0631\u0648\u062f\u06cc \u0639\u062f\u062f\u06cc"],
     "Table View": ["Table View", "\u062c\u062f\u0648\u0644"],

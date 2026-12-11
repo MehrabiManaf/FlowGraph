@@ -2,6 +2,7 @@
 #pragma once
 #include <FlowGraph/Runtime.hpp>
 #include <GLWidgets/Widgets/Docking.hpp>
+#include <GLWidgets/Widgets/ScrollArea.hpp>
 #include <GLWidgets/Widgets/Widget.hpp>
 #include <GLWidgets/Widgets/Theme.hpp>
 #include <atomic>
@@ -36,6 +37,11 @@ struct DockPlacement {
     bool tabBarHidden = false;
 };
 
+struct ScrollSettings {
+    glw::ScrollBarPolicy horizontal = glw::ScrollBarPolicy::Never;
+    glw::ScrollBarPolicy vertical = glw::ScrollBarPolicy::Auto;
+};
+
 struct FormLayout {
     static constexpr int maxMargin = 4096;
     static constexpr float defaultSpacing = 5.0f;
@@ -50,6 +56,7 @@ struct FormLayout {
     std::vector<float> rowSizes, columnSizes;
     std::vector<FormItem> docks;
     std::string initialTab;
+    std::optional<ScrollSettings> scroll;
     const FormItem* itemAt(Cell cell) const;
     bool contains(Cell cell) const;
     bool canPlace(Cell cell, int rowSpan, int columnSpan, const FormItem* except = nullptr) const;

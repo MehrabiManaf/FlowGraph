@@ -151,13 +151,18 @@ private:
     void buildFormLayout(glw::Widget& owner, const FormLayout& layout, const UiDispatch& dispatch,
                          const FormItem* titleMenu, bool inDock) {
         const auto create = [&](const FormItem& item) { return createItem(item, dispatch, inDock, titleMenu); };
-        if (layout.docks.empty()) {
+        if (layout.docks.empty() && !layout.scroll) {
             buildLayout(owner, layout, create);
             return;
         }
-        auto area = std::make_unique<FormDockArea>();
-        auto center = std::make_unique<glw::Widget>();
+        std::unique_ptr<glw::Widget> center = std::make_unique<glw::Widget>();
         buildLayout(*center, layout, create);
+        if (layout.scroll) center = makeScrollArea(*layout.scroll, std::move(center));
+        if (layout.docks.empty()) {
+            owner.add(std::move(center));
+            return;
+        }
+        auto area = std::make_unique<FormDockArea>();
         area->setCenter(std::move(center));
         for (const auto& dock : layout.docks) {
             auto content = std::make_unique<FormDockContent>(*area, dock.id);

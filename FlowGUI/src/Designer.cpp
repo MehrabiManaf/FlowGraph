@@ -61,7 +61,7 @@ private:
     }
 };
 
-enum class Glyph { Control, Button, Label, LineEdit, CheckBox, ComboBox, SpinBox, Table, Tabs, TextEdit, List, Tree,
+enum class Glyph { Control, Button, Label, LineEdit, CheckBox, ComboBox, SpinBox, Table, Tabs, Scroll, TextEdit, List, Tree,
                    MenuBar, Dock, LineChart, BarChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
 
 struct ChartRows {
@@ -136,6 +136,13 @@ private:
             painter.strokeRoundedRect({2, 7, 16, 10}, 1.5f, 1.3f, ink);
             painter.fillRoundedRect({3, 3, 7, 5}, 1.4f, accent);
             painter.strokeRoundedRect({11, 4, 6, 3}, 1, 1, ink);
+            break;
+        case Glyph::Scroll:
+            painter.strokeRoundedRect({2, 3, 16, 14}, 2, 1.4f, ink);
+            painter.drawLine({6, 7}, {10, 7}, 1.3f, ink);
+            painter.drawLine({6, 12}, {10, 12}, 1.3f, ink);
+            painter.drawLine({14, 6}, {14, 14}, 1.0f, ink);
+            painter.fillRoundedRect({12.5f, 8, 3, 4}, 1, accent);
             break;
         case Glyph::TextEdit:
         case Glyph::List:
@@ -760,6 +767,7 @@ private:
         }
         addPaletteItem(layouts, {dockDrag, {}}, tr("Dock Widget"), Glyph::Dock);
         addPaletteItem(layouts, {layoutDrag, "tabs"}, tr("Tab View"), Glyph::Tabs);
+        addPaletteItem(layouts, {layoutDrag, "scroll"}, tr("Scroll Area"), Glyph::Scroll);
         auto scroll = std::make_unique<ToolPanelScroll>();
         scroll->setContent(std::move(palette));
         return scroll;
@@ -912,6 +920,18 @@ private:
             });
         }
         marginFields(propertySection(sections, "Margins"), id, layout.margins);
+        if (layout.scroll) {
+            auto& bars = propertySection(sections, "Scrollbars");
+            const auto addPolicy = [&](const char* title, glw::ScrollBarPolicy ScrollSettings::* policy) {
+                choiceField(bars, tr(title), (*layout.scroll).*policy, scrollPolicies, [this, id, policy](glw::ScrollBarPolicy value) {
+                    auto changed = form_;
+                    (*changed.layout(id)->scroll).*policy = value;
+                    if (save(std::move(changed))) refreshLater();
+                });
+            };
+            addPolicy("Horizontal scrollbar", &ScrollSettings::horizontal);
+            addPolicy("Vertical scrollbar", &ScrollSettings::vertical);
+        }
     }
 
     std::string addTabPage(Form& form, const std::string& id) const {
@@ -1935,8 +1955,10 @@ private:
         });
         if (layout.kind != LayoutKind::Grid && layout.items.empty())
             surface->setMinimumSize({layout.margins.horizontal() + 58, layout.margins.vertical() + 38});
+        std::unique_ptr<glw::Widget> center = std::move(surface);
+        if (layout.scroll) center = makeScrollArea(*layout.scroll, std::move(center));
         if (layout.docks.empty()) {
-            dropSurface->add(std::move(surface));
+            dropSurface->add(std::move(center));
             return dropSurface;
         }
         auto area = std::make_unique<DesignerDockArea>(
@@ -1945,7 +1967,7 @@ private:
                 if (!alive.expired()) setDockTabHidden(dockId, hidden);
             });
         area->setStretch(1);
-        area->setCenter(std::move(surface));
+        area->setCenter(std::move(center));
         for (const auto& dock : layout.docks) {
             area->addPanel({.id = dock.id, .title = glw::LocalizedText(dock.title),
                             .content = layoutView(dock.id, *dock.layout(), titleMenu, true),
@@ -2085,6 +2107,9 @@ private:
             if (data.content == "tabs") {
                 prefix = "TabView";
                 added.content = FormLayout{.kind = LayoutKind::Tabs};
+            } else if (data.content == "scroll") {
+                prefix = "ScrollArea";
+                added.content = FormLayout{.kind = LayoutKind::Vertical, .scroll = ScrollSettings{}};
             } else {
                 const auto kind = std::ranges::find(layoutChoices, data.content, &FormChoice<LayoutKind>::key);
                 if (kind == layoutChoices.end()) return;

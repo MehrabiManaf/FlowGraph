@@ -6,6 +6,7 @@
 namespace flowgui {
 using ItemView = std::function<std::unique_ptr<glw::Widget>(const FormItem&)>;
 void buildLayout(glw::Widget& owner, const FormLayout& layout, const ItemView& create);
+std::unique_ptr<glw::ScrollArea> makeScrollArea(ScrollSettings settings, std::unique_ptr<glw::Widget> content);
 std::unique_ptr<glw::Widget> frameNestedDockArea(std::unique_ptr<glw::Widget> area);
 
 class FormTabView : public glw::TabView {

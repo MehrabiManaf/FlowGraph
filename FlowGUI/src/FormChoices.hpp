@@ -18,6 +18,11 @@ inline constexpr std::array dockSides{
     FormChoice{glw::DockSide::Top, "top", "Top"},
     FormChoice{glw::DockSide::Bottom, "bottom", "Bottom"}
 };
+inline constexpr std::array scrollPolicies{
+    FormChoice{glw::ScrollBarPolicy::Auto, "auto", "As needed"},
+    FormChoice{glw::ScrollBarPolicy::Always, "always", "Always"},
+    FormChoice{glw::ScrollBarPolicy::Never, "never", "Never"}
+};
 inline constexpr std::array alignmentChoices{
     FormChoice<std::optional<glw::Alignment>>{std::nullopt, "automatic", "Automatic"},
     FormChoice<std::optional<glw::Alignment>>{glw::Alignment::Stretch, "stretch", "Stretch"},
