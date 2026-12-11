@@ -15,6 +15,7 @@
 //   --delay MS            when --screenshot or --record starts (1500 ms)
 //   --frames N            draws N frames and exits: a smoke test (1: the frames did not reach the window)
 //   --version             prints the version
+//   --register-file-types / --unregister-file-types (Windows) manage per-user Open with entries
 #include <FlowGraph/Runtime.hpp>
 #include <FlowGraph/StandardApp.hpp>
 #include <FlowGraph/Vm.hpp>
@@ -41,6 +42,7 @@
 #include <vector>
 
 #ifdef _WIN32
+#include "FileTypesWindows.hpp"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -269,6 +271,24 @@ private:
 
 int main(int argc, char** argv) {
     const std::vector<std::string> args = arguments(argc, argv);
+#ifdef _WIN32
+    if (args.size() == 2 && (args[1] == "--register-file-types" || args[1] == "--unregister-file-types")) {
+        attachConsole();
+        try {
+            flowstudio::updateFileTypes(args[1] == "--register-file-types",
+#ifdef FG_STUDIO_FLOWGUI
+                                        true
+#else
+                                        false
+#endif
+            );
+        } catch (const std::exception& error) {
+            fail(error.what(), false);
+            return 1;
+        }
+        return 0;
+    }
+#endif
     std::string script, screenshot, record;
     std::vector<std::pair<std::string, fg::NodeId>> breakpoints;
     int frames = -1, recordCount = 50;
@@ -277,6 +297,10 @@ int main(int argc, char** argv) {
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string& a = args[i];
         const bool more = i + 1 < args.size();
+        if (a == "--") {
+            if (more) script = args[i + 1];
+            break;
+        }
         if (a == "--version") {
             attachConsole();
             std::printf("flowstudio %s\n", FG_VERSION);
@@ -319,6 +343,10 @@ int main(int argc, char** argv) {
     if (unattended)
         attachConsole();
     try {
+#ifdef __linux__
+        // Match the installed desktop entry in Wayland compositors and X11 launchers.
+        setenv("SDL_APP_ID", "io.github.MehrabiManaf.FlowGraph", 0);
+#endif
         glw::Application app;
         const auto pluginPath = (std::filesystem::absolute(pathOf(args.empty() ? std::string() : args[0])).parent_path() / "plugins").u8string();
         StudioProjects projects(app, {pluginPath.begin(), pluginPath.end()});

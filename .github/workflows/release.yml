@@ -127,6 +127,7 @@ jobs:
             mesa-libGL-devel mesa-libgbm-devel libdrm-devel dbus-devel ibus-devel systemd-devel fontconfig-devel
           # to try flowstudio's window: a display without a screen, Vulkan on the CPU (when the system has it), a font
           dnf install -y --setopt=strict=0 xorg-x11-server-Xvfb mesa-vulkan-drivers vulkan-loader dejavu-sans-fonts
+          dnf install -y shared-mime-info desktop-file-utils
       - uses: actions/checkout@v7
         with:
           submodules: recursive
@@ -167,6 +168,15 @@ jobs:
           "$dist/bin/flow" "$dist/examples/fizzbuzz.flow" | grep -qx FizzBuzz
           "$dist/bin/flow" --reference | grep -q "from FileSystem" || { echo "::error::flow does not load the FileSystem plugin (bin/plugins)"; exit 1; }
           "$dist/bin/flowstudio" --version | grep -q "^flowstudio " || { echo "::error::flowstudio does not start"; exit 1; }
+          export XDG_DATA_HOME="$PWD/desktop-smoke"
+          "$dist/bin/flowstudio-desktop" install
+          desktop="$XDG_DATA_HOME/applications/io.github.MehrabiManaf.FlowGraph.desktop"
+          desktop-file-validate "$desktop"
+          grep -E ':application/x-flowgraph-script:\*\.flow(:|$)' "$XDG_DATA_HOME/mime/globs2"
+          grep -E ':application/x-flowgraph-form:\*\.flowui(:|$)' "$XDG_DATA_HOME/mime/globs2"
+          "$dist/bin/flowstudio-desktop" uninstall
+          test ! -e "$desktop"
+          unset XDG_DATA_HOME
           # its window, with the FizzBuzz example running, as a picture: on a virtual display, with Vulkan on the CPU when
           # this system has it - otherwise only a warning
           if command -v xvfb-run > /dev/null; then

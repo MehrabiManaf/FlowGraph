@@ -10,6 +10,19 @@ if(TARGET FlowGUI::Designer)
 endif()
 target_compile_definitions(flowstudio PRIVATE FG_VERSION="${PROJECT_VERSION}")     # flowstudio --version
 if(WIN32)
+    enable_language(RC)
+    target_sources(flowstudio PRIVATE FileTypesWindows.cpp Branding/FlowStudio.rc)
+    target_link_libraries(flowstudio PRIVATE advapi32 shell32)
+    target_compile_definitions(flowstudio PRIVATE
+        $<$<COMPILE_LANGUAGE:RC>:FG_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}>
+        $<$<COMPILE_LANGUAGE:RC>:FG_VERSION_MINOR=${PROJECT_VERSION_MINOR}>
+        $<$<COMPILE_LANGUAGE:RC>:FG_VERSION_PATCH=${PROJECT_VERSION_PATCH}>)
+    # Resource compilers resolve ICON filenames through their include paths.
+    target_include_directories(flowstudio PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Branding")
+    set_property(SOURCE Branding/FlowStudio.rc APPEND PROPERTY OBJECT_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/Branding/flowstudio.ico"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Branding/flow-script.ico"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Branding/flow-form.ico")
     # a window, no console; main() still the entry point
     set_target_properties(flowstudio PROPERTIES WIN32_EXECUTABLE ON)
     if(MSVC)

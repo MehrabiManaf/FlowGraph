@@ -1,0 +1,29 @@
+#include "Icons.h"
+#include <winver.h>
+
+IDI_FLOWSTUDIO ICON "flowstudio.ico"
+IDI_FLOW_SCRIPT ICON "flow-script.ico"
+IDI_FLOW_FORM ICON "flow-form.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION FG_VERSION_MAJOR,FG_VERSION_MINOR,FG_VERSION_PATCH,0
+ PRODUCTVERSION FG_VERSION_MAJOR,FG_VERSION_MINOR,FG_VERSION_PATCH,0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "FlowGraph Studio"
+            VALUE "FileVersion", FG_VERSION
+            VALUE "OriginalFilename", "flowstudio.exe"
+            VALUE "ProductName", "FlowGraph"
+            VALUE "ProductVersion", FG_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

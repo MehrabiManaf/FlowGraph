@@ -36,6 +36,18 @@ On Linux the package runs on distributions with glibc 2.28 or newer: RHEL / Cent
 20.04 and newer. `flowstudio` uses the system's X11 or Wayland and draws with Vulkan (the graphics driver's, or Mesa's); on
 Windows it draws with Direct3D 12. `flow` needs none of them.
 
+### Open FlowGraph files from your desktop
+
+Keep the extracted package in the folder where you want to use it. To register its file types for your account, run
+`.\bin\flowstudio.exe --register-file-types` on Windows or `bin/flowstudio-desktop install` on Linux. The Linux helper uses
+`shared-mime-info` to register the types and adds FlowGraph Studio to the applications menu.
+
+Choose **FlowGraph Studio** under **Open with** in your file manager. Set it as the default there to open `.flow` scripts
+and `.flowui` forms in the editor with a double-click.
+
+To remove the integration, run `.\bin\flowstudio.exe --unregister-file-types` or `bin/flowstudio-desktop uninstall`
+before removing the extracted folder. When upgrading to a different folder, register the new copy to update the launcher.
+
 ## Put it in your application
 
 ```cpp

@@ -1,0 +1,60 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+set -eu
+
+case ${1-} in
+    install|uninstall) action=$1 ;;
+    *) printf 'Usage: %s install|uninstall\n' "$0" >&2; exit 2 ;;
+esac
+
+bin=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+data="$bin/@FLOWSTUDIO_DATA_FROM_BIN@"
+app_id=io.github.MehrabiManaf.FlowGraph
+data_home=${XDG_DATA_HOME:-"$HOME/.local/share"}
+case $data_home in /*) ;; *) data_home=$HOME/.local/share ;; esac
+
+# Exec is first decoded as a desktop-entry string, then as a quoted argument.
+exe=$bin/flowstudio
+case $exe in
+    *'='*|*'
+'*) printf '%s\n' 'Move the package to a path without = or a newline.' >&2; exit 1 ;;
+esac
+encoded=$(printf '%s' "$exe" | sed 's/\\/\\\\\\\\/g; s/["`$]/\\\\&/g; s/%/%%/g; s/\t/\\t/g; s/\r/\\r/g')
+command="Exec=\"$encoded\" -- %f"
+desktop="$data_home/applications/$app_id.desktop"
+mime="mime/packages/$app_id.xml"
+apps="icons/hicolor/scalable/apps/$app_id.svg"
+script="icons/hicolor/scalable/mimetypes/application-x-flowgraph-script.svg"
+form="icons/hicolor/scalable/mimetypes/application-x-flowgraph-form.svg"
+
+if [ "$action" = install ]; then
+    [ -x "$exe" ] || { printf 'FlowGraph Studio was not found at %s\n' "$exe" >&2; exit 1; }
+    command -v update-mime-database >/dev/null || {
+        printf '%s\n' 'Install shared-mime-info to register FlowGraph file types.' >&2
+        exit 1
+    }
+    for asset in "$mime" "$apps" "$script" "$form"; do
+        install -D -m 644 -- "$data/$asset" "$data_home/$asset"
+    done
+    mkdir -p -- "$(dirname -- "$desktop")"
+    temp=$(mktemp "$desktop.XXXXXX")
+    trap 'rm -f -- "$temp"' EXIT
+    while IFS= read -r line; do
+        case $line in Exec=*) printf '%s\n' "$command" ;; *) printf '%s\n' "$line" ;; esac
+    done < "$data/applications/$app_id.desktop" > "$temp"
+    chmod 644 "$temp"
+    mv -f -- "$temp" "$desktop"
+else
+    # Leave a registration in place if it now points to a different copy.
+    grep -Fxq -- "$command" "$desktop" 2>/dev/null || exit 0
+    rm -f -- "$desktop" "$data_home/$mime" "$data_home/$apps" "$data_home/$script" "$data_home/$form"
+fi
+
+if command -v update-mime-database >/dev/null; then
+    update-mime-database "$data_home/mime"
+fi
+if command -v update-desktop-database >/dev/null; then
+    update-desktop-database "$data_home/applications"
+fi
+# Touch the theme root so a running desktop can notice icon updates.
+touch "$data_home/icons/hicolor"

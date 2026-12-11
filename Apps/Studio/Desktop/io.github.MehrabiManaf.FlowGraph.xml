@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-flowgraph-script">
+    <comment>FlowGraph script</comment>
+    <glob pattern="*.flow"/>
+    <icon name="application-x-flowgraph-script"/>
+  </mime-type>
+  <mime-type type="application/x-flowgraph-form">
+    <comment>FlowGUI form</comment>
+    <glob pattern="*.flowui"/>
+    <icon name="application-x-flowgraph-form"/>
+  </mime-type>
+</mime-info>

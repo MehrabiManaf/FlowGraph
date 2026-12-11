@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="paper" x1="0.1" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#f9f6ff"/>
+      <stop offset="1" stop-color="#d9cffb"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#e5dcff"/>
+      <stop offset="1" stop-color="#a894e7"/>
+    </linearGradient>
+    <linearGradient id="window" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6956ac"/>
+      <stop offset="1" stop-color="#3e316f"/>
+    </linearGradient>
+  </defs>
+  <path d="M29 8H77L111 42V112Q111 123 100 123H29Q18 123 18 112V19Q18 8 29 8Z"
+        fill="#382964" stroke="#382964" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M29 5H77L111 39V108Q111 119 100 119H29Q18 119 18 108V16Q18 5 29 5Z"
+        fill="url(#paper)" stroke="#584583" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M77 6V29Q77 39 87 39H110Z" fill="url(#fold)" stroke="#584583" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="30" y="45" width="69" height="56" rx="8" fill="url(#window)"/>
+  <path d="M32 60H97" fill="none" stroke="#af9de8" stroke-width="3"/>
+  <circle cx="40" cy="53" r="2.5" fill="#f2eaff"/>
+  <circle cx="49" cy="53" r="2.5" fill="#c5b6f4"/>
+  <rect x="37" y="67" width="17" height="26" rx="3" fill="#bcaaf2"/>
+  <rect x="60" y="67" width="31" height="10" rx="3" fill="#e9e2ff"/>
+  <rect x="60" y="82" width="23" height="11" rx="4" fill="#82e5ca"/>
+</svg>

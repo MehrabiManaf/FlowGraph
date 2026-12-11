@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=FlowGraph Studio
+Comment=Edit FlowGraph scripts and forms
+Exec=flowstudio -- %f
+Icon=io.github.MehrabiManaf.FlowGraph
+Terminal=false
+Categories=Development;IDE;
+MimeType=@FLOWSTUDIO_MIME_TYPES@
+StartupWMClass=io.github.MehrabiManaf.FlowGraph
