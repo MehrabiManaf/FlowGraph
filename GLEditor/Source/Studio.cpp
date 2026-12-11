@@ -669,7 +669,7 @@ struct Studio::Impl {
         saveAsAction = action(tr("Save &As..."), [this] { saveAs({}); }, key(Key::S, true));
         if (options.onProjectBrowserRequested) {
             browserAction = action(tr("Project Browser…"), [this] { requestProjectBrowser(); }, key(Key::O, true));
-            browserAction->setIcon(studioIcon("grid"));
+            browserAction->setIcon(studioIcon("project-browser"));
         }
         quitAction = action(page() ? tr("Close") : tr("&Quit"), [this] {
             if (page()) whenSaved(options.embedded->editorClosed);

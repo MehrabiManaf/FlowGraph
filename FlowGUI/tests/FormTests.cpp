@@ -402,8 +402,18 @@ void checkMenusAndDocks() {
     using namespace flowgui;
     Form form;
     form.root.rows = form.root.columns = 1;
-    form.root.items = {{.id = "Menu", .content = Control{"MenuBar", fg::Json::parse(
-        R"({"titleBar":true,"menus":[{"text":"&View","items":[{"kind":"submenu","text":"Panels","items":[{"id":"status","text":"Status","checkable":true}]}]}]})")}}};
+    check(form.add({.id = "Menu", .content = Control{"MenuBar", fg::Json::parse(
+        R"({"menus":[{"text":"&View","items":[{"kind":"submenu","text":"Panels","items":[{"id":"status","text":"Status","checkable":true}]}]}]})")}}, {}),
+        "adding a menu bar to the form must succeed");
+    check(form.titleBarMenu() == form.find("Menu"), "the first added menu bar must go in the title bar by default");
+    auto multipleMenus = form;
+    multipleMenus.root.setKind(LayoutKind::Vertical);
+    check(multipleMenus.add({.id = "Inline", .content = Control{"MenuBar"}}, {.index = 0}) &&
+          multipleMenus.titleBarMenu() == multipleMenus.find("Menu"),
+          "a second added menu bar must leave the existing title-bar menu in place");
+    auto inlineMenu = Form::blank();
+    check(inlineMenu.add({.id = "Inline", .content = Control{"MenuBar", fg::Json::parse(R"({"titleBar":false})")}}, {}) &&
+          !inlineMenu.titleBarMenu(), "an explicit inline placement must override the new menu bar default");
     FormItem panel{.id = "StatusDock", .title = "Status", .content = FormLayout{.kind = LayoutKind::Vertical},
                    .placement = {.visible = false}, .dock = DockPlacement{glw::DockSide::Bottom, 0.3f, false, true}};
     form.find("Menu")->control()->properties["menus"].items()[0]["items"].items()[0]["items"].items()[0].set("icon",

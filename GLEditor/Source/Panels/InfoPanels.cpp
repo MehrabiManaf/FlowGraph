@@ -151,7 +151,7 @@ private:
 };
 
 std::unique_ptr<glw::Label> summaryLabel() {
-    auto label = std::make_unique<glw::Label>(glw::Label::Props{.muted = true});
+    auto label = std::make_unique<glw::Label>(glw::Label::Props{.muted = true, .elide = true});
     label->setMargin({2, 0, 2, 0});
     return label;
 }

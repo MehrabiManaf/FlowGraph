@@ -508,6 +508,10 @@ bool Form::add(FormItem item, const DropLocation& to) {
     if (target.kind == LayoutKind::Grid && !target.canPlace(to.cell, item.placement.rowSpan, item.placement.columnSpan)) return false;
     if (const auto* nested = item.layout(); nested && (!nested->items.empty() || !nested->docks.empty() ||
         (!to.container.empty() && locate(root, to.container).depth + 1 >= maxDepth))) return false;
+    if (auto* control = item.control(); control && control->type == "MenuBar" &&
+        std::as_const(control->properties)["titleBar"].isNull()) {
+        control->properties.set("titleBar", titleBarMenu() == nullptr);
+    }
     insertItem(*layout(to.container), std::move(item), to);
     return true;
 }

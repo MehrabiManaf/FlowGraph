@@ -718,9 +718,9 @@ private:
         auto palette = std::make_unique<glw::Widget>();
         palette->setPadding(glw::Insets::all(6));
         stack(*palette);
+        auto& layouts = palette->add(std::make_unique<EditorSection>(EditorSection::Props{.title = tr("Layouts"), .expanded = true}));
         auto& controls = palette->add(std::make_unique<EditorSection>(EditorSection::Props{.title = tr("Controls"), .expanded = true}));
         auto& charts = palette->add(std::make_unique<EditorSection>(EditorSection::Props{.title = tr("Charts"), .expanded = true}));
-        auto& layouts = palette->add(std::make_unique<EditorSection>(EditorSection::Props{.title = tr("Layouts"), .expanded = true}));
         for (const auto& type : catalog_) {
             if (type.type == "LineChart")
                 addPaletteItem(charts, {paletteDrag, type.type}, tr("Line Chart"), Glyph::LineChart);
