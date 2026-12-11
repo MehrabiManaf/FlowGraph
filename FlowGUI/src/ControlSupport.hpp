@@ -106,15 +106,42 @@ template<class Widget, class Target = TypedControlReference<Widget>> struct Comm
     void read(const char* name, std::vector<std::string> pins, Result (*query)(const Widget&, Args...), const char* doc = "") {
         if (!methods) return;
         methods->method(name, [query](const Target& target, Args... args) {
-            auto result = std::make_shared<std::promise<Result>>();
-            auto ready = result->get_future();
-            // Read on the UI thread, after any widget updates queued by preceding nodes.
-            target.template update<Widget>([query, result, ... args = std::move(args)](const Widget& view) mutable {
-                try { result->set_value(query(view, std::move(args)...)); }
-                catch (...) { result->set_exception(std::current_exception()); }
+            return invokeOnUi<Result>(target, [query, ... args = std::move(args)](const Widget& view) mutable {
+                return query(view, std::move(args)...);
             });
-            return ready;
         }, std::move(pins)).describe(doc);
+    }
+
+    // An update whose arguments must be checked against the live widget.
+    template<class... Args>
+    void change(const char* name, std::vector<std::string> pins, void (*apply)(Widget&, Args...), const char* doc) {
+        if (!methods) return;
+        methods->method(name, [apply](Target& target, Args... args) {
+            return invokeOnUi<void>(target, [apply, ... args = std::move(args)](Widget& view) mutable {
+                apply(view, std::move(args)...);
+            });
+        }, std::move(pins)).describe(doc);
+    }
+
+private:
+    template<class Result, class Function>
+    static std::future<Result> invokeOnUi(const Target& target, Function function) {
+        auto result = std::make_shared<std::promise<Result>>();
+        auto future = result->get_future();
+        // The UI queue also orders this operation after any preceding posted widget updates.
+        target.template update<Widget>([function = std::move(function), result](Widget& view) mutable {
+            try {
+                if constexpr (std::is_void_v<Result>) {
+                    function(view);
+                    result->set_value();
+                } else {
+                    result->set_value(function(view));
+                }
+            } catch (...) {
+                result->set_exception(std::current_exception());
+            }
+        });
+        return future;
     }
 };
 

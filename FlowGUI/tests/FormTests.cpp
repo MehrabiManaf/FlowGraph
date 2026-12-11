@@ -336,6 +336,16 @@ void checkTreeMap() {
     check(slice != palette.end() && slice->title == "Set Slice Value" &&
           std::ranges::find(palette, "m:FormPieChart.Set Slice Value", &fg::NodeTemplate::defId) == palette.end(),
           "the renamed Pie node must keep its ID, with the older key-only node hidden");
+    const auto bar = std::ranges::find(palette, "m:FormBarChart.Add Category", &fg::NodeTemplate::defId);
+    check(bar != palette.end() && bar->title == "Append Bar",
+          "Append Bar must be discoverable and retain the original Add Category ID");
+    check(registry.findNode("m:FormLineChart.Set Values") &&
+          std::ranges::find(palette, "m:FormLineChart.Set Values", &fg::NodeTemplate::defId) == palette.end() &&
+          std::ranges::find(palette, "m:FormLineChart.Set Series Values", &fg::NodeTemplate::defId) != palette.end(),
+          "only one Line series values setter should be suggested, with the original node still resolvable");
+    check(registry.findNode("form.chart.set-named-series")->customInputType == "array<any>" &&
+          registry.canConnect(registry.findType("array<ChartPoint>"), registry.findType("array<any>")),
+          "the default pin of Set Named Series must accept point arrays");
 }
 
 void checkBasicControls() {
@@ -646,13 +656,16 @@ void checkChartGetters() {
     form.root.items = {
         {.id = "Bars", .content = Control{"BarChart", fg::Json::parse(
             R"({"barLayout":1,"categories":["North"],"series":[{"id":"Sales","values":[2]}]})")}},
-        {.id = "Pie", .content = Control{"PieChart"}},
-        {.id = "Tiles", .content = Control{"TreeMap", fg::Json::parse(R"({"tiles":[{"id":"A","value":9}]})")}},
+        {.id = "Pie", .content = Control{"PieChart", fg::Json::parse(
+            R"({"slices":[{"id":"Branch","value":90},{"id":"Positive","parent":"Branch","value":3},{"id":"Negative","parent":"Branch","value":-2}]})")}},
+        {.id = "Tiles", .content = Control{"TreeMap", fg::Json::parse(
+            R"({"tiles":[{"id":"A","value":90},{"id":"Child","parent":"A","value":9}]})")}},
         {.id = "Line", .content = Control{"LineChart", fg::Json::parse(R"({"series":[{"id":"Series","values":[1,2,3]}]})")}},
         {.id = "PieCount", .content = Control{"Label"}},
         {.id = "BarValue", .content = Control{"Label"}},
         {.id = "TileValue", .content = Control{"Label"}},
-        {.id = "PointCount", .content = Control{"Label"}}
+        {.id = "PointCount", .content = Control{"Label"}},
+        {.id = "EmptyBars", .content = Control{"BarChart"}}
     };
     auto& graph = form.logic.addEventGraph();
     const auto opened = graph.addNode("event:Form.Opened").id;
@@ -660,10 +673,12 @@ void checkChartGetters() {
     const auto pie = graph.addNode("hostvar:Pie").id;
     const auto tiles = graph.addNode("hostvar:Tiles").id;
     const auto line = graph.addNode("hostvar:Line").id;
+    const auto emptyBars = graph.addNode("hostvar:EmptyBars").id;
 
     auto& array = graph.addNode("array.make");
     array.props["count"] = "1";
-    array.defaults["[0]"] = 17.0;
+    array.typeArgs["T"] = "int";
+    array.defaults["[0]"] = 17;
     const auto values = array.id;
     auto& series = graph.addNode("m:FormBarChart.Set Series Values");
     series.defaults["Series"] = "Sales";
@@ -673,12 +688,32 @@ void checkChartGetters() {
     const auto setPie = slice.id;
     auto& category = graph.addNode("m:FormBarChart.Add Category");
     category.defaults = {{"Category", "South"}, {"Value", 23.0}};
-    const auto addCategory = category.id;
+    const auto appendBar = category.id;
+    auto& firstBar = graph.addNode("m:FormBarChart.Add Category");
+    firstBar.defaults = {{"Category", "January"}, {"Value", 12.0}};
+    const auto appendFirstBar = firstBar.id;
+    auto& secondBar = graph.addNode("m:FormBarChart.Add Category");
+    secondBar.defaults = {{"Category", "January"}, {"Value", 23.0}, {"Series", "Forecast"}};
+    const auto appendSecondBar = secondBar.id;
+    auto& editBar = graph.addNode("m:FormBarChart.Set Bar Value");
+    editBar.defaults = {{"Category Index", 1}, {"Value", 41.0}};
+    const auto changeBar = editBar.id;
+    auto& addPoint = graph.addNode("m:FormLineChart.Add Point");
+    addPoint.defaults = {{"X", 3.0}, {"Y", 11.0}};
+    const auto newPoint = addPoint.id;
+    auto& sliceColor = graph.addNode("m:FormPieChart.Set Slice Color");
+    sliceColor.defaults = {{"Key", "New"}, {"Color", "#12ABEF"}};
+    const auto recolor = sliceColor.id;
     graph.connections = {{opened, "Then", setBars, "In"}, {bar, "Value", setBars, "Target"},
-                         {values, "Array", setBars, "Values"}, {setBars, "Then", addCategory, "In"},
-                         {bar, "Value", addCategory, "Target"}, {addCategory, "Then", setPie, "In"}, {pie, "Value", setPie, "Target"}};
+                         {values, "Array", setBars, "Values"}, {setBars, "Then", appendBar, "In"}, {bar, "Value", appendBar, "Target"},
+                         {appendBar, "Then", changeBar, "In"}, {bar, "Value", changeBar, "Target"},
+                         {changeBar, "Then", newPoint, "In"}, {line, "Value", newPoint, "Target"},
+                         {newPoint, "Then", setPie, "In"}, {pie, "Value", setPie, "Target"},
+                         {setPie, "Then", recolor, "In"}, {pie, "Value", recolor, "Target"},
+                         {recolor, "Then", appendFirstBar, "In"}, {emptyBars, "Value", appendFirstBar, "Target"},
+                         {appendFirstBar, "Then", appendSecondBar, "In"}, {emptyBars, "Value", appendSecondBar, "Target"}};
 
-    auto previous = setPie;
+    auto previous = appendSecondBar;
     const auto readIntoLabel = [&](const char* method, fg::NodeId target, const char* label,
                                    std::map<std::string, fg::Value> defaults = {}) {
         auto& getter = graph.addNode(method);
@@ -691,9 +726,9 @@ void checkChartGetters() {
              {query, "Result", update, "Text"}, {text, "Value", update, "Target"}});
         previous = update;
     };
-    readIntoLabel("m:FormPieChart.Get Slice Count", pie, "PieCount");
-    readIntoLabel("m:FormBarChart.Get Bar Value", bar, "BarValue", {{"Series", "Sales"}, {"Category Index", 1}});
-    readIntoLabel("m:FormTreeMap.Get Tile Value", tiles, "TileValue", {{"Key", "A"}});
+    readIntoLabel("m:FormPieChart.Get Slice Total", pie, "PieCount", {{"Key", "Branch"}});
+    readIntoLabel("m:FormBarChart.Get Bar Value", bar, "BarValue", {{"Category Index", 1}});
+    readIntoLabel("m:FormTreeMap.Get Tile Total", tiles, "TileValue", {{"Key", "A"}});
     readIntoLabel("m:FormLineChart.Get Point Count", line, "PointCount", {{"Series", "Series"}});
 
     form.save("ChartGetters-roundtrip.flowui");
@@ -705,11 +740,21 @@ void checkChartGetters() {
     check(bars.layout() == glw::BarLayout::Stacked && bars.category(0).source == "North" && bars.value(0, 0) == 2,
           "the authored BarChart must retain its layout, categories and initial series values");
     worker.lock()->postEvent("Form.Opened");
-    for (int i = 0; i < 11; ++i) queue.applyNext();
+    for (int i = 0; i < 16; ++i) queue.applyNext();
     check(bars.categoryCount() == 2 && bars.category(1).source == "South" && bars.value(0, 0) == 17,
           "adding a category must keep the earlier values and use the first series by default");
+    const auto& appended = dynamic_cast<const glw::BarChart&>(*view->children()[8]);
+    check(appended.categoryCount() == 2 && appended.seriesCount() == 2 &&
+          appended.category(0).source == "January" && appended.category(1).source == "January" &&
+          appended.value(0, 0) == 12 && appended.value(1, 0) == 0 &&
+          appended.value(0, 1) == 0 && appended.value(1, 1) == 23,
+          "Append Bar must create a default series, preserve earlier values and append even when the label repeats");
     const auto text = [&](std::size_t index) { return dynamic_cast<const glw::Label&>(*view->children()[index]).text().source; };
-    check(text(4) == "1" && text(5) == "23.0" && text(6) == "9.0" && text(7) == "3",
+    const auto& slices = dynamic_cast<const glw::PieChart&>(*view->children()[1]);
+    const auto& points = dynamic_cast<const glw::LineChart&>(*view->children()[3]).series().front()->data();
+    check(slices.sliceCount() == 2 && slices.slice(1).id == "New" && slices.slice(1).color.has_value() &&
+          points.x(3) == 3 && points.y(3) == 11, "Add Point and Set Slice Color must update the selected items");
+    check(text(4) == "3.0" && text(5) == "41.0" && text(6) == "9.0" && text(7) == "4",
           "chart getter outputs must reflect the data, including mutations queued just before the read");
 }
 
