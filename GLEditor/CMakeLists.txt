@@ -9,9 +9,8 @@ target_include_directories(FlowGraphGLEditor
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 target_link_libraries(FlowGraphGLEditor PUBLIC FlowGraphEditorCore GLWidgets::GLWidgets)
 
-# Its translations, compiled into it: Translations/<code>.json (the texts of the editor and of GLWidgets), and the texts of
-# the built-in nodes, Core/Translations/<code>.json (Source/Language.cpp). After texts of the sources changed:
-#   python ThirdParty/GLWidgets/Tools/UpdateCatalog.py --language <code> --catalog GLEditor/Translations/<code>.json #          GLEditor/Source ThirdParty/GLWidgets/Library/Source ThirdParty/GLWidgets/Library/Include
+# Embed the Studio and FlowGUI interface catalogs alongside the built-in node catalogs (Source/Language.cpp).
+# See Translations/README.md for extracting changed source texts.
 file(GLOB FGGLED_CATALOGS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Translations/*.json)
 get_filename_component(FGGLED_FLOWGRAPH_DIR "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
 file(GLOB FGGLED_NODE_CATALOGS CONFIGURE_DEPENDS "${FGGLED_FLOWGRAPH_DIR}/Core/Translations/*.json")

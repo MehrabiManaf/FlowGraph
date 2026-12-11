@@ -1,16 +1,17 @@
 # Translations of FlowGraph Studio
 
-`<code>.json`: the texts of flowstudio (the editor on GLWidgets) and of GLWidgets in one language (GLWidgets' catalog format,
-Localization.hpp), compiled into the editor with the texts of the built-in nodes (`Core/Translations/<code>.json`). The editor
+`<code>.json` contains the texts of FlowStudio, the Project Browser, the FlowGUI Designer, and GLWidgets in one language.
+The editor embeds these GLWidgets-format catalogs alongside the built-in node catalogs (`Core/Translations/<code>.json`). It
 shows the language chosen in View > Language (System: the operating system's) at once. Only the texts change: the layout
 stays left to right in every language.
 
-After texts of the sources changed, for each language:
+To extract source changes, copy the catalog to a scratch file and run the extractor on the copy:
 
-    python ThirdParty/GLWidgets/Tools/UpdateCatalog.py --language <code> --catalog GLEditor/Translations/<code>.json \
-           GLEditor/Source ThirdParty/GLWidgets/Library/Source ThirdParty/GLWidgets/Library/Include
+    python ThirdParty/GLWidgets/Tools/UpdateCatalog.py --language <code> --catalog <scratch-catalog.json> \
+           Apps/Studio GLEditor/Source FlowGUI/src ThirdParty/GLWidgets/Library/Source ThirdParty/GLWidgets/Library/Include
 
-New texts come in untranslated (the English shows). A new language is a new file here.
+Merge new and changed texts into the tracked catalog. Keep entries for labels resolved at runtime, such as designer properties,
+layout choices, and menu shortcuts. The extractor only recognizes literal translation calls.
 
 Most texts came from the Qt editor's translations (`Editor/Translations/flowgraph_<code>.ts`). Persian (`fa`) is reviewed
 by the author; the other languages are machine translations, to be reviewed by native speakers.

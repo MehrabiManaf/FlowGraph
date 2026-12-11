@@ -2,7 +2,6 @@
 #include "Designer.hpp"
 #include "FormWorkspace.hpp"
 #include "FileIo.hpp"
-#include "PersianCatalog.hpp"
 #include <FlowGraphGLEditor/Icons.hpp>
 #include <FlowGraphGLEditor/Studio.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
@@ -495,7 +494,6 @@ public:
     Impl(glw::Application& app, const std::string& path, std::string plugins, FormWorkspaceOptions options)
         : app_(app), plugins_(std::move(plugins)), options_(std::move(options)) {
         auto form = path.empty() ? Form::blank() : Form::load(path, standardControls());
-        app_.translator().loadCatalog(persianCatalog);
         const auto editor = editorOptions();
         fged::gl::applyStudioPreferences(app_, editor);
         const auto folder = app_.platform().preferencesFolder(editor.organization, editor.settingsName);

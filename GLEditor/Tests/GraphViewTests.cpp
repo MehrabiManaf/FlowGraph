@@ -1197,6 +1197,8 @@ TEST(theTranslationsAreCompiledIn) {
     // every catalog whole (they are compiled in in pieces: a piece cut inside a character broke them)
     fg::Runtime rt;
     const fg::NodeDef* def = rt.registry().findNode("flow.foreach");
+    const fg::NodeDef* increment = rt.registry().findNode("math.increment");
+    const fg::NodeDef* decrement = rt.registry().findNode("math.decrement");
     std::size_t nodes = 0;
     for (const fged::gl::EmbeddedCatalog& c : fged::gl::embeddedCatalogs()) {
         std::string error;
@@ -1208,8 +1210,11 @@ TEST(theTranslationsAreCompiledIn) {
             if (!loaded)
                 std::printf("  the editor's catalog of %s: %s\n", c.language, error.c_str());
             CHECK(loaded);
+            t.setLanguage(c.language);
+            CHECK(t.resolve(glw::tr("New Project")) != "New Project");
+            CHECK(t.resolve(glw::tr("Scroll Area")) != "Scroll Area");
+            CHECK(t.resolve(glw::tr("Horizontal scrollbar")) != "Horizontal scrollbar");
             if (std::string_view(c.language) == "fa") {
-                t.setLanguage("fa");
                 CHECK(t.resolve(glw::tr("Toolbar")) == "\u0646\u0648\u0627\u0631 \u0627\u0628\u0632\u0627\u0631");
             }
             continue;
@@ -1219,6 +1224,8 @@ TEST(theTranslationsAreCompiledIn) {
         if (!loaded)
             std::printf("  the nodes' catalog of %s: %s\n", c.language, error.c_str());
         CHECK(loaded && def && t.nodeDoc(*def) != def->doc);       // (a title may stay as it is: For Each in Japanese)
+        CHECK(increment && t.nodeDoc(*increment) != increment->doc);
+        CHECK(decrement && t.nodeDoc(*decrement) != decrement->doc);
         ++nodes;
     }
     CHECK(nodes + 1 == languages.size());
