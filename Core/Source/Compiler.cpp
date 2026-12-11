@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <FlowGraph/Compiler.hpp>
 #include <FlowGraph/Compatibility.hpp>
+#include "InputSource.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -490,25 +491,6 @@ struct GraphCompiler {
         }
     }
 
-    // The node a data input is ultimately fed by, looking through reroutes and aliasing nodes.
-    const CompiledNode* originOf(const CompiledGraph& cg, const CompiledNode& n, size_t ordinal) {
-        const CompiledNode* cur = &n;
-        size_t ord = ordinal;
-        for (int guard = 0; guard < 64; ++guard) {
-            if (ord >= cur->inputs.size()) return nullptr;
-            const DataSource& ds = cur->inputs[ord];
-            if (ds.kind == DataSource::Kind::Default) return nullptr;
-            const CompiledNode& src = cg.nodes[static_cast<size_t>(ds.node)];
-            if (src.op == NodeOp::Reroute || (src.def && src.def->aliasesFirstInput)) {
-                cur = &src;
-                ord = 0;
-                continue;
-            }
-            return &src;
-        }
-        return nullptr;
-    }
-
     // The const parameter of the function that input `ordinal` of `n` refers to, if any (empty otherwise): it comes from the entry
     // node's pin of the parameter or from a Get of it, also through reroutes and through the outputs that hand out a part of
     // their first input instead of a copy (Get Item, Break, For Each's Element: PinAccess::Alias). A copy (a by-value parameter,
@@ -563,7 +545,8 @@ struct GraphCompiler {
                 for (size_t i = 0; i < cn.dataIn.size(); ++i) {
                     const CompiledPin& p = cn.pins[static_cast<size_t>(cn.dataIn[i])];
                     if (!p.byRef) continue;
-                    const CompiledNode* src = originOf(cg, cn, i);
+                    const auto* origin = detail::traceInputSource(cg, cn, i);
+                    const auto* src = origin ? &cg.nodes[static_cast<size_t>(origin->node)] : nullptr;
                     bool isVar = src && src->op == NodeOp::GetVariable;
                     if (!isVar && !p.isConst) {
                         diag(Severity::Error, g.name, cn.id, "Argument for the by-reference parameter '" + p.name + "' must be a variable");
@@ -572,16 +555,14 @@ struct GraphCompiler {
                     }
                 }
             }
-            // Explicit writable native references alias a variable cell, with no conversion.
+            // Explicit writable native references alias a variable or parameter cell, with no conversion.
             if (cn.op == NodeOp::Native) {
                 for (const auto& declared : cn.def->pins) {
                     if (!declared.byRef || declared.isConst || declared.dir != PinDir::In || declared.kind != PinKind::Data) continue;
                     const auto* pin = cn.findPin(declared.name, PinDir::In, PinKind::Data);
                     if (!pin) continue;
-                    const auto* source = originOf(cg, cn, static_cast<size_t>(pin->ordinal));
-                    if (!source || source->op != NodeOp::GetVariable || isConstParam(*source) || source->dataOut.empty() ||
-                        source->pins[static_cast<size_t>(source->dataOut.front())].type != pin->type)
-                        diag(Severity::Error, g.name, cn.id, "'" + pin->name + "' requires a writable variable of the same type");
+                    if (!detail::writableInputSource(cg, cn, *pin))
+                        diag(Severity::Error, g.name, cn.id, "'" + pin->name + "' requires a writable variable or parameter of the same type");
                 }
             }
             // nodes that modify their first input may not be applied to const parameters

@@ -3,6 +3,7 @@
 #include <FlowGraph/Registry.hpp>
 #include <FlowGraph/Vm.hpp>
 #include <FlowGraph/ScriptProfile.hpp>
+#include "InputSource.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -88,13 +89,11 @@ const char* toString(TaskState s) {
 Value& NodeCtx::variableInput(size_t i) const {
     if (i >= node_->dataIn.size()) outOfRange(i);
     const auto& pin = node_->pins[static_cast<size_t>(node_->dataIn[i])];
-    const CompiledNode* source = task_->originNode(*frame_, *node_, i);
-    if (!pin.byRef || pin.isConst || !source || source->op != NodeOp::GetVariable)
-        error("Expected a writable variable for '" + pin.name + "'");
-    const auto& output = source->pins[static_cast<size_t>(source->dataOut.at(0))];
-    if (output.isConst || output.type != pin.type)
-        error("Incompatible variable reference for '" + pin.name + "'");
-    return *task_->cellFor(*frame_, *source);
+    const auto& graph = *frame_->graph;
+    const auto* origin = pin.byRef && !pin.isConst ? detail::writableInputSource(graph, *node_, pin) : nullptr;
+    if (!origin) error("Expected a writable variable or parameter of the same type for '" + pin.name + "'");
+    if (origin->kind == DataSource::Kind::Param) return *frame_->params[static_cast<size_t>(origin->slot)];
+    return *task_->cellFor(*frame_, graph.nodes[static_cast<size_t>(origin->node)]);
 }
 
 std::string NodeCtx::inString(size_t i) const {
@@ -661,17 +660,8 @@ FG_FORCEINLINE Value* Task::cellPtr(Frame& f, const CompiledNode& var) {
 }
 
 const CompiledNode* Task::originNode(const Frame& f, const CompiledNode& n, size_t ordinal) const {
-    const CompiledNode* cur = &n;
-    size_t ord = ordinal;
-    for (int guard = 0; guard < 64; ++guard) {
-        if (ord >= cur->inputs.size()) return nullptr;
-        const DataSource& ds = cur->inputs[ord];
-        if (ds.kind == DataSource::Kind::Default) return nullptr;
-        const CompiledNode& src = f.graph->nodes[static_cast<size_t>(ds.node)];
-        if (src.op == NodeOp::Reroute || (src.def && src.def->aliasesFirstInput)) { cur = &src; ord = 0; continue; }
-        return &src;
-    }
-    return nullptr;
+    const auto* origin = detail::traceInputSource(*f.graph, n, ordinal);
+    return origin ? &f.graph->nodes[static_cast<size_t>(origin->node)] : nullptr;
 }
 
 template<bool Profiled>

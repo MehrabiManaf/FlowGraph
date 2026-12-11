@@ -582,7 +582,8 @@ void registerMath(Registry& r) {
         NodeDef d = execNode(increment ? "math.increment" : "math.decrement", increment ? "++" : "--", "Math");
         numeric(d);
         d.keywords = increment ? "increment increase add one" : "decrement decrease subtract one";
-        d.doc = increment ? "Increments a numeric variable and returns its new value." : "Decrements a numeric variable and returns its new value.";
+        d.doc = increment ? "Increments a writable numeric variable or function parameter and returns its new value."
+                          : "Decrements a writable numeric variable or function parameter and returns its new value.";
         auto variable = dataIn("Value", "T");
         variable.byRef = true;
         d.pins.push_back(variable);

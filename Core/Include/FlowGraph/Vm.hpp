@@ -83,7 +83,7 @@ public:
     int64_t inInt(size_t i) const { return inputs_[i].toInt(); }
     double inFloat(size_t i) const { return inputs_[i].toFloat(); }
     std::string inString(size_t i) const;
-    // Storage connected to an explicitly declared writable variable-reference input.
+    // Variable or parameter storage connected to an explicitly declared writable reference input.
     Value& variableInput(size_t i) const;
     // ---- data outputs --------------------------------------------------------------------------
     void out(size_t i, Value v);

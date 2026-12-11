@@ -766,7 +766,7 @@ Some pins depend on the node's settings or on the script; the static ones are li
 
 `math.increment` · exec
 
-Increments a numeric variable and returns its new value.
+Increments a writable numeric variable or function parameter and returns its new value.
 
 Type parameters: `T` one of `int`, `float` (from what is connected)
 
@@ -781,7 +781,7 @@ Type parameters: `T` one of `int`, `float` (from what is connected)
 
 `math.decrement` · exec
 
-Decrements a numeric variable and returns its new value.
+Decrements a writable numeric variable or function parameter and returns its new value.
 
 Type parameters: `T` one of `int`, `float` (from what is connected)
 

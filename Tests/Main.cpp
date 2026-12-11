@@ -5846,6 +5846,54 @@ TEST(native_numeric_steps_update_the_variable_and_return_the_new_value) {
     }
 }
 
+TEST(native_numeric_steps_update_function_entry_parameters) {
+    TestRuntime rt;
+    for (const bool increment : {true, false}) {
+        for (const bool byRef : {true, false}) {
+            GoGraph t;
+            const char* type = increment ? "int" : "float";
+            const Value initial = increment ? Value(4) : Value(4.5);
+            const double updated = initial.toFloat() + (increment ? 1 : -1);
+            t.s.variables.push_back({"Counter", type, initial, "", ""});
+            Graph& f = t.s.addFunction("Step", {{"Other", type, false, false, Value(99)}, {"Number", type, byRef, false, Value()}},
+                                               {{"Result", type, false, false, Value()}, {"Current", type, false, false, Value()}});
+            const NodeId entry = f.nodes[0].id, ret = f.nodes[1].id;
+            const NodeId step = f.addNode(increment ? "math.increment" : "math.decrement").id;
+            f.connections.clear();
+            link(f, entry, "Then", step, "In");
+            link(f, step, "Then", ret, "In");
+            if (byRef) {
+                const NodeId reroute = f.addNode("reroute").id;
+                link(f, entry, "Number", reroute, "In");
+                link(f, reroute, "Out", step, "Value");
+            } else {
+                link(f, entry, "Number", step, "Value");
+            }
+            link(f, step, "Result", ret, "Result");
+            link(f, entry, "Number", ret, "Current");
+
+            const NodeId call = t.node("func.call", {}, {{"function", "Step"}});
+            const NodeId result = t.say(""), current = t.say("");
+            t.link(t.var("var.get", "Counter"), "Value", call, "Number");
+            t.link(t.ev, "Then", call, "In");
+            t.link(call, "Then", result, "In");
+            t.link(call, "Result", result, "String");
+            t.link(result, "Then", current, "In");
+            t.link(call, "Current", current, "String");
+            GoRun run(rt, t.s);
+            CHECK_EQ(run.go(), increment ? "5,5," : "3.5,3.5,");
+            CHECK_EQ(run.inst->getVariable("Counter").toFloat(), byRef ? updated : initial.toFloat());
+
+            f.inputs[1].isConst = true;
+            const auto program = rt.compile(t.s);
+            CHECK(!program->ok());
+            CHECK(std::any_of(program->diagnostics.begin(), program->diagnostics.end(), [step](const Diagnostic& diagnostic) {
+                return diagnostic.graph == "Step" && diagnostic.node == step && diagnostic.severity == Diagnostic::Severity::Error;
+            }));
+        }
+    }
+}
+
 TEST(promoting_a_pin_preserves_its_type_value_and_execution_chain_in_one_edit) {
     TestRuntime rt;
     GoGraph t;
