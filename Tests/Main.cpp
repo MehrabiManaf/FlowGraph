@@ -1351,6 +1351,44 @@ TEST(async_executor_runs_on_its_own_thread) {
     CHECK(!failure.empty());
 }
 
+TEST(zero_interval_event_timers_repeat_without_queuing_duplicate_timeouts) {
+    using namespace std::chrono_literals;
+    TestRuntime rt;
+    auto program = build(rt, printScript(-1, "timer"));
+    std::atomic<int> completed{0};
+    std::atomic<AsyncExecutor::Handle> paused{0};
+    AsyncExecutor::Callbacks callbacks;
+    callbacks.completed = [&](const Executor::Completion&) { ++completed; };
+    callbacks.taskState = [&](AsyncExecutor::Handle handle, TaskState state) {
+        if (state == TaskState::Paused) paused = handle;
+    };
+    AsyncExecutor ax(program, callbacks);
+
+    ax.debugger().setBreakpoint("EventGraph", 2, true);
+    ax.configureEventTimer("Go", 0ms, true);
+    ax.startEventTimer("Go");
+    for (int i = 0; i < 300 && !paused.load(); ++i) std::this_thread::sleep_for(1ms);
+    CHECK(paused.load() != 0);
+    std::this_thread::sleep_for(20ms);
+    ax.stopEventTimer("Go");
+    ax.debugger().setBreakpoint("EventGraph", 2, false);
+    ax.resume(paused.load());
+    CHECK(ax.waitIdle(3000));
+    CHECK_EQ(completed.load(), 1);
+
+    ax.configureEventTimer("Go", 0ms, false);
+    ax.startEventTimer("Go");
+    CHECK(ax.waitIdle(3000));
+    CHECK_EQ(completed.load(), 2);
+
+    ax.configureEventTimer("Go", 0ms, true);
+    ax.startEventTimer("Go");
+    for (int i = 0; i < 300 && completed.load() < 10; ++i) std::this_thread::sleep_for(1ms);
+    ax.stopEventTimer("Go");
+    CHECK(ax.waitIdle(3000));
+    CHECK(completed.load() >= 10);
+}
+
 TEST(async_executor_pause_inspect_resume_and_stop) {
     TestRuntime rt;
     Script s = printScript(-1, "one");

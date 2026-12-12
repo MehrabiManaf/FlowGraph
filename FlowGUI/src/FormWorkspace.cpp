@@ -30,7 +30,11 @@ using Continuation = std::function<void()>;
 std::string_view controlBindingId(std::string_view definition) {
     constexpr std::string_view hostVariablePrefix = fg::Registry::hostVariablePrefix;
     if (definition.starts_with(hostVariablePrefix)) return definition.substr(hostVariablePrefix.size());
-    if (definition.starts_with("event:")) definition.remove_prefix(6);
+    if (definition.starts_with("event:")) {
+        definition.remove_prefix(6);
+        if (definition.starts_with("Timer.") && definition.ends_with(".Timeout"))
+            return definition.substr(0, definition.size() - std::string_view(".Timeout").size());
+    }
     else if (definition.starts_with("fn:")) definition.remove_prefix(3);
     else return {};
     const auto dot = definition.find('.');
@@ -111,13 +115,14 @@ public:
         for (const auto& error : configureRuntime(runtime_, path_, plugins_)) std::cerr << error << '\n';
         const auto& catalog = standardControls();
         form_.forEachItem([&](const FormItem& item) { bindItem(runtime_.registry(), item); });
+        for (const auto& timer : form_.timers) bindTimer(runtime_.registry(), timer);
 
         auto workspace = makeDesigner(app_, form_, catalog, {
             .persist = [this](const Form& form) {
                 if (path_.empty()) dirty_ = true;
                 else form.save(path_);
                 closePreview();
-                bool renamed = false;
+                bool renamed = updateTimerBindings(form);
                 form.forEachItem([&](const FormItem& item) {
                     const auto& label = item.displayTitle().empty() ? item.id : item.displayTitle();
                     renamed |= runtime_.registry().renameHostVariable(item.id, label);
@@ -390,6 +395,25 @@ private:
                 if (const auto id = controlBindingId(node.def); !id.empty()) reservedIds_.emplace(id);
     }
 
+    bool updateTimerBindings(const Form& changed) {
+        auto& registry = runtime_.registry();
+        bool updated = false;
+        for (const auto& timer : form_.timers) {
+            if (std::ranges::find(changed.timers, timer.id, &FormTimer::id) != changed.timers.end()) continue;
+            if (auto node = registry.takeHostVariable(timer.key())) retiredBindings_.push_back(std::move(node));
+            if (auto node = registry.takeTransientEvent(timer.event())) retiredBindings_.push_back(std::move(node));
+            reservedIds_.insert(timer.key());
+            updated = true;
+        }
+        for (const auto& timer : changed.timers) {
+            if (std::ranges::find(form_.timers, timer.id, &FormTimer::id) == form_.timers.end()) {
+                bindTimer(registry, timer);
+                updated = true;
+            } else updated |= registry.renameHostVariable(timer.key(), timer.displayName());
+        }
+        return updated;
+    }
+
     std::unordered_set<std::string> bindingDefinitions(const RemovedItem& removed) const {
         const auto belongs = [&](const std::string& name) {
             const auto dot = name.find('.');
@@ -460,7 +484,8 @@ private:
                 }
             }
         }
-        const auto name = doc.script().uniqueGraphName(id);
+        const auto timer = std::ranges::find_if(form_.timers, [&](const FormTimer& timer) { return timer.key() == id; });
+        const auto name = doc.script().uniqueGraphName(timer == form_.timers.end() ? id : timer->displayName());
         fg::NodeId entry = 0;
         doc.edit("Add event handler", [&](fg::Script& script) { entry = script.addEventGraph(name).addNode(definition).id; });
         editor_->focusNode(name, entry);

@@ -104,13 +104,26 @@ struct RemovedItem {
 
 using FormEvent = std::function<void(std::string_view, std::vector<fg::Value>)>;
 using UiDispatch = std::function<void(std::function<void()>)>;
+struct FormTimer {
+    static constexpr double minIntervalMs = 0;
+    static constexpr double maxIntervalMs = 86400000;
+    std::string id, name;
+    double intervalMs = 1000;
+    bool repeat = true;
+    bool startOnOpen = false;
+
+    std::string key() const { return "Timer." + id; }
+    std::string event() const { return key() + ".Timeout"; }
+    const std::string& displayName() const { return name.empty() ? id : name; }
+    static bool validInterval(double milliseconds);
+};
 struct FormBindings {
     using ChartPalette = decltype(glw::ChartStyle::series);
     std::map<std::string, fg::Value, std::less<>> controls;
+    std::map<std::string, fg::Value, std::less<>> timers;
     std::atomic<std::shared_ptr<const ChartPalette>> chartPalette;
 };
 inline constexpr const char* controlBindingSource = "FlowGUI.HostControl";
-inline constexpr const char* formHeartbeatEvent = "Form.HeartBeat";
 // Each provider describes its widget and its script interface together. A null widget
 // requests the authoring interface. A live widget belongs to exactly one form instance.
 struct ControlType {
@@ -147,16 +160,16 @@ bool validColor(std::string_view text, bool chartColor);
 glw::Icon resourceIcon(const fg::Json& resource);
 void registerFormNodes(fg::Registry&);
 void bindItem(fg::Registry&, const FormItem&, glw::Widget* widget = nullptr, const UiDispatch& dispatch = {}, FormBindings* bindings = nullptr);
+void bindTimer(fg::Registry&, const FormTimer&);
 struct Form {
     static constexpr int maxTracks = 64;
     static constexpr int maxItems = maxTracks * maxTracks;
     static constexpr int maxDepth = 32;
-    static constexpr double minHeartbeatHz = 0.1;
-    static constexpr double maxHeartbeatHz = 60.0;
+    static constexpr std::size_t maxTimers = 256;
     FormLayout root;
     fg::Script logic;
     std::vector<std::string> requiredPlugins;
-    double heartbeatHz = 1.0;
+    std::vector<FormTimer> timers;
     static Form blank();
     static Form load(const std::string& path, const ControlCatalog& catalog);
     void save(const std::string& path) const;

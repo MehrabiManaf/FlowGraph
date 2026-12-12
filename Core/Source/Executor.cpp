@@ -4,6 +4,17 @@
 
 #include <algorithm>
 #include <chrono>
+#include <stdexcept>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 namespace fg {
 
@@ -150,6 +161,46 @@ Executor::Handle Executor::handleOf(const Task* t) const {
 }
 
 // ====================================================================== AsyncExecutor
+#ifdef _WIN32
+// The standard condition-variable wait on Windows rounds the delay to milliseconds.
+// An interruptible high-resolution wait preserves short script timer deadlines.
+class AsyncExecutor::TimerWait {
+public:
+    ~TimerWait() {
+        if (wake_) CloseHandle(wake_);
+        if (timer_) CloseHandle(timer_);
+    }
+
+    void notify() const { if (wake_ && timer_) SetEvent(wake_); }
+
+    bool waitUntil(std::unique_lock<std::mutex>& lock, Clock::time_point deadline) const {
+        if (!wake_ || !timer_) return false;
+        using NativeDuration = std::chrono::duration<std::int64_t, std::ratio<1, 10000000>>;
+        const auto remaining = std::chrono::ceil<NativeDuration>(deadline - Clock::now());
+        if (remaining <= NativeDuration::zero()) return true;
+        LARGE_INTEGER due;
+        due.QuadPart = -remaining.count();
+        ResetEvent(wake_);
+        if (!SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE)) return false;
+        const HANDLE handles[] = {wake_, timer_};
+        lock.unlock();
+        const DWORD result = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+        if (result != WAIT_OBJECT_0 + 1) CancelWaitableTimer(timer_);
+        lock.lock();
+        return result != WAIT_FAILED;
+    }
+
+private:
+#ifdef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+    HANDLE timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                          SYNCHRONIZE | TIMER_MODIFY_STATE);
+#else
+    HANDLE timer_ = nullptr;
+#endif
+    HANDLE wake_ = timer_ ? CreateEventW(nullptr, FALSE, FALSE, nullptr) : nullptr;
+};
+#endif
+
 AsyncExecutor::AsyncExecutor(std::shared_ptr<const Program> program, Callbacks callbacks, Debugger* debugger, Options options)
     : debugger_(debugger), cb_(std::move(callbacks)), exec_(std::move(program), nullptr) {
     exec_.setSerial(options.serial);
@@ -164,6 +215,16 @@ AsyncExecutor::AsyncExecutor(std::shared_ptr<const Program> program, Callbacks c
         if (cb_.taskState) cb_.taskState(exec_.handleOf(&t), t.state());
     };
     exec_.setCompletionHandler([this](const Executor::Completion& c) {
+        if (const auto found = eventTimers_.find(c.name); found != eventTimers_.end() && found->second.pending == c.handle) {
+            auto& timer = found->second;
+            timer.pending = 0;
+            if (c.result.state == TaskState::Failed) timer.deadline.reset();
+            else if (timer.repeat && timer.deadline && timer.interval != Clock::duration::zero()) {
+                const auto now = Clock::now();
+                if (*timer.deadline < now && now - *timer.deadline >= timer.interval)
+                    timer.deadline = now + timer.interval;
+            }
+        }
         if (cb_.completed) cb_.completed(c);
     });
     exec_.setWakeHandler([this](Handle h) {
@@ -180,29 +241,95 @@ AsyncExecutor::~AsyncExecutor() {
 }
 
 void AsyncExecutor::post(std::function<void()> cmd) {
-    {
-        std::lock_guard lk(mu_);
-        if (stop_) return;
-        idle_ = false;
-        cmds_.push_back(std::move(cmd));
-    }
+    std::lock_guard lk(mu_);
+    if (stop_) return;
+    idle_ = false;
+    cmds_.push_back(std::move(cmd));
+    notifyWorker();
+}
+
+void AsyncExecutor::notifyWorker() {
+#ifdef _WIN32
+    if (timerWait_) timerWait_->notify();
+#endif
     cv_.notify_all();
 }
 
 AsyncExecutor::Handle AsyncExecutor::postEvent(const std::string& name, std::vector<Value> args) {
     Handle h = nextHandle_++;
     post([this, h, name, args = std::move(args)]() mutable {
-        std::string err;
-        if (!exec_.postEvent(name, std::move(args), &err, h)) {
-            Executor::Completion c;
-            c.handle = h;
-            c.name = name;
-            c.result.state = TaskState::Failed;
-            c.result.error = err;
-            if (cb_.completed) cb_.completed(c);
-        }
+        queueEvent(name, std::move(args), h);
     });
     return h;
+}
+
+bool AsyncExecutor::queueEvent(const std::string& name, std::vector<Value> args, Handle handle) {
+    std::string error;
+    if (exec_.postEvent(name, std::move(args), &error, handle)) return true;
+    if (cb_.completed) {
+        Executor::Completion completion;
+        completion.handle = handle;
+        completion.name = name;
+        completion.result.state = TaskState::Failed;
+        completion.result.error = std::move(error);
+        cb_.completed(completion);
+    }
+    return false;
+}
+
+void AsyncExecutor::configureEventTimer(const std::string& name, Clock::duration interval, bool repeat) {
+    if (interval < Clock::duration::zero()) throw std::invalid_argument("Event timer interval cannot be negative.");
+    post([this, name, interval, repeat] {
+        auto& timer = eventTimers_[name];
+        timer.interval = interval;
+        timer.repeat = repeat;
+        if (timer.deadline) timer.deadline = Clock::now() + interval;
+    });
+}
+
+void AsyncExecutor::startEventTimer(const std::string& name, bool restart) {
+    post([this, name, restart] {
+        const auto found = eventTimers_.find(name);
+        if (found == eventTimers_.end()) return;
+        auto& timer = found->second;
+        if (restart || !timer.deadline) timer.deadline = Clock::now() + timer.interval;
+    });
+}
+
+void AsyncExecutor::stopEventTimer(const std::string& name) {
+    post([this, name] {
+        if (const auto found = eventTimers_.find(name); found != eventTimers_.end()) found->second.deadline.reset();
+    });
+}
+
+void AsyncExecutor::stopEventTimers() {
+    post([this] {
+        for (auto& [name, timer] : eventTimers_) timer.deadline.reset();
+    });
+}
+
+std::optional<AsyncExecutor::Clock::time_point> AsyncExecutor::nextEventTimer() const {
+    std::optional<Clock::time_point> earliest;
+    for (const auto& [name, timer] : eventTimers_)
+        if (!timer.pending && timer.deadline && (!earliest || *timer.deadline < *earliest)) earliest = timer.deadline;
+    return earliest;
+}
+
+void AsyncExecutor::dispatchEventTimers(Clock::time_point now) {
+    for (auto& [name, timer] : eventTimers_) {
+        if (timer.pending || !timer.deadline || *timer.deadline > now) continue;
+        if (!timer.repeat) timer.deadline.reset();
+        else if (timer.interval != Clock::duration::zero()) {
+            *timer.deadline += timer.interval;
+            if (*timer.deadline <= now) timer.deadline = now + timer.interval;
+        }
+        idle_ = false;
+        timer.pending = nextHandle_++;
+        if (!queueEvent(name, {}, timer.pending)) {
+            timer.pending = 0;
+            timer.deadline.reset();
+        }
+    }
 }
 
 AsyncExecutor::Handle AsyncExecutor::postFunction(const std::string& name, std::vector<Value> args) {
@@ -276,8 +403,8 @@ bool AsyncExecutor::inspect(const std::function<void(Executor&)>& fn) {
             fn(exec_);
             promise->set_value();
         });
+        notifyWorker();
     }
-    cv_.notify_all();
     try {
         future.get();
     } catch (const std::future_error&) {      // the worker stopped before it got to this request
@@ -307,16 +434,15 @@ void AsyncExecutor::stop() {
         std::lock_guard lk(mu_);
         if (stop_) return;
         stop_ = true;
+        exec_.instance().requestAbort();
+        notifyWorker();
     }
-    exec_.instance().requestAbort();
-    cv_.notify_all();
     if (thread_.joinable()) thread_.join();
     idleCv_.notify_all();
 }
 
 void AsyncExecutor::run() {
-    using clock = std::chrono::steady_clock;
-    auto last = clock::now();
+    auto last = Clock::now();
     bool runnable = false;
     double nextWake = -1;
     for (;;) {
@@ -328,12 +454,25 @@ void AsyncExecutor::run() {
                 int delay = delayMs_.load();
                 if (runnable) {
                     if (delay > 0) cv_.wait_for(lk, std::chrono::milliseconds(delay), wake);      // slow motion, interruptible
-                } else if (nextWake >= 0) {
-                    cv_.wait_for(lk, std::chrono::duration<double>(std::max(0.0005, nextWake)), wake);
                 } else {
-                    idle_ = exec_.idle();
-                    if (idle_) idleCv_.notify_all();
-                    cv_.wait(lk, wake);
+                    const auto timerWake = nextEventTimer();
+                    auto deadline = timerWake;
+                    if (nextWake >= 0) {
+                        const auto taskWake = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                            std::chrono::duration<double>(std::max(0.0005, nextWake)));
+                        if (!deadline || taskWake < *deadline) deadline = taskWake;
+                    }
+                    if (!deadline) cv_.wait(lk, wake);
+                    else if (*deadline > Clock::now()) {
+                        bool usedNativeWait = false;
+#ifdef _WIN32
+                        if (deadline == timerWake) {
+                            if (!timerWait_) timerWait_ = std::make_unique<TimerWait>();
+                            usedNativeWait = timerWait_->waitUntil(lk, *deadline);
+                        }
+#endif
+                        if (!usedNativeWait) cv_.wait_until(lk, *deadline, wake);
+                    }
                 }
             }
             if (stop_) break;
@@ -341,7 +480,8 @@ void AsyncExecutor::run() {
         }
         for (auto& c : batch) c();
 
-        auto now = clock::now();
+        const auto now = Clock::now();
+        dispatchEventTimers(now);
         double dt = std::chrono::duration<double>(now - last).count();
         last = now;
         auto stats = exec_.pump(dt, delayMs_.load() > 0 ? 1 : 2000);

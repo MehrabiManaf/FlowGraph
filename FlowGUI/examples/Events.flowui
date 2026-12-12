@@ -1,7 +1,15 @@
 {
   "format": "flowgraph-form",
   "version": 3,
-  "heartbeatHz": 1,
+  "timers": [
+    {
+      "id": "Sample",
+      "name": "Sample events",
+      "intervalMs": 1000,
+      "repeat": true,
+      "startOnOpen": true
+    }
+  ],
   "layout": {
     "kind": "vertical",
     "margins": {
@@ -193,32 +201,14 @@
         "nodes": [
           {
             "id": 1,
-            "def": "event:Form.HeartBeat",
+            "def": "event:Timer.Sample.Timeout",
             "x": 0,
-            "y": 0
-          },
-          {
-            "id": 2,
-            "def": "hostvar:Live",
-            "x": 0,
-            "y": 135
-          },
-          {
-            "id": 3,
-            "def": "m:FormCheckBox.Is Checked",
-            "x": 245,
-            "y": 0
-          },
-          {
-            "id": 4,
-            "def": "flow.branch",
-            "x": 500,
             "y": 0
           },
           {
             "id": 5,
             "def": "func.call",
-            "x": 745,
+            "x": 295,
             "y": 0,
             "props": {
               "function": "Sample Events"
@@ -227,19 +217,19 @@
           {
             "id": 6,
             "def": "m:FormBarChart.Append Category",
-            "x": 1330,
+            "x": 880,
             "y": 0
           },
           {
             "id": 7,
             "def": "hostvar:Events",
-            "x": 1030,
+            "x": 580,
             "y": 125
           },
           {
             "id": 8,
             "def": "array.make",
-            "x": 1030,
+            "x": 580,
             "y": 245,
             "typeArgs": {
               "T": "int"
@@ -254,36 +244,6 @@
             "from": [
               1,
               "Then"
-            ],
-            "to": [
-              4,
-              "In"
-            ]
-          },
-          {
-            "from": [
-              2,
-              "Value"
-            ],
-            "to": [
-              3,
-              "Target"
-            ]
-          },
-          {
-            "from": [
-              3,
-              "Result"
-            ],
-            "to": [
-              4,
-              "Condition"
-            ]
-          },
-          {
-            "from": [
-              4,
-              "True"
             ],
             "to": [
               5,
@@ -358,6 +318,62 @@
             "to": [
               6,
               "Values"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Toggle live updates",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Live.Toggled",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "hostvar:Timer.Sample",
+            "x": 0,
+            "y": 155
+          },
+          {
+            "id": 3,
+            "def": "m:FormTimer.Set Active",
+            "x": 270,
+            "y": 0
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "Checked"
+            ],
+            "to": [
+              3,
+              "Active"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
             ]
           }
         ]

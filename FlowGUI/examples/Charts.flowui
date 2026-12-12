@@ -1,7 +1,7 @@
 {
   "format": "flowgraph-form",
   "version": 3,
-  "heartbeatHz": 4,
+  "timers": [{"id": "Telemetry", "intervalMs": 250, "repeat": true, "startOnOpen": true}],
   "layout": {
     "kind": "vertical",
     "items": [
@@ -123,17 +123,14 @@
     "format": "flowgraph",
     "version": 1,
     "name": "Charts",
-    "doc": "Live simulated telemetry with dockable charts. HeartBeat samples the clock and updates every chart.",
+    "doc": "Live simulated telemetry with dockable charts. The Telemetry timer samples the clock and updates every chart.",
     "variables": [],
     "graphs": [
       {
         "name": "Update live charts",
         "kind": "event",
         "nodes": [
-          {"id": 1, "def": "event:Form.HeartBeat", "x": 0, "y": 0},
-          {"id": 2, "def": "hostvar:Live", "x": 0, "y": 170},
-          {"id": 3, "def": "m:FormCheckBox.Is Checked", "x": 260, "y": 0},
-          {"id": 4, "def": "flow.branch", "x": 530, "y": 0},
+          {"id": 1, "def": "event:Timer.Telemetry.Timeout", "x": 490, "y": 0},
           {"id": 5, "def": "fn:Time.Seconds Since Start", "x": 770, "y": 0},
           {"id": 6, "def": "math.mul", "x": 1100, "y": 720, "defaults": {"B": 0.75}, "typeArgs": {"T": "float"}},
           {"id": 7, "def": "math.add", "x": 1300, "y": 720, "defaults": {"B": 0.0}, "typeArgs": {"T": "float"}},
@@ -191,10 +188,7 @@
           {"id": 38, "def": "math.add", "x": 1090, "y": 325, "defaults": {"B": 24}, "typeArgs": {"T": "float"}}
         ],
         "connections": [
-          {"from": [1, "Then"], "to": [4, "In"]},
-          {"from": [2, "Value"], "to": [3, "Target"]},
-          {"from": [3, "Result"], "to": [4, "Condition"]},
-          {"from": [4, "True"], "to": [5, "In"]},
+          {"from": [1, "Then"], "to": [5, "In"]},
           {"from": [5, "Seconds"], "to": [6, "A"]},
           {"from": [6, "Result"], "to": [7, "A"]},
           {"from": [7, "Result"], "to": [8, "X"]},
@@ -247,6 +241,20 @@
           {"from": [32, "Then"], "to": [34, "In"]},
           {"from": [34, "Then"], "to": [36, "In"]},
           {"from": [36, "Then"], "to": [37, "In"]}
+        ]
+      },
+      {
+        "name": "Toggle live updates",
+        "kind": "event",
+        "nodes": [
+          {"id": 1, "def": "event:Live.Toggled", "x": 0, "y": 0},
+          {"id": 2, "def": "hostvar:Timer.Telemetry", "x": 0, "y": 155},
+          {"id": 3, "def": "m:FormTimer.Set Active", "x": 270, "y": 0}
+        ],
+        "connections": [
+          {"from": [1, "Then"], "to": [3, "In"]},
+          {"from": [1, "Checked"], "to": [3, "Active"]},
+          {"from": [2, "Value"], "to": [3, "Target"]}
         ]
       }
     ]

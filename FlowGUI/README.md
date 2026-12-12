@@ -37,7 +37,11 @@ The **Grid Rows** and **Grid Columns** sections show each track's sizing and wei
 
 Select a button and choose **Edit Logic** on the **Clicked** row under **Events** to open its event graph. **File → Save** saves the form and its graph together. Press **F5** in either workspace to open or raise the current document's single Preview window. Designer attaches its debugger to Preview automatically. Set a breakpoint with **F9**, trigger the event in Preview, and use **F5** to continue or the **Debug** menu to step. Closing Preview or changing the form or graph ends the debug session. The standalone `flowgui` runner executes the form independently. Press **Refresh** twice in the dashboard to alternate the example chart data.
 
-The Designer toolbar has commands to create, open, save, and preview a form, select the root layout, and delete the selected item. Open **Details → Events** for the root layout to add the `Form.HeartBeat` event. **HeartBeat Frequency (Hz)** defaults to 1, accepts 0.1 through 60, and uses 0 to disable the event. Preview and the standalone runner skip ticks while an earlier heartbeat is queued or running.
+The Designer toolbar has commands to create, open, save, and preview a form, select the root layout, and delete the selected item. Select the root layout and use **Details → Timers → +** to add a named timer. Set its interval in milliseconds, choose **Repeat** for periodic work, and select **Start on open** to start automatically. Use **Timeout → Edit Logic** to add its event handler.
+
+In Logic, drag the timer from **My Script → Form Controls** to a **Target** pin and use `Start`, `Stop`, `Set Active`, or `Set Interval`. `Start` counts from the beginning of the interval. `Set Active` can take a checkbox's `Checked` output directly. Timers are scheduled on the script worker, independently of redraws in Preview or the editor. Each timer skips additional timeouts while its previous handler is queued or running, and closing the form stops its timers.
+
+An interval of `0` makes a timer eligible on every pass of the script worker. A repeating timer fires again as soon as its previous invocation has finished, and a one-shot timer fires once on the next available pass.
 
 Use **Application → Exit** in Logic to close the running form. For example, connect the **Clicked** event of a Close button to **Exit**. In FlowStudio, this ends the Preview session. The standalone `flowgui` runner returns the node's **Exit Code** to the operating system.
 
@@ -70,7 +74,7 @@ In Logic, drag a typed reference from **My Script → Form Controls** onto the g
 
 ## Work with charts
 
-Open [Charts.flowui](examples/Charts.flowui) in FlowStudio and press **F5**, or run `flowgui FlowGUI/examples/Charts.flowui`. The dashboard uses `Form.HeartBeat` to update a rolling Line Chart, stacked regional bars, a donut chart and a drillable TreeMap with simulated telemetry. Clear **Live updates** to pause the charts. Drag the **Regions** and **Distribution** tabs to float or re-dock them. Scroll within **Distribution** to reach the TreeMap.
+Open [Charts.flowui](examples/Charts.flowui) in FlowStudio and press **F5**, or run `flowgui FlowGUI/examples/Charts.flowui`. The dashboard uses a 250 ms timer to update a rolling Line Chart, stacked regional bars, a donut chart and a drillable TreeMap with simulated telemetry. Clear **Live updates** to stop the timer. Drag the **Regions** and **Distribution** tabs to float or re-dock them. Scroll within **Distribution** to reach the TreeMap.
 
 | Chart | Start with | Use for bulk data |
 | --- | --- | --- |

@@ -16,12 +16,15 @@
 #include <FlowGraph/Vm.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -129,6 +132,14 @@ public:
     Handle postEvent(const std::string& name, std::vector<Value> args = {});
     Handle postFunction(const std::string& name, std::vector<Value> args = {});
 
+    // Named events scheduled on the worker. At most one invocation per timer can be queued or running.
+    // A zero interval makes the timer due on every worker pass where it has no pending invocation.
+    // Configuring an active timer restarts its countdown. Stopping a timer leaves a dispatched handler alone.
+    void configureEventTimer(const std::string& name, std::chrono::steady_clock::duration interval, bool repeat);
+    void startEventTimer(const std::string& name, bool restart = true);
+    void stopEventTimer(const std::string& name);
+    void stopEventTimers();
+
     void pause(Handle h);                            // stop before the next node
     void resume(Handle h);
     void step(Handle h, Debugger::Command cmd);      // StepInto / StepOver / StepOut
@@ -150,16 +161,33 @@ public:
     void stop();
 
 private:
+    using Clock = std::chrono::steady_clock;
+    struct EventTimer {
+        Clock::duration interval{};
+        std::optional<Clock::time_point> deadline;
+        Handle pending = 0;
+        bool repeat = false;
+    };
+
     void run();
     void post(std::function<void()> cmd);
+    void notifyWorker();               // called under mu_
+    bool queueEvent(const std::string& name, std::vector<Value> args, Handle handle);
+    std::optional<Clock::time_point> nextEventTimer() const;
+    void dispatchEventTimers(Clock::time_point now);
 
     std::unique_ptr<Debugger> ownedDebugger_;
     Debugger* debugger_;
     Callbacks cb_;
     Executor exec_;
+    std::map<std::string, EventTimer, std::less<>> eventTimers_;
     std::thread thread_;
     std::mutex mu_;
     std::condition_variable cv_, idleCv_;
+#ifdef _WIN32
+    class TimerWait;
+    std::unique_ptr<TimerWait> timerWait_;
+#endif
     std::deque<std::function<void()>> cmds_;
     bool stop_ = false;
     std::atomic<bool> idle_{true};

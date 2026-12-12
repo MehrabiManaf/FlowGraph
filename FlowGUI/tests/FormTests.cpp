@@ -6,6 +6,8 @@
 #include <GLWidgets/Charts/LineChart.hpp>
 #include <GLWidgets/Charts/PieChart.hpp>
 #include <GLWidgets/Charts/TreeMap.hpp>
+#include <GLWidgets/Text/Font.hpp>
+#include <GLWidgets/Text/GlyphAtlas.hpp>
 #include <GLWidgets/Widgets/Button.hpp>
 #include <GLWidgets/Widgets/CheckBox.hpp>
 #include <GLWidgets/Widgets/ComboBox.hpp>
@@ -17,6 +19,7 @@
 #include <GLWidgets/Widgets/TableView.hpp>
 #include <GLWidgets/Widgets/TextEdit.hpp>
 #include <GLWidgets/Widgets/TreeView.hpp>
+#include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -135,13 +138,17 @@ public:
     }
 
     void applyNext() {
+        check(applyWithin(std::chrono::seconds(5)), "no update arrived from the script");
+    }
+
+    bool applyWithin(std::chrono::milliseconds timeout) {
         std::unique_lock lock(mutex_);
-        check(ready_.wait_for(lock, std::chrono::seconds(5), [this] { return !updates_.empty(); }),
-              "no update arrived from the script");
+        if (!ready_.wait_for(lock, timeout, [this] { return !updates_.empty(); })) return false;
         auto update = std::move(updates_.front());
         updates_.pop_front();
         lock.unlock();
         update();
+        return true;
     }
 
     bool empty() {
@@ -153,6 +160,19 @@ private:
     std::mutex mutex_;
     std::condition_variable ready_;
     std::deque<std::function<void()>> updates_;
+};
+
+class FormTestRoot {
+public:
+    void mount(std::unique_ptr<glw::Widget> view) { root_.setContent(std::move(view)); }
+
+private:
+    glw::text::FontLibrary fonts_;
+    glw::text::GlyphAtlas atlas_{0};
+    glw::Translator translator_;
+    glw::UiContext context_{.fonts = fonts_, .atlas = atlas_, .translator = translator_,
+                           .theme = glw::Theme::dark()};
+    glw::UiRoot root_{context_};
 };
 
 void checkExitClosesTheFormSession() {
@@ -314,8 +334,9 @@ void checkTreeMap() {
     graph.connections.push_back({batch, "Then", focus.id, "In"});
     graph.connections.push_back({target, "Value", focus.id, "Target"});
 
+    form.timers.push_back({.id = "Reload"});
     auto& reload = form.logic.addEventGraph("Replace tiles");
-    const auto beat = reload.addNode("event:Form.HeartBeat").id;
+    const auto timeout = reload.addNode("event:Timer.Reload.Timeout").id;
     const auto map = reload.addNode("hostvar:Map").id;
     auto& columns = reload.addNode("fn:Charts.Tiles From Columns");
     const auto array = [](std::initializer_list<fg::Value> values) {
@@ -328,7 +349,7 @@ void checkTreeMap() {
     columns.defaults["Parents"] = array({"", "", "group"});
     const auto tileList = columns.id;
     const auto replace = reload.addNode("m:FormTreeMap.Set Tiles").id;
-    reload.connections = {{beat, "Then", replace, "In"}, {map, "Value", replace, "Target"}, {tileList, "Tiles", replace, "Tiles"}};
+    reload.connections = {{timeout, "Then", replace, "In"}, {map, "Value", replace, "Target"}, {tileList, "Tiles", replace, "Tiles"}};
 
     auto& erase = form.logic.addEventGraph("Remove branch");
     const auto click = erase.addNode("event:Map.Tile Clicked").id;
@@ -352,7 +373,7 @@ void checkTreeMap() {
           branches[2].label.source == "Summary" && branches[2].value == 3 &&
           tree.focus() == std::vector<std::size_t>{0},
           "TreeMap must preserve named nested tiles, add new roots, and focus by key");
-    executor.lock()->postEvent("Form.HeartBeat");
+    executor.lock()->postEvent("Timer.Reload.Timeout");
     queue.applyNext();
     check(tree.root().children.size() == 2 && tree.root().children[1].children[0].value == 10 &&
           tree.focus() == std::vector<std::size_t>{1}, "replacing the tiles must retain focus when a branch moves");
@@ -809,6 +830,68 @@ void checkChartGetters() {
           "chart getter outputs must reflect the data, including mutations queued just before the read");
 }
 
+void checkFormTimers() {
+    using namespace flowgui;
+    using namespace std::chrono_literals;
+    auto form = Form::blank();
+    form.timers = {{.id = "Pulse", .name = "Refresh", .intervalMs = 100, .startOnOpen = true},
+                   {.id = "Once", .intervalMs = 0, .repeat = false}};
+    form.root.items = {{.id = "PulseStatus", .content = Control{"Label"}},
+                       {.id = "OnceStatus", .content = Control{"Label"}},
+                       {.id = "Stop", .content = Control{"Button"}}};
+    const auto addTimeout = [&](const FormTimer& timer, const std::string& label) {
+        auto& graph = form.logic.addEventGraph(timer.id);
+        const auto timeout = graph.addNode("event:" + timer.event()).id;
+        const auto target = graph.addNode("hostvar:" + label).id;
+        auto& text = graph.addNode("m:FormLabel.Set Text");
+        text.defaults["Text"] = timer.id;
+        graph.connections = {{timeout, "Then", text.id, "In"}, {target, "Value", text.id, "Target"}};
+    };
+    addTimeout(form.timers[0], "PulseStatus");
+    addTimeout(form.timers[1], "OnceStatus");
+
+    auto& opening = form.logic.addEventGraph("Start once");
+    const auto opened = opening.addNode("event:Form.Opened").id;
+    const auto once = opening.addNode("hostvar:Timer.Once").id;
+    auto& interval = opening.addNode("m:FormTimer.Set Interval");
+    interval.defaults["Milliseconds"] = 130.0;
+    const auto setInterval = interval.id;
+    const auto start = opening.addNode("m:FormTimer.Start").id;
+    opening.connections = {{opened, "Then", setInterval, "In"}, {once, "Value", setInterval, "Target"},
+                           {setInterval, "Then", start, "In"}, {once, "Value", start, "Target"}};
+    auto& stopping = form.logic.addEventGraph("Stop pulse");
+    const auto clicked = stopping.addNode("event:Stop.Clicked").id;
+    const auto pulse = stopping.addNode("hostvar:Timer.Pulse").id;
+    const auto stop = stopping.addNode("m:FormTimer.Stop").id;
+    stopping.connections = {{clicked, "Then", stop, "In"}, {pulse, "Value", stop, "Target"}};
+
+    form.save("Timer-roundtrip.flowui");
+    form = Form::load("Timer-roundtrip.flowui", standardControls());
+    check(form.timers.size() == 2 && form.timers[0].name == "Refresh" && form.timers[0].startOnOpen &&
+          form.timers[0].repeat && form.timers[0].intervalMs == 100 && form.timers[1].intervalMs == 0 &&
+          !form.timers[1].repeat && !form.timers[1].startOnOpen,
+          "timer settings must round-trip");
+
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(form, {}, {}, queue.dispatcher(), &worker);
+    const auto& repeated = dynamic_cast<const glw::Label&>(*view->children()[0]);
+    const auto& single = dynamic_cast<const glw::Label&>(*view->children()[1]);
+    FormTestRoot root;
+    root.mount(std::move(view));
+    const auto executor = worker.lock();
+    queue.applyNext(); // Dispatch Form.Opened and auto-start timers.
+    queue.applyNext();
+    check(repeated.text().source == "Pulse" && single.text().source.empty(),
+          "repeating timers must fire without a UI scheduler");
+    queue.applyNext();
+    check(single.text().source == "Once", "Start must use the interval set from Logic");
+    queue.applyNext();
+    executor->postEvent("Stop.Clicked");
+    check(executor->waitIdle(2000) && !queue.applyWithin(280ms),
+          "stopping a repeating timer must leave no future timeouts and a one-shot timer must fire once");
+}
+
 void checkLiveCharts(const std::string& path) {
     using namespace flowgui;
     auto form = Form::load(path, standardControls());
@@ -820,6 +903,8 @@ void checkLiveCharts(const std::string& path) {
     form = Form::load("Charts-roundtrip.flowui", standardControls());
     check(form.layout("Distribution")->scroll->horizontal == glw::ScrollBarPolicy::Always,
           "a scroll area's scrollbar policies must survive saving");
+    check(form.timers.front().intervalMs == 250, "the authored chart timer's interval must survive saving");
+    form.timers.front().intervalMs = 100;
 
     UiQueue queue;
     std::weak_ptr<fg::AsyncExecutor> worker;
@@ -836,6 +921,8 @@ void checkLiveCharts(const std::string& path) {
     auto& pie = dynamic_cast<glw::PieChart&>(*scroll.content()->children()[0]->children().front());
     auto& tree = dynamic_cast<glw::TreeMap&>(*scroll.content()->children()[1]->children().front());
     auto& live = dynamic_cast<glw::CheckBox&>(*docks.center()->children()[0]->children()[1]);
+    FormTestRoot root;
+    root.mount(std::move(view));
     scroll.measure({300, 260});
     scroll.arrange({0, 0, 300, 260});
     scroll.setOffset({0, 160});
@@ -845,19 +932,19 @@ void checkLiveCharts(const std::string& path) {
     const auto executor = worker.lock();
     const auto& web = trend.series()[0]->data();
     const auto first = web.size();
+    queue.applyNext();
     for (int tick = 0; tick < 2; ++tick) {
-        executor->postEvent(formHeartbeatEvent);
         for (int i = 0; i < 6; ++i) queue.applyNext();
-        check(executor->waitIdle(2000), "the chart heartbeat must finish");
+        check(executor->waitIdle(2000), "the chart timeout must finish");
     }
     const auto last = first + 1;
     check(web.size() == first + 2 && web.x(first) < web.x(last) && web.y(first) != web.y(last) &&
           bars.value(0, 0) == web.y(last) && pie.slice(0).value == web.y(last) &&
           tree.root().children[0].children[0].value == web.y(last),
-          "each heartbeat must update all four charts with the same live sample");
+          "each timeout must update all four charts with the same live sample");
     live.toggle();
-    executor->postEvent(formHeartbeatEvent);
-    check(executor->waitIdle(2000) && queue.empty(), "clearing Live updates must pause the charts");
+    check(executor->waitIdle(2000) && !queue.applyWithin(std::chrono::milliseconds(230)),
+          "clearing Live updates must pause the charts");
 }
 
 void checkEventsHistory(const std::string& path) {
@@ -866,12 +953,16 @@ void checkEventsHistory(const std::string& path) {
     auto& properties = form.find("Events")->control()->properties;
     check(properties["historyCapacity"].asInt() == 600, "Events must retain ten minutes at one sample per second");
     properties.set("historyCapacity", 25);
+    check(form.timers.front().intervalMs == 1000, "Events must sample once per second");
+    form.timers.front().intervalMs = 100;
 
     UiQueue queue;
     std::weak_ptr<fg::AsyncExecutor> worker;
     auto view = makeFormView(form, path, {}, queue.dispatcher(), &worker);
     const auto& bars = dynamic_cast<const glw::BarChart&>(*view->children()[1]);
     auto& live = dynamic_cast<glw::CheckBox&>(*view->children()[0]->children()[1]);
+    FormTestRoot root;
+    root.mount(std::move(view));
     const auto counts = [&](std::size_t index) {
         return std::array{bars.value(0, index), bars.value(1, index), bars.value(2, index)};
     };
@@ -881,10 +972,10 @@ void checkEventsHistory(const std::string& path) {
     check(initial.size() == 24 && bars.following(), "Events must start with a full live view");
 
     const auto executor = worker.lock();
+    queue.applyNext();
     const auto tick = [&] {
-        executor->postEvent(formHeartbeatEvent);
         queue.applyNext();
-        check(executor->waitIdle(2000) && queue.empty(), "each Events heartbeat must make one chart update");
+        check(executor->waitIdle(2000) && queue.empty(), "each Events timeout must make one chart update");
     };
     tick();
     const auto categories = bars.categoryView();
@@ -900,8 +991,10 @@ void checkEventsHistory(const std::string& path) {
     check(bars.categoryCount() == 25 && bars.category(0).source == initial[1].first && counts(23) == sample,
           "reaching capacity must drop just the oldest sample");
     live.toggle();
-    executor->postEvent(formHeartbeatEvent);
-    check(executor->waitIdle(2000) && queue.empty(), "clearing Live updates must pause Events");
+    check(executor->waitIdle(2000) && !queue.applyWithin(std::chrono::milliseconds(230)),
+          "clearing Live updates must pause Events");
+    live.toggle();
+    tick();
 }
 
 void checkInputAndDataControls() {
@@ -1011,12 +1104,12 @@ int main(int argc, char** argv) {
         checkAppendSinglePoint();
         checkChartDecorationAndColors();
         checkChartGetters();
+        checkFormTimers();
         checkLiveCharts(argv[6]);
         checkEventsHistory(argv[7]);
         checkInputAndDataControls();
         auto form = Form::load(argv[5], standardControls());
-        check(form.heartbeatHz == 1.0, "forms without heartbeat settings use the default frequency");
-        form.heartbeatHz = 2.5;
+        check(form.timers.empty(), "forms without timers must have no scheduled events");
         form.find("PriceChart")->title = "Renamed";
         form.find("PriceChart")->control()->properties.set("legend", false);
         form.root.columns = 3;
@@ -1029,7 +1122,6 @@ int main(int argc, char** argv) {
         form.save("Dashboard.flowui");
         const auto& catalog = standardControls();
         auto loaded = Form::load("Dashboard.flowui", catalog);
-        check(loaded.heartbeatHz == 2.5, "heartbeat frequency lost on save");
         auto* chart = loaded.find("PriceChart");
         check(loaded.root.rows == 2 && loaded.root.columns == 3 && chart && chart->cell == Cell{0, 0}, "layout lost on save");
         check(loaded.root.rowWeights == form.root.rowWeights && loaded.root.columnWeights == form.root.columnWeights,

@@ -1,24 +1,64 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "FormLayoutView.hpp"
 #include "FileIo.hpp"
-#include <GLWidgets/Widgets/Animation.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
 #include <GLWidgets/Widgets/MenuBar.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <iostream>
 #include <syncstream>
 #include <unordered_set>
 
 namespace flowgui {
+namespace {
+struct TimerReference {
+    std::string name;
+    std::function<void(bool, bool)> setActive;
+    std::function<void(double)> setInterval;
+};
+
+auto timerInterval(double milliseconds) {
+    return std::chrono::ceil<std::chrono::steady_clock::duration>(
+        std::chrono::duration<double, std::milli>(milliseconds));
+}
+
+void registerTimerNodes(fg::Registry& registry) {
+    auto timer = registry.registerClass<TimerReference>("FormTimer", "UI|Timers");
+    timer.toString([](const TimerReference& target) { return target.name; });
+    timer.method("Start", [](TimerReference& target) { target.setActive(true, true); })
+        .describe("Starts the timer from the beginning of its interval.");
+    timer.method("Stop", [](TimerReference& target) { target.setActive(false, false); })
+        .describe("Stops future timeouts. A handler already dispatched may finish.");
+    timer.method("Set Active", [](TimerReference& target, bool active) { target.setActive(active, false); }, {"Active"})
+        .describe("Starts or stops the timer. Starting an already active timer leaves its deadline unchanged.");
+    timer.method("Set Interval", [](TimerReference& target, double milliseconds) {
+        if (!FormTimer::validInterval(milliseconds)) throw fg::ScriptError("Timer interval must be between 0 and 86400000 milliseconds.");
+        target.setInterval(milliseconds);
+    }, {"Milliseconds"}).describe("Sets the interval in milliseconds and restarts an active timer. Zero fires as soon as the worker is ready.");
+}
+}
+
+void bindTimer(fg::Registry& registry, const FormTimer& timer) {
+    registry.addTransientEvent(timer.event());
+    registry.addHostVariable(timer.key(), timer.displayName(), "FormTimer",
+        [key = timer.key()](fg::Instance& instance) -> fg::Value {
+            const auto* bindings = static_cast<const FormBindings*>(instance.userData());
+            if (bindings) {
+                const auto found = bindings->timers.find(key);
+                if (found != bindings->timers.end()) return found->second;
+            }
+            throw fg::ScriptError("Form timer is unavailable: " + key);
+        }, "Timer");
+}
+
 std::vector<std::string> configureRuntime(fg::Runtime& runtime, const std::string& path, const std::string& plugins) {
     std::vector<std::string> errors;
     if (!plugins.empty()) runtime.loadPluginsFrom(plugins, &errors);
     runtime.loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
     registerFormNodes(runtime.registry());
+    registerTimerNodes(runtime.registry());
     const auto folder = path.empty() ? std::filesystem::current_path() : std::filesystem::absolute(fg::file::path(path)).parent_path();
     runtime.registry().addFunction("Form.Asset Path", [folder](const std::string& name) {
         return fg::file::utf8((folder / fg::file::path(name)).lexically_normal());
@@ -46,11 +86,24 @@ class FormView final : public glw::Widget {
 public:
     FormView(const Form& form, const std::string& path, const std::string& plugins, const UiDispatch& post,
              const FormItem* titleMenu, std::function<void(int)> onExit)
-        : post_(post), heartbeatHz_(form.heartbeatHz) {
+        : post_(post) {
         const auto errors = configureRuntime(runtime_, path, plugins);
         const auto dispatch = [post, alive = std::weak_ptr<int>(alive_)](std::function<void()> action) {
             post([alive, action = std::move(action)] { if (!alive.expired()) action(); });
         };
+        for (const auto& timer : form.timers) {
+            bindTimer(runtime_.registry(), timer);
+            const auto event = timer.event();
+            auto reference = std::make_shared<TimerReference>(TimerReference{
+                timer.displayName(), [this, event](bool active, bool restart) {
+                    if (active) executor_->startEventTimer(event, restart);
+                    else executor_->stopEventTimer(event);
+                }, [this, event, repeat = timer.repeat](double milliseconds) {
+                    if (events_.contains(event)) executor_->configureEventTimer(event, timerInterval(milliseconds), repeat);
+                }
+            });
+            bindings_.timers.emplace(timer.key(), runtime_.registry().wrap(std::move(reference)));
+        }
         if (titleMenu) {
             auto menu = createItem(*titleMenu, dispatch, false);
             titleMenu_.reset(static_cast<glw::MenuBar*>(menu.release()));
@@ -58,33 +111,27 @@ public:
         buildFormLayout(*this, form.root, dispatch, titleMenu, false);
         auto program = compileForm(runtime_, form, errors);
         for (const auto& entry : program->events) events_.insert(entry.first);
-        if (heartbeatHz_ > 0 && events_.contains(formHeartbeatEvent))
-            heartbeatPending_ = std::make_shared<std::atomic_bool>(false);
         fg::AsyncExecutor::Options options;
         options.serial = true;
         fg::AsyncExecutor::Callbacks callbacks;
         callbacks.log = [](fg::LogLevel level, const std::string& message) {
             std::osyncstream(level == fg::LogLevel::Info ? std::cout : std::cerr) << message << '\n';
         };
-        callbacks.completed = [this, dispatch, pending = heartbeatPending_, onExit = std::move(onExit)](const fg::Executor::Completion& done) {
+        callbacks.completed = [this, dispatch, onExit = std::move(onExit)](const fg::Executor::Completion& done) {
             if (done.result.exited) {
                 // The serial executor may already have other events queued for this form.
                 done.result.task->instance().requestAbort();
+                executor_->stopEventTimers();
                 dispatch([this, onExit, code = done.result.exitCode] {
-                    heartbeatTimer_.stop();
                     if (auto* ui = root(); ui && ui->host()) ui->host()->requestClose();
                     if (onExit) onExit(code);
                 });
                 return;
             }
-            const bool heartbeat = pending && done.name == formHeartbeatEvent;
             if (done.result.state == fg::TaskState::Failed) {
-                dispatch([this, heartbeat, message = done.result.error] {
-                    if (heartbeat) heartbeatTimer_.stop();
+                dispatch([this, message = done.result.error] {
                     glw::showMessage(*this, glw::tr("FlowGUI"), glw::LocalizedText(message), {glw::tr("Close")});
                 });
-            } else if (heartbeat) {
-                pending->store(false, std::memory_order_relaxed);
             }
         };
         executor_ = std::make_shared<fg::AsyncExecutor>(program, std::move(callbacks), nullptr, options);
@@ -93,8 +140,17 @@ public:
             executor.instance().setDebugHooks(nullptr);
             executor.instance().setLimits({.maxContainerSize = 50000, .maxStringLength = 1000000, .maxTaskSeconds = 5});
         });
+        for (const auto& timer : form.timers) {
+            auto event = timer.event();
+            if (!events_.contains(event)) continue;
+            executor_->configureEventTimer(event, timerInterval(timer.intervalMs), timer.repeat);
+            if (timer.startOnOpen) autoStartTimers_.push_back(std::move(event));
+        }
     }
-    ~FormView() override { alive_.reset(); }
+    ~FormView() override {
+        alive_.reset();
+        executor_->stop();
+    }
     std::weak_ptr<fg::AsyncExecutor> executor() const { return executor_; }
     std::unique_ptr<glw::MenuBar> takeTitleMenu() { return std::move(titleMenu_); }
 private:
@@ -105,26 +161,20 @@ private:
 
     void onRootChanged() override {
         if (!root()) {
-            heartbeatTimer_.stop();
+            executor_->stopEventTimers();
             return;
         }
         onStyleChanged();
         if (!opened_) {
             opened_ = true;
             // Run after the preview window has opened and its debugger has attached.
-            if (events_.contains("Form.Opened")) {
+            if (events_.contains("Form.Opened") || !autoStartTimers_.empty()) {
                 post_([this, alive = std::weak_ptr<int>(alive_)] {
-                    if (!alive.expired()) fire("Form.Opened");
+                    if (alive.expired() || !root()) return;
+                    fire("Form.Opened");
+                    for (const auto& event : autoStartTimers_) executor_->startEventTimer(event);
                 });
             }
-        }
-        if (heartbeatPending_ && context()->scheduler) {
-            const auto interval = std::chrono::duration_cast<glw::Duration>(std::chrono::duration<double>(1.0 / heartbeatHz_));
-            heartbeatTimer_.start(*context()->scheduler, interval, [this] {
-                // Keep at most one queued or running heartbeat, including while the debugger is stopped.
-                if (!heartbeatPending_->exchange(true, std::memory_order_relaxed))
-                    executor_->postEvent(formHeartbeatEvent);
-            }, true);
         }
     }
     std::unique_ptr<glw::Widget> createItem(const FormItem& item, const UiDispatch& dispatch, bool inDock,
@@ -195,9 +245,7 @@ private:
     std::unordered_set<std::string> events_;
     FormBindings bindings_;
     std::unique_ptr<glw::MenuBar> titleMenu_;
-    double heartbeatHz_;
-    std::shared_ptr<std::atomic_bool> heartbeatPending_;
-    glw::Timer heartbeatTimer_;
+    std::vector<std::string> autoStartTimers_;
     std::shared_ptr<fg::AsyncExecutor> executor_;
 };
 
@@ -214,6 +262,7 @@ void checkForm(const Form& form, const std::string& path, const std::string& plu
     fg::Runtime runtime;
     auto errors = configureRuntime(runtime, path, plugins);
     form.forEachItem([&](const FormItem& item) { bindItem(runtime.registry(), item); });
+    for (const auto& timer : form.timers) bindTimer(runtime.registry(), timer);
     compileForm(runtime, form, errors);
 }
 

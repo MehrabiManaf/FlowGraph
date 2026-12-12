@@ -1115,6 +1115,67 @@ private:
         });
     }
 
+    void timerFields(glw::Widget& body) {
+        auto& timers = section(body, "Timers");
+        auto add = std::make_shared<glw::Action>(tr("Add timer"), [this] {
+            if (form_.timers.size() >= Form::maxTimers) {
+                error(*this, "This form has reached its timer limit.");
+                return;
+            }
+            auto changed = form_;
+            FormTimer timer;
+            std::size_t suffix = 1;
+            do { timer.id = "Timer" + std::to_string(suffix++); }
+            while (std::ranges::find(changed.timers, timer.id, &FormTimer::id) != changed.timers.end() ||
+                   callbacks_.isIdReserved(timer.key()));
+            changed.timers.push_back(std::move(timer));
+            if (save(std::move(changed))) refreshItemDetails({});
+        });
+        add->setIcon(fged::gl::studioIcon("add"));
+        timers.addAction(std::move(add));
+        for (const auto& timer : form_.timers) {
+            const auto key = timer.key();
+            const auto id = timer.id;
+            const auto expanded = sectionOpen_.try_emplace(key, true).first->second;
+            auto& panel = timers.addContent(std::make_unique<EditorSection>(EditorSection::Props{
+                .title = glw::LocalizedText(timer.displayName()), .expanded = expanded,
+                .onToggled = [this, key](bool open) { sectionOpen_[key] = open; }
+            }));
+            auto remove = std::make_shared<glw::Action>(tr("Remove timer"), [this, id] {
+                auto changed = form_;
+                const auto count = std::erase_if(changed.timers, [&](const FormTimer& item) { return item.id == id; });
+                if (count && save(std::move(changed))) refreshItemDetails({});
+            });
+            remove->setIcon(fged::gl::studioIcon("delete"));
+            panel.addAction(std::move(remove));
+            auto& fields = panel.addContent(std::make_unique<PropertyGrid>());
+            const auto update = [this, id](auto field, auto value) {
+                auto changed = form_;
+                const auto item = std::ranges::find(changed.timers, id, &FormTimer::id);
+                if (item == changed.timers.end()) return false;
+                (*item).*field = std::move(value);
+                return save(std::move(changed));
+            };
+            fields.addRow(tr("Name"), std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
+                .text = timer.name, .placeholder = glw::LocalizedText(id),
+                .onChanged = [update, id, &panel](const std::string& name) {
+                    if (update(&FormTimer::name, name)) panel.setTitle(glw::LocalizedText(name.empty() ? id : name));
+                }
+            }));
+            fields.addRow(tr("Interval (ms)"), std::make_unique<glw::SpinBox>(glw::SpinBox::Props{
+                .value = timer.intervalMs, .minimum = FormTimer::minIntervalMs, .maximum = FormTimer::maxIntervalMs,
+                .decimals = 3, .onChanged = [update](double value) { update(&FormTimer::intervalMs, value); }
+            }));
+            fields.addRow(tr("Repeat"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
+                .checked = timer.repeat, .onToggled = [update](bool value) { update(&FormTimer::repeat, value); }
+            }));
+            fields.addRow(tr("Start on open"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
+                .checked = timer.startOnOpen, .onToggled = [update](bool value) { update(&FormTimer::startOnOpen, value); }
+            }));
+            eventField(fields, key, "Timeout");
+        }
+    }
+
     std::unique_ptr<glw::Widget> details(const std::string& id) {
         auto body = std::make_unique<glw::Widget>();
         stack(*body);
@@ -1123,16 +1184,7 @@ private:
             layoutFields(*body, {}, form_.root);
             auto& events = propertySection(*body, "Events");
             eventField(events, "Form", "Opened");
-            eventField(events, "Form", "HeartBeat");
-            events.addRow(tr("HeartBeat Frequency (Hz)"), std::make_unique<glw::SpinBox>(glw::SpinBox::Props{
-                .value = form_.heartbeatHz, .minimum = 0, .maximum = Form::maxHeartbeatHz,
-                .step = Form::minHeartbeatHz, .decimals = 1,
-                .onChanged = [this](double hz) {
-                    auto changed = form_;
-                    changed.heartbeatHz = hz;
-                    save(std::move(changed));
-                }
-            }));
+            timerFields(*body);
             return body;
         }
         const auto* control = item->control();

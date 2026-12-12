@@ -366,12 +366,20 @@ Form Form::load(const std::string& path, const ControlCatalog& catalog) {
     FormReader reader{catalog};
     form.root = reader.readLayout(json["layout"], 1);
     form.logic = fg::Script::fromJson(json["logic"]);
-    const auto& heartbeat = json["heartbeatHz"];
-    if (!heartbeat.isNull()) {
-        const double hz = heartbeat.asFloat();
-        if (!heartbeat.isNumber() || !std::isfinite(hz) || hz > maxHeartbeatHz || (hz != 0 && hz < minHeartbeatHz))
-            throw std::runtime_error("HeartBeat frequency must be 0 or between 0.1 and 60 Hz.");
-        form.heartbeatHz = hz;
+    const auto& timers = json["timers"];
+    if ((!timers.isNull() && !timers.isArray()) || timers.size() > maxTimers)
+        throw std::runtime_error("Invalid form timer list.");
+    std::set<std::string> timerIds;
+    for (const auto& item : timers.items()) {
+        FormTimer timer{.id = item["id"].asString(), .name = item["name"].asString()};
+        if (!validId(timer.id) || !timerIds.insert(timer.id).second)
+            throw std::runtime_error("Invalid or duplicate form timer ID.");
+        timer.intervalMs = item["intervalMs"].asFloat(timer.intervalMs);
+        if ((!item["intervalMs"].isNull() && !item["intervalMs"].isNumber()) || !FormTimer::validInterval(timer.intervalMs))
+            throw std::runtime_error("Timer interval must be between 0 and 86400000 milliseconds.");
+        timer.repeat = item["repeat"].asBool(timer.repeat);
+        timer.startOnOpen = item["startOnOpen"].asBool(timer.startOnOpen);
+        form.timers.push_back(std::move(timer));
     }
     const auto& plugins = json["requires"];
     if (!plugins.isNull() && !plugins.isArray()) throw std::runtime_error("Invalid form plugin requirements.");
@@ -388,13 +396,29 @@ void Form::save(const std::string& path) const {
     json.set("version", formVersion);
     json.set("layout", writeLayout(root));
     json.set("logic", logic.toJson());
-    json.set("heartbeatHz", heartbeatHz);
+    if (!timers.empty()) {
+        auto entries = fg::Json::array();
+        for (const auto& timer : timers) {
+            auto item = fg::Json::object();
+            item.set("id", timer.id);
+            if (!timer.name.empty()) item.set("name", timer.name);
+            item.set("intervalMs", timer.intervalMs);
+            item.set("repeat", timer.repeat);
+            item.set("startOnOpen", timer.startOnOpen);
+            entries.push(std::move(item));
+        }
+        json.set("timers", std::move(entries));
+    }
     if (!requiredPlugins.empty()) {
         auto plugins = fg::Json::array();
         for (const auto& plugin : requiredPlugins) plugins.push(plugin);
         json.set("requires", std::move(plugins));
     }
     fg::file::replace(path, json.dump(2));
+}
+
+bool FormTimer::validInterval(double milliseconds) {
+    return milliseconds >= minIntervalMs && milliseconds <= maxIntervalMs;
 }
 
 const std::string& FormItem::displayTitle() const {
