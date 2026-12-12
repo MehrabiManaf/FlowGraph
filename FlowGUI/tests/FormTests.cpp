@@ -18,6 +18,7 @@
 #include <GLWidgets/Widgets/TextEdit.hpp>
 #include <GLWidgets/Widgets/TreeView.hpp>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -859,6 +860,50 @@ void checkLiveCharts(const std::string& path) {
     check(executor->waitIdle(2000) && queue.empty(), "clearing Live updates must pause the charts");
 }
 
+void checkEventsHistory(const std::string& path) {
+    using namespace flowgui;
+    auto form = Form::load(path, standardControls());
+    auto& properties = form.find("Events")->control()->properties;
+    check(properties["historyCapacity"].asInt() == 600, "Events must retain ten minutes at one sample per second");
+    properties.set("historyCapacity", 25);
+
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(form, path, {}, queue.dispatcher(), &worker);
+    const auto& bars = dynamic_cast<const glw::BarChart&>(*view->children()[1]);
+    auto& live = dynamic_cast<glw::CheckBox&>(*view->children()[0]->children()[1]);
+    const auto counts = [&](std::size_t index) {
+        return std::array{bars.value(0, index), bars.value(1, index), bars.value(2, index)};
+    };
+    std::vector<std::pair<std::string, std::array<double, 3>>> initial;
+    for (std::size_t i = 0; i < bars.categoryCount(); ++i)
+        initial.emplace_back(bars.category(i).source, counts(i));
+    check(initial.size() == 24 && bars.following(), "Events must start with a full live view");
+
+    const auto executor = worker.lock();
+    const auto tick = [&] {
+        executor->postEvent(formHeartbeatEvent);
+        queue.applyNext();
+        check(executor->waitIdle(2000) && queue.empty(), "each Events heartbeat must make one chart update");
+    };
+    tick();
+    const auto categories = bars.categoryView();
+    check(bars.categoryCount() == 25 && categories.low == 1 && categories.span() == 24,
+          "adding a sample must keep the view following the latest 24 categories");
+    for (std::size_t i = 0; i < initial.size(); ++i)
+        check(bars.category(i).source == initial[i].first && counts(i) == initial[i].second,
+              "appending a stack must preserve every previous category and its values");
+    const auto sample = counts(24);
+    check(sample[0] >= 40 && sample[0] <= 120 && sample[1] >= 10 && sample[1] <= 60 &&
+          sample[2] >= 0 && sample[2] <= 25, "the new stack must contain a sample from all three series");
+    tick();
+    check(bars.categoryCount() == 25 && bars.category(0).source == initial[1].first && counts(23) == sample,
+          "reaching capacity must drop just the oldest sample");
+    live.toggle();
+    executor->postEvent(formHeartbeatEvent);
+    check(executor->waitIdle(2000) && queue.empty(), "clearing Live updates must pause Events");
+}
+
 void checkInputAndDataControls() {
     using namespace flowgui;
     auto form = Form::blank();
@@ -953,7 +998,7 @@ void checkInputAndDataControls() {
 int main(int argc, char** argv) {
     using namespace flowgui;
     try {
-        check(argc == 7, "expected the plugin directory and the dashboard examples");
+        check(argc == 8, "expected the plugin directory and the form examples");
         checkTrackSizing();
         checkControlDashboard(argv[4]);
         checkExitClosesTheFormSession();
@@ -967,6 +1012,7 @@ int main(int argc, char** argv) {
         checkChartDecorationAndColors();
         checkChartGetters();
         checkLiveCharts(argv[6]);
+        checkEventsHistory(argv[7]);
         checkInputAndDataControls();
         auto form = Form::load(argv[5], standardControls());
         check(form.heartbeatHz == 1.0, "forms without heartbeat settings use the default frequency");

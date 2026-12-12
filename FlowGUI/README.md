@@ -75,11 +75,13 @@ Open [Charts.flowui](examples/Charts.flowui) in FlowStudio and press **F5**, or 
 | Chart | Start with | Use for bulk data |
 | --- | --- | --- |
 | **Line Chart** | `Add Point` appends one X/Y sample. `Set Series Values` uses sequential X values starting at zero. | `Points From Columns` builds points for `Set Points` and `Append Points`. |
-| **Bar Chart** | `Append Bar` adds a new category and its value, for example `("Sales", 25)`. Leave Series empty to use the first series or create one in an empty chart. `Set Bar Value` updates a bar at a zero-based category index. | `Set Categories` names categories in order. `Set Series Values` replaces a series and adds numbered categories for extra values. |
+| **Bar Chart** | `Append Bar` adds one value to a new category. `Append Category` adds a category with values for several series at once. `Set Bar Value` updates a bar at a zero-based category index. | `Set Categories` names categories in order. `Set Series Values` replaces a series and adds numbered categories for extra values. |
 | **Pie Chart** | `Set Slice Value` adds or updates a slice. | `Make Slice` or `Slices From Columns` builds data for `Set Slices`. |
 | **TreeMap** | `Set Tile Value` adds or updates a tile. | `Make Tile` or `Tiles From Columns` builds data for `Set Tiles`. |
 
 Leave **Series** empty in data operations to use the first series. Setting data on a new series key creates it. Numeric arrays can contain integer or floating-point values. **Set Named Series**, **Set Named Slices** and **Set Named Tiles** accept custom inputs under the node's **Details → Inputs**. Use the item key as the pin name. Each Line series accepts an array of numbers or `ChartPoint` values. Existing labels, colors and parent relationships are preserved in named updates.
+
+[Events.flowui](examples/Events.flowui) uses `Append Category` to add one stack per second. For the Reads, Writes, and Errors series, `Append Category("12:00:00", [80, 32, 3])` supplies one value per series in **Get Series Keys** order. Missing values are zero. **Visible categories** sets the number of recent categories to follow, and **History capacity** sets how many to keep. A value of zero shows all categories or keeps all history, respectively.
 
 For nested Pie or TreeMap data, increase **Path Levels** in the node's Details. For example, `Set Slice Value(Cat1, Cat2, 20)` adds or updates Cat2 inside Cat1. The column builders accept optional label and parent-key arrays. Keys identify items in Logic independently of their labels.
 

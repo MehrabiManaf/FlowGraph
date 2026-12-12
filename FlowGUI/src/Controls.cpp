@@ -23,6 +23,7 @@
 #include <random>
 #include <ranges>
 #include <set>
+#include <span>
 
 namespace flowgui {
 using namespace controls;
@@ -712,30 +713,14 @@ private:
 
 class FormBarChart final : public glw::BarChart {
 public:
-    FormBarChart(const FormItem& item, FormEvent fire) : fire_(std::move(fire)) {
-        const ControlSettings props(item);
-        configureChart(*this, props);
-        setTitle(glw::LocalizedText(item.title));
-        constexpr glw::BarLayout layouts[]{glw::BarLayout::Grouped, glw::BarLayout::Stacked, glw::BarLayout::Percent};
-        setLayout(layouts[std::clamp<std::int64_t>(props["barLayout"].asInt(), 0, 2)]);
-        setOrientation(props["orientation"].asInt() == 1 ? glw::Orientation::Horizontal : glw::Orientation::Vertical);
-        std::vector<std::string> categories;
-        for (const auto& category : props["categories"].items()) categories.push_back(category.asString());
-        setLabels(std::move(categories));
-        for (const auto& row : props["series"].items()) {
-            const auto key = row["id"].asString();
-            if (key.empty() || indexOf(key)) continue;
-            add(key, row["label"].asString(key), parseColor(row["color"].asString()));
-            std::vector<double> values;
-            for (const auto& value : row["values"].items()) values.push_back(finite(value.asFloat()));
-            setSeriesValues(key, std::move(values));
-        }
-    }
+    FormBarChart(const FormItem& item, FormEvent fire)
+        : FormBarChart(item, std::move(fire), ControlSettings(item)) {}
 
     void setLabels(std::vector<std::string> names) {
         std::vector<glw::LocalizedText> labels;
-        labels.reserve(names.size());
-        for (auto& name : names) labels.emplace_back(std::move(name));
+        const auto retained = retainedCount(names.size());
+        labels.reserve(retained);
+        for (auto& name : std::span(names).last(retained)) labels.emplace_back(std::move(name));
         setCategories(std::move(labels));
     }
 
@@ -748,9 +733,10 @@ public:
     void setSeriesValues(const std::string& key, std::vector<double> values) {
         const auto series = seriesKey(key);
         add(series, {}, {});
-        while (categoryCount() < values.size()) appendCategory(glw::LocalizedText(std::to_string(categoryCount() + 1)));
-        values.resize(categoryCount());
-        setValues(*indexOf(series), values);
+        for (auto i = categoryCount(); i < values.size(); ++i)
+            appendCategory(glw::LocalizedText(std::to_string(i + 1)));
+        if (values.size() < categoryCount()) values.resize(categoryCount());
+        setValues(*indexOf(series), std::span(values).last(categoryCount()));
     }
 
     void addCategoryValue(std::string category, double value, std::string series) {
@@ -786,6 +772,44 @@ public:
     }
 
 private:
+    FormBarChart(const FormItem& item, FormEvent fire, const ControlSettings& settings)
+        : FormBarChart(std::move(fire), settings, {
+              .title = glw::LocalizedText(item.title),
+              .capacity = static_cast<std::size_t>(std::max<std::int64_t>(0, settings["historyCapacity"].asInt())),
+              .window = static_cast<std::size_t>(std::max<std::int64_t>(0, settings["visibleCategories"].asInt()))}) {}
+
+    FormBarChart(FormEvent fire, const ControlSettings& settings, glw::BarChart::Props props)
+        : glw::BarChart(props), historyCapacity_(props.capacity), fire_(std::move(fire)) {
+        configureChart(*this, settings);
+        constexpr glw::BarLayout layouts[]{glw::BarLayout::Grouped, glw::BarLayout::Stacked, glw::BarLayout::Percent};
+        setLayout(layouts[std::clamp<std::int64_t>(settings["barLayout"].asInt(), 0, 2)]);
+        setOrientation(settings["orientation"].asInt() == 1 ? glw::Orientation::Horizontal : glw::Orientation::Vertical);
+
+        std::vector<std::string> categories;
+        for (const auto& category : settings["categories"].items()) categories.push_back(category.asString());
+        std::vector<std::vector<double>> seriesValues;
+        auto count = categories.size();
+        for (const auto& row : settings["series"].items()) {
+            const auto key = row["id"].asString();
+            if (key.empty() || indexOf(key)) continue;
+            add(key, row["label"].asString(key), parseColor(row["color"].asString()));
+            auto& values = seriesValues.emplace_back();
+            for (const auto& value : row["values"].items()) values.push_back(finite(value.asFloat()));
+            count = std::max(count, values.size());
+        }
+        while (categories.size() < count) categories.push_back(std::to_string(categories.size() + 1));
+        setLabels(std::move(categories));
+        const auto skipped = count - categoryCount();
+        for (std::size_t i = 0; i < seriesValues.size(); ++i) {
+            const auto& values = seriesValues[i];
+            setValues(i, std::span(values).subspan(std::min(skipped, values.size())));
+        }
+    }
+
+    std::size_t retainedCount(std::size_t count) const {
+        return historyCapacity_ == 0 ? count : std::min(historyCapacity_, count);
+    }
+
     void onMouse(glw::MouseEvent& event) override {
         BarChart::onMouse(event);
         if (!fire_) return;
@@ -811,6 +835,7 @@ private:
         return keys_.empty() ? "Values" : keys_.front();
     }
     std::vector<std::string> keys_;
+    const std::size_t historyCapacity_;
     FormEvent fire_;
     std::optional<std::pair<std::size_t, std::size_t>> pressed_;
     glw::Point pressPoint_{};
@@ -1245,9 +1270,17 @@ ControlType barType() {
             });
             reg.mutableFunction("FormBarChart.Add Category")
                 ->withTitle("Append Bar")
-                .withKeywords("Add Bar Add Category Append Category")
+                .withKeywords("Add Bar Add Category")
                 .withDoc("Appends a new category with one bar. Leave Series empty to use the first series or create one on an empty chart. "
                          "Other series receive zero for the new category.");
+            commands.change("Append Category", {"Category", "Values"},
+                +[](FormBarChart& chart, std::string category, std::vector<fg::Value> values) {
+                    if (values.size() > chart.seriesCount())
+                        throw fg::ScriptError("Append Category received more values than the chart has series.");
+                    chart.appendCategory(glw::LocalizedText(checkedLevelName(std::move(category))), numericValues(values));
+                }, "Appends one category with values in Get Series Keys order. Missing values are zero. "
+                   "In Stacked layout, the values form a single stack.");
+            reg.mutableFunction("FormBarChart.Append Category")->withKeywords("Append Bar Values Append Stack Add Stacked Bar");
             commands.change("Set Bar Value", {"Series", "Category Index", "Value"},
                 +[](FormBarChart& chart, std::string series, std::int64_t index, double value) {
                     chart.setBarValue(std::move(series), index, value);
@@ -1280,7 +1313,10 @@ ControlType barType() {
             }, "Returns the series value at a zero-based category index. Leave Series empty to read the first series.");
         },
         .properties = chartProperties({{"barLayout", "Bar layout", 0, {"Grouped", "Stacked", "Percent"}},
-            {"orientation", "Orientation", 0, {"Vertical", "Horizontal"}}, {"categories", "Categories", fg::Json::array()}}),
+            {"orientation", "Orientation", 0, {"Vertical", "Horizontal"}},
+            {"visibleCategories", "Visible categories", 0, {}, 0, 100000},
+            {"historyCapacity", "History capacity", 0, {}, 0, 100000},
+            {"categories", "Categories", fg::Json::array()}}),
         .setTitle = [](glw::Widget& widget, const std::string& title) { static_cast<FormBarChart&>(widget).setTitle(glw::LocalizedText(title)); },
         .targetType = "FormBarChart", .targetLabel = "Bar Chart", .target = makeTarget<TypedControlReference<FormBarChart>>};
 }

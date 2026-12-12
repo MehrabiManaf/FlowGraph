@@ -1,0 +1,619 @@
+{
+  "format": "flowgraph-form",
+  "version": 3,
+  "heartbeatHz": 1,
+  "layout": {
+    "kind": "vertical",
+    "margins": {
+      "start": 12,
+      "top": 10,
+      "end": 12,
+      "bottom": 12
+    },
+    "spacing": 10,
+    "items": [
+      {
+        "id": "Controls",
+        "title": "Controls",
+        "layout": {
+          "kind": "horizontal",
+          "spacing": 14,
+          "items": [
+            {
+              "id": "HistoryInfo",
+              "title": "24 samples  •  Capacity: 150 events/s",
+              "type": "Label",
+              "placement": {
+                "stretch": 1,
+                "vertical": "center"
+              }
+            },
+            {
+              "id": "Live",
+              "title": "Live updates",
+              "type": "CheckBox",
+              "properties": {
+                "checked": true
+              },
+              "placement": {
+                "vertical": "center"
+              }
+            }
+          ]
+        },
+        "placement": {
+          "stretch": 0,
+          "height": "fixed"
+        }
+      },
+      {
+        "id": "Events",
+        "title": "Events a second",
+        "type": "BarChart",
+        "properties": {
+          "barLayout": 1,
+          "legend": true,
+          "categories": [
+            "-24s",
+            "-23s",
+            "-22s",
+            "-21s",
+            "-20s",
+            "-19s",
+            "-18s",
+            "-17s",
+            "-16s",
+            "-15s",
+            "-14s",
+            "-13s",
+            "-12s",
+            "-11s",
+            "-10s",
+            "-9s",
+            "-8s",
+            "-7s",
+            "-6s",
+            "-5s",
+            "-4s",
+            "-3s",
+            "-2s",
+            "-1s"
+          ],
+          "series": [
+            {
+              "id": "Reads",
+              "label": "Reads",
+              "values": [
+                49,
+                61,
+                82,
+                87,
+                66,
+                68,
+                100,
+                90,
+                49,
+                59,
+                50,
+                107,
+                47,
+                115,
+                108,
+                48,
+                106,
+                85,
+                79,
+                90,
+                46,
+                83,
+                66,
+                89
+              ]
+            },
+            {
+              "id": "Writes",
+              "label": "Writes",
+              "values": [
+                54,
+                14,
+                38,
+                40,
+                46,
+                28,
+                46,
+                55,
+                45,
+                17,
+                43,
+                18,
+                31,
+                23,
+                51,
+                10,
+                34,
+                47,
+                22,
+                35,
+                44,
+                41,
+                34,
+                46
+              ]
+            },
+            {
+              "id": "Errors",
+              "label": "Errors",
+              "values": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                23,
+                0,
+                2,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          ],
+          "historyCapacity": 600,
+          "visibleCategories": 24
+        },
+        "placement": {
+          "stretch": 1
+        }
+      }
+    ]
+  },
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Events",
+    "doc": "A live stacked chart inspired by the Events tab in the GLWidgets chart demo.",
+    "graphs": [
+      {
+        "name": "Live Events",
+        "kind": "event",
+        "doc": "Sample the running service once per second while Live updates is checked.",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Form.HeartBeat",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "hostvar:Live",
+            "x": 0,
+            "y": 135
+          },
+          {
+            "id": 3,
+            "def": "m:FormCheckBox.Is Checked",
+            "x": 245,
+            "y": 0
+          },
+          {
+            "id": 4,
+            "def": "flow.branch",
+            "x": 500,
+            "y": 0
+          },
+          {
+            "id": 5,
+            "def": "func.call",
+            "x": 745,
+            "y": 0,
+            "props": {
+              "function": "Sample Events"
+            }
+          },
+          {
+            "id": 6,
+            "def": "m:FormBarChart.Append Category",
+            "x": 1330,
+            "y": 0
+          },
+          {
+            "id": 7,
+            "def": "hostvar:Events",
+            "x": 1030,
+            "y": 125
+          },
+          {
+            "id": 8,
+            "def": "array.make",
+            "x": 1030,
+            "y": 245,
+            "typeArgs": {
+              "T": "int"
+            },
+            "props": {
+              "count": "3"
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              4,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              3,
+              "Result"
+            ],
+            "to": [
+              4,
+              "Condition"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "True"
+            ],
+            "to": [
+              5,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Then"
+            ],
+            "to": [
+              6,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              7,
+              "Value"
+            ],
+            "to": [
+              6,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Time"
+            ],
+            "to": [
+              6,
+              "Category"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Reads"
+            ],
+            "to": [
+              8,
+              "[0]"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Writes"
+            ],
+            "to": [
+              8,
+              "[1]"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Errors"
+            ],
+            "to": [
+              8,
+              "[2]"
+            ]
+          },
+          {
+            "from": [
+              8,
+              "Array"
+            ],
+            "to": [
+              6,
+              "Values"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Sample Events",
+        "kind": "function",
+        "doc": "Generate example telemetry: 40–120 reads, 10–60 writes, and an error burst in one sample out of five on average.",
+        "outputs": [
+          {
+            "name": "Time",
+            "type": "string"
+          },
+          {
+            "name": "Reads",
+            "type": "int"
+          },
+          {
+            "name": "Writes",
+            "type": "int"
+          },
+          {
+            "name": "Errors",
+            "type": "int"
+          }
+        ],
+        "nodes": [
+          {
+            "id": 1,
+            "def": "func.entry",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "fn:Time.Now",
+            "x": 220,
+            "y": 0
+          },
+          {
+            "id": 3,
+            "def": "fn:Math.Random Int",
+            "x": 450,
+            "y": 0,
+            "defaults": {
+              "Min": 40,
+              "Max": 120
+            }
+          },
+          {
+            "id": 4,
+            "def": "fn:Math.Random Int",
+            "x": 680,
+            "y": 0,
+            "defaults": {
+              "Min": 10,
+              "Max": 60
+            }
+          },
+          {
+            "id": 5,
+            "def": "fn:Math.Random Int",
+            "x": 910,
+            "y": 0,
+            "defaults": {
+              "Min": 1,
+              "Max": 5
+            }
+          },
+          {
+            "id": 6,
+            "def": "fn:Math.Random Int",
+            "x": 1140,
+            "y": 0,
+            "defaults": {
+              "Min": 1,
+              "Max": 25
+            }
+          },
+          {
+            "id": 7,
+            "def": "func.return",
+            "x": 1630,
+            "y": 0
+          },
+          {
+            "id": 8,
+            "def": "fn:Time.Format Date Time",
+            "x": 450,
+            "y": 175,
+            "defaults": {
+              "Format": "%H:%M:%S"
+            }
+          },
+          {
+            "id": 9,
+            "def": "cmp.eq",
+            "x": 1140,
+            "y": 175,
+            "defaults": {
+              "B": 1
+            }
+          },
+          {
+            "id": 10,
+            "def": "flow.select",
+            "x": 1380,
+            "y": 175,
+            "defaults": {
+              "B": 0
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              3,
+              "Then"
+            ],
+            "to": [
+              4,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Then"
+            ],
+            "to": [
+              5,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Then"
+            ],
+            "to": [
+              6,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              6,
+              "Then"
+            ],
+            "to": [
+              7,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Timestamp"
+            ],
+            "to": [
+              8,
+              "Timestamp"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Result"
+            ],
+            "to": [
+              9,
+              "A"
+            ]
+          },
+          {
+            "from": [
+              9,
+              "Result"
+            ],
+            "to": [
+              10,
+              "Condition"
+            ]
+          },
+          {
+            "from": [
+              6,
+              "Result"
+            ],
+            "to": [
+              10,
+              "A"
+            ]
+          },
+          {
+            "from": [
+              8,
+              "Result"
+            ],
+            "to": [
+              7,
+              "Time"
+            ]
+          },
+          {
+            "from": [
+              3,
+              "Result"
+            ],
+            "to": [
+              7,
+              "Reads"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Result"
+            ],
+            "to": [
+              7,
+              "Writes"
+            ]
+          },
+          {
+            "from": [
+              10,
+              "Result"
+            ],
+            "to": [
+              7,
+              "Errors"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
