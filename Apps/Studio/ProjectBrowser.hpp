@@ -6,7 +6,7 @@
 #include <memory>
 #include <string>
 
-namespace glw { class Application; class Window; }
+namespace glw { class Application; class Widget; class Window; }
 
 namespace flowstudio {
 
@@ -18,8 +18,9 @@ public:
     using OpenProject = std::function<void(ProjectType, const std::string&)>;
 
     ProjectBrowser(glw::Application& app, bool formsAvailable);
-    glw::Window& show(OpenProject openProject, const std::string& error = {});
+    glw::Window& show(OpenProject openProject, std::function<void(glw::Widget&)> samples, const std::string& error = {});
     glw::Window* window() const { return window_; }
+    void close();
     void remember(const std::string& path);
 
 private:

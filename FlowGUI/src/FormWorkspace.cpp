@@ -172,6 +172,7 @@ public:
                 glw::MenuItem::separatorItem(), {.shortcut = tr("Delete"), .action = std::move(workspace.deleteItem)}}}
         };
         tutorialRequested_ = host.onTutorialRequested;
+        tutorialSamplesRequested_ = host.onTutorialSamplesRequested;
         tabs.addTab(tr("Form Designer"), std::move(designer), false);
 
         auto logic = std::make_unique<DocumentPage>(logic_, std::move(attached));
@@ -182,6 +183,7 @@ public:
         auto options = editorOptions();
         options.onProjectBrowserRequested = std::move(browseRequested);
         options.onTutorialRequested = host.onTutorialRequested;
+        options.onTutorialSamplesRequested = host.onTutorialSamplesRequested;
         options.wrapTutorialWorkspace = host.wrapTutorialWorkspace;
         options.embedded = fged::gl::EmbeddedHost{
             .applyScript = [this, saveRequested = std::move(saveRequested)](const fg::Script& script) {
@@ -223,9 +225,10 @@ public:
     DocumentPage& designer() const { return *designer_; }
     DocumentPage& logic() const { return *logic_; }
     fged::gl::Studio& editor() const { return *editor_; }
+    const Form& form() const { return form_; }
     glw::DockArea* tutorialArea(bool designer, bool reveal) {
         auto* page = designer ? designer_ : logic_;
-        if (reveal && page && page->tabs()) activate(*page);
+        if (reveal && page && page->tabs() && page->tabs()->active() != page->index()) activate(*page);
         return designer ? designerArea_ : editor_->tutorialArea();
     }
     void refreshWindowActions() {
@@ -316,8 +319,12 @@ private:
         view.insert(view.end(), std::make_move_iterator(appearance.begin()), std::make_move_iterator(appearance.end()));
         auto menus = designerMenus_;
         menus.push_back({.text = tr("&View"), .items = std::move(view)});
-        if (tutorialRequested_)
-            menus.push_back({.text = tr("&Help"), .items = {{.text = tr("Tutorials"), .onTriggered = tutorialRequested_}}});
+        std::vector<glw::MenuItem> help;
+        if (tutorialRequested_) help.push_back({.text = tr("Tutorials"), .onTriggered = tutorialRequested_});
+        if (tutorialSamplesRequested_) help.push_back({.text = tr("Tutorial Samples"), .onTriggered = [this] {
+            tutorialSamplesRequested_(*designerArea_);
+        }});
+        if (!help.empty()) menus.push_back({.text = tr("&Help"), .items = std::move(help)});
         designer_->setMenus(std::move(menus));
     }
 
@@ -519,6 +526,7 @@ private:
     glw::DockArea* designerArea_ = nullptr;
     std::vector<glw::MenuItem> designerMenus_;
     Continuation tutorialRequested_;
+    std::function<void(glw::Widget&)> tutorialSamplesRequested_;
     std::map<std::string, glw::DockPanel> hiddenDesignerPanels_;
     std::map<std::string, std::shared_ptr<glw::Action>> designerPanelActions_;
     std::shared_ptr<glw::Action> fullScreenAction_;
@@ -573,7 +581,14 @@ public:
 
     glw::Window& window() const { return *document_->designer().window(); }
     fged::gl::Studio& logic() const { return document_->editor(); }
+    const Form& form() const { return document_->form(); }
     glw::DockArea* tutorialArea(bool designer, bool reveal) { return document_->tutorialArea(designer, reveal); }
+    void whenReadyToLeave(Continuation then) {
+        whenSaved([this, then = std::move(then)] {
+            saveWindow();
+            then();
+        });
+    }
 
 private:
     static glw::MenuItem command(glw::LocalizedText label, Continuation run, glw::Shortcut shortcut, const char* icon) {
@@ -614,10 +629,7 @@ private:
 
     void requestQuit() { whenSaved([this] { app_.quit(); }); }
     void requestBrowser() {
-        whenSaved([this] {
-            saveWindow();
-            options_.onProjectBrowserRequested();
-        });
+        whenReadyToLeave(options_.onProjectBrowserRequested);
     }
 
     void setDocument(Form form, const std::string& path, glw::MajorTabs& tabs) {
@@ -632,6 +644,7 @@ private:
             // A page may be attaching during construction of a tear-off window.
             app_.post([this, alive] { if (!alive.expired()) updateWindows(); });
         }, [this] { save({}); }, std::move(browse), std::move(menu), std::move(toolbar), options_);
+        if (document_ && options_.onDocumentReplacing) options_.onDocumentReplacing();
         document_ = std::move(next);
         document_->restoreDesignerLayout();
         const auto layout = [this] {
@@ -770,5 +783,7 @@ FormWorkspace::FormWorkspace(glw::Application& app, const std::string& path, std
 FormWorkspace::~FormWorkspace() = default;
 glw::Window& FormWorkspace::window() const { return impl_->window(); }
 fged::gl::Studio& FormWorkspace::logic() const { return impl_->logic(); }
+const Form& FormWorkspace::form() const { return impl_->form(); }
 glw::DockArea* FormWorkspace::tutorialArea(bool designer, bool reveal) { return impl_->tutorialArea(designer, reveal); }
+void FormWorkspace::whenReadyToLeave(std::function<void()> then) { impl_->whenReadyToLeave(std::move(then)); }
 }

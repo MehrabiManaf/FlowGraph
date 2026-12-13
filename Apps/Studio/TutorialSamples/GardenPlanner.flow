@@ -1,0 +1,187 @@
+{
+  "format": "flowgraph",
+  "version": 1,
+  "name": "Garden Planner",
+  "doc": "Plan three seeds per garden bed.",
+  "variables": [
+    {
+      "name": "Beds",
+      "type": "int",
+      "default": 4
+    }
+  ],
+  "graphs": [
+    {
+      "name": "EventGraph",
+      "kind": "event",
+      "nodes": [
+        {
+          "id": 1,
+          "def": "event:Main",
+          "x": 0,
+          "y": 0,
+          "props": {
+            "sig": "(Args: array<string>)"
+          }
+        },
+        {
+          "id": 2,
+          "def": "func.call",
+          "x": 250,
+          "y": 0,
+          "props": {
+            "function": "CountSeeds"
+          }
+        },
+        {
+          "id": 3,
+          "def": "util.print",
+          "x": 580,
+          "y": 0
+        },
+        {
+          "id": 4,
+          "def": "fn:String.Concat",
+          "x": 390,
+          "y": 143,
+          "defaults": {
+            "A": "Seeds to plant: "
+          }
+        },
+        {
+          "id": 5,
+          "def": "var.get",
+          "x": 0,
+          "y": 140,
+          "props": {
+            "name": "Beds",
+            "scope": "global"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": [
+            1,
+            "Then"
+          ],
+          "to": [
+            2,
+            "In"
+          ]
+        },
+        {
+          "from": [
+            2,
+            "Then"
+          ],
+          "to": [
+            3,
+            "In"
+          ]
+        },
+        {
+          "from": [
+            5,
+            "Value"
+          ],
+          "to": [
+            2,
+            "Beds"
+          ]
+        },
+        {
+          "from": [
+            2,
+            "Seeds"
+          ],
+          "to": [
+            4,
+            "B"
+          ]
+        },
+        {
+          "from": [
+            4,
+            "Result"
+          ],
+          "to": [
+            3,
+            "String"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "CountSeeds",
+      "kind": "function",
+      "inputs": [
+        {
+          "name": "Beds",
+          "type": "int"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Seeds",
+          "type": "int"
+        }
+      ],
+      "nodes": [
+        {
+          "id": 1,
+          "def": "func.entry",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "id": 2,
+          "def": "func.return",
+          "x": 520,
+          "y": 0
+        },
+        {
+          "id": 3,
+          "def": "math.mul",
+          "x": 235,
+          "y": 140,
+          "defaults": {
+            "B": 3
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": [
+            1,
+            "Then"
+          ],
+          "to": [
+            2,
+            "In"
+          ]
+        },
+        {
+          "from": [
+            1,
+            "Beds"
+          ],
+          "to": [
+            3,
+            "A"
+          ]
+        },
+        {
+          "from": [
+            3,
+            "Result"
+          ],
+          "to": [
+            2,
+            "Seeds"
+          ]
+        }
+      ]
+    }
+  ]
+}

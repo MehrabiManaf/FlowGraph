@@ -274,7 +274,7 @@ ProjectBrowser::ProjectBrowser(glw::Application& app, bool formsAvailable)
     }
 }
 
-glw::Window& ProjectBrowser::show(OpenProject openProject, const std::string& error) {
+glw::Window& ProjectBrowser::show(OpenProject openProject, std::function<void(glw::Widget&)> samples, const std::string& error) {
     openProject_ = std::move(openProject);
     auto page = std::make_unique<glw::Widget>();
     page->setLayout(std::make_unique<glw::GridLayout>(
@@ -290,6 +290,9 @@ glw::Window& ProjectBrowser::show(OpenProject openProject, const std::string& er
     };
     addChoice(ProjectType::Script, tr("Flow Script"), tr("Create a command-line script."));
     if (formsAvailable_) addChoice(ProjectType::Form, tr("FlowGUI Form"), tr("Design a graphical application."));
+    if (samples) create->add(std::make_unique<glw::Button>(tr("Tutorial Samples"), [this, samples = std::move(samples)] {
+        if (window_ && window_->ui().content()) samples(*window_->ui().content());
+    }));
     page->add(std::move(create));
 
     auto existing = panel();
@@ -353,6 +356,10 @@ void ProjectBrowser::remember(const std::string& path) {
     settings_.save();
 }
 
+void ProjectBrowser::close() {
+    if (window_) std::exchange(window_, nullptr)->close();
+}
+
 void ProjectBrowser::forgetRecent(const std::string& path) {
     auto recent = settings_.strings("recentProjects");
     std::erase(recent, path);
@@ -391,7 +398,7 @@ void ProjectBrowser::open(ProjectType type, std::string path, std::function<void
         }
         try {
             openProject_(type, path);
-            std::exchange(window_, nullptr)->close();
+            close();
         } catch (const std::exception& error) {
             if (missing()) forgetMissing();
             warn(error.what());

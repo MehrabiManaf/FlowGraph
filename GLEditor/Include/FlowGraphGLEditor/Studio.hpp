@@ -19,6 +19,7 @@
 
 namespace fg { class AsyncExecutor; }
 namespace fg { class Translations; }
+namespace fged::core { class RunSession; }
 namespace glw {
 class Application;
 class DockArea;
@@ -67,6 +68,7 @@ struct StudioOptions {
     // Add a File menu command to return to the host's project browser. A page host handles its own save and close.
     std::function<void()> onProjectBrowserRequested;
     std::function<void()> onTutorialRequested;
+    std::function<void(glw::Widget&)> onTutorialSamplesRequested;
     std::function<std::unique_ptr<glw::Widget>(std::unique_ptr<glw::Widget>)> wrapTutorialWorkspace;
     // Use FlowGraph Studio's appearance preferences while keeping this editor's own layout settings.
     bool sharedAppearance = false;
@@ -84,10 +86,12 @@ public:
     Studio& operator=(const Studio&) = delete;
 
     core::Document& document();
+    core::RunSession& runSession();
     // Its window (open as long as it is).
     glw::Window& window();
     glw::DockArea* tutorialArea() const;
     glw::Widget* tutorialGraph() const;
+    void revealTutorialPanel(std::string_view panel);
     // A new script, at once (what was not saved is lost: the menu asks first).
     void newScript();
     // The script of `path` (UTF-8), at once; false, and a message in the window, when it cannot be read.
@@ -101,6 +105,7 @@ public:
     void refreshProfileTarget();
     std::vector<glw::MenuItem> appearanceMenu();
     void whenSaved(std::function<void()> then);
+    void whenReadyToLeave(std::function<void()> then);
     bool isAttached() const;
     bool attach(std::shared_ptr<fg::AsyncExecutor> target);
     void detach();

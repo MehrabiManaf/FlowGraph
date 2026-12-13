@@ -9,11 +9,14 @@ namespace glw { class Application; class DockArea; class Window; class Widget; }
 namespace fged::gl { class Studio; }
 
 namespace flowgui {
+struct Form;
 
 struct FormWorkspaceOptions {
     std::function<void(const std::string&)> onProjectPath;
     std::function<void()> onProjectBrowserRequested;
     std::function<void()> onTutorialRequested;
+    std::function<void(glw::Widget&)> onTutorialSamplesRequested;
+    std::function<void()> onDocumentReplacing;
     std::function<std::unique_ptr<glw::Widget>(std::unique_ptr<glw::Widget>)> wrapTutorialWorkspace;
 };
 
@@ -26,7 +29,9 @@ public:
 
     glw::Window& window() const;
     fged::gl::Studio& logic() const;
+    const Form& form() const;
     glw::DockArea* tutorialArea(bool designer, bool reveal);
+    void whenReadyToLeave(std::function<void()> then);
 
 private:
     class Impl;

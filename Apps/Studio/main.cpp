@@ -22,8 +22,10 @@
 #include <FlowGraphGLEditor/Studio.hpp>
 #include <GLWidgets/Widgets/Animation.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
+#include <GLWidgets/Widgets/Dialog.hpp>
 #include <GLWidgets/Widgets/Docking.hpp>
 #include "ProjectBrowser.hpp"
+#include "TutorialSamples.hpp"
 #include "Tutorials.hpp"
 
 #ifdef FG_STUDIO_FLOWGUI
@@ -121,18 +123,21 @@ public:
           tutorials_(app, [this](auto page, std::string_view panel, bool reveal) { return tutorialLocation(page, panel, reveal); }),
           offerTutorials_(offerTutorials) {}
 
-    fged::gl::Studio& open(flowstudio::ProjectType type, const std::string& path) {
+    fged::gl::Studio& open(flowstudio::ProjectType type, const std::string& path, bool introduction = true) {
         const auto recent = [this](const std::string& file) { browser_.remember(file); };
         const auto browse = [this] { returnToBrowser(); };
+        const auto samples = [this](glw::Widget& owner) { chooseSample(owner); };
         if (type == flowstudio::ProjectType::Form) {
 #ifdef FG_STUDIO_FLOWGUI
             form_ = std::make_unique<flowgui::FormWorkspace>(app_, path, plugins_, flowgui::FormWorkspaceOptions{
                 .onProjectPath = recent,
                 .onProjectBrowserRequested = browse,
                 .onTutorialRequested = [this] { tutorials_.restart(true); },
+                .onTutorialSamplesRequested = samples,
+                .onDocumentReplacing = [this] { tutorials_.close(); },
                 .wrapTutorialWorkspace = flowstudio::Tutorials::wrap
             });
-            if (offerTutorials_) tutorials_.offer(true);
+            if (offerTutorials_ && introduction) tutorials_.offer(true);
             return form_->logic();
 #else
             throw std::runtime_error("This build of FlowStudio does not include FlowGUI projects.");
@@ -156,6 +161,7 @@ public:
             .onProjectPath = recent,
             .onProjectBrowserRequested = browse,
             .onTutorialRequested = [this] { tutorials_.restart(false); },
+            .onTutorialSamplesRequested = samples,
             .wrapTutorialWorkspace = flowstudio::Tutorials::wrap
         });
         std::string error;
@@ -167,12 +173,14 @@ public:
         }
         scriptRuntime_ = std::move(runtime);
         script_ = std::move(editor);
-        if (offerTutorials_) tutorials_.offer(false);
+        script_->document().scriptOpened.connect([this] { tutorials_.close(); });
+        if (offerTutorials_ && introduction) tutorials_.offer(false);
         return *script_;
     }
 
     void showBrowser(const std::string& error = {}) {
-        browser_.show([this](flowstudio::ProjectType type, const std::string& path) { open(type, path); }, error);
+        browser_.show([this](flowstudio::ProjectType type, const std::string& path) { open(type, path); },
+                      [this](glw::Widget& owner) { chooseSample(owner); }, error);
     }
 
     glw::Window* window() const {
@@ -184,6 +192,49 @@ public:
     }
 
 private:
+    void chooseSample(glw::Widget& owner) {
+        if (returning_) return;
+        flowstudio::chooseTutorialSample(owner, formsAvailable, [this](const auto& sample, bool practice) {
+            const auto leave = [this, sample = &sample, practice] {
+                if (returning_) return;
+                returning_ = true;
+                app_.post([this, sample, practice] { openSample(*sample, practice); returning_ = false; });
+            };
+            if (script_) script_->whenReadyToLeave(leave);
+#ifdef FG_STUDIO_FLOWGUI
+            else if (form_) form_->whenReadyToLeave(leave);
+#endif
+            else leave();
+        });
+    }
+
+    void openSample(const flowstudio::TutorialSample& sample, bool practice) {
+        std::string copy;
+        try {
+            copy = flowstudio::createTutorialCopy(sample, practice,
+                app_.platform().preferencesFolder("FlowGraph", "FlowGraph Studio"));
+        } catch (const std::exception& error) {
+            if (auto* current = window(); current && current->ui().content())
+                glw::showMessage(*current->ui().content(), glw::tr("Could not open tutorial sample"),
+                                 glw::LocalizedText(error.what()), {glw::tr("Close")});
+            return;
+        }
+        closeProject();
+        try {
+            auto& editor = open(sample.type, copy, false);
+            browser_.close();
+            const flowgui::Form* form = nullptr;
+#ifdef FG_STUDIO_FLOWGUI
+            if (form_) form = &form_->form();
+#endif
+            if (practice) tutorials_.startSample(flowstudio::makePractice(sample, editor, form));
+        } catch (const std::exception& error) {
+            closeProject();
+            browser_.close();
+            showBrowser(error.what());
+        }
+    }
+
     flowstudio::Tutorials::Location tutorialLocation(flowstudio::Tutorials::Page page, std::string_view panel, bool reveal) {
         using Page = flowstudio::Tutorials::Page;
         glw::DockArea* area = nullptr;
@@ -200,11 +251,15 @@ private:
 #endif
         if (!area) return {};
         if (panel == "graph" && editor) return {area, editor->tutorialGraph()};
+        if (reveal && editor) {
+            if (panel == "myScript") editor->revealTutorialPanel("details");
+            editor->revealTutorialPanel(panel);
+        }
         auto* tabs = area->tabsOf(panel);
         if (!tabs || tabs->root() != area->root()) return {area, nullptr};
         const auto index = tabs->indexOf(panel);
         if (!index) return {area, nullptr};
-        if (reveal) tabs->setActive(*index);
+        if (reveal && !editor) tabs->setActive(*index);
         return {area, tabs->panelContent(*index)};
     }
 
@@ -213,18 +268,22 @@ private:
         returning_ = true;
         // Menu actions and save dialogs belong to the project being closed. Let their callbacks return first.
         app_.post([this] {
-            tutorials_.close();
             showBrowser();
-            app_.setOnQuitRequested({});
-            app_.setOnQuitting({});
-            if (script_) script_->window().close();
-            script_.reset();
-            scriptRuntime_.reset();
-#ifdef FG_STUDIO_FLOWGUI
-            form_.reset();
-#endif
+            closeProject();
             returning_ = false;
         });
+    }
+
+    void closeProject() {
+        tutorials_.close();
+        app_.setOnQuitRequested({});
+        app_.setOnQuitting({});
+        if (script_) script_->window().close();
+        script_.reset();
+        scriptRuntime_.reset();
+#ifdef FG_STUDIO_FLOWGUI
+        form_.reset();
+#endif
     }
 
     glw::Application& app_;

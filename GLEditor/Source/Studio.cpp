@@ -860,6 +860,12 @@ struct Studio::Impl {
             auto& help = menus.back().items;
             help.insert(help.begin(), {.text = tr("Tutorials"), .onTriggered = options.onTutorialRequested});
         }
+        if (options.onTutorialSamplesRequested) {
+            auto& help = menus.back().items;
+            help.insert(help.end() - 1, {.text = tr("Tutorial Samples"), .onTriggered = [this] {
+                if (area) options.onTutorialSamplesRequested(*area);
+            }});
+        }
         giveIcons(menus);
         if (auto* document = dynamic_cast<glw::MajorTabPage*>(page())) {
             document->setMenus(std::move(menus));
@@ -1623,9 +1629,14 @@ struct Studio::Impl {
             options.onProjectBrowserRequested();
             return;
         }
-        const auto leave = [this] {
+        whenReadyToLeave(options.onProjectBrowserRequested);
+    }
+
+    void whenReadyToLeave(std::function<void()> then) {
+        const auto leave = [this, then = std::move(then)] {
             persistWorkspace();
-            options.onProjectBrowserRequested();
+            closing = false;
+            then();
         };
         if (closeRequested(leave)) leave();
     }
@@ -1650,6 +1661,7 @@ Studio::~Studio() = default;
 core::Document& Studio::document() {
     return impl_->doc;
 }
+core::RunSession& Studio::runSession() { return *impl_->run; }
 
 glw::Window& Studio::window() {
     return *impl_->currentWindow();
@@ -1657,6 +1669,7 @@ glw::Window& Studio::window() {
 
 glw::DockArea* Studio::tutorialArea() const { return impl_->area; }
 glw::Widget* Studio::tutorialGraph() const { return impl_->currentGraph(); }
+void Studio::revealTutorialPanel(std::string_view panel) { impl_->showPanel(std::string(panel)); }
 
 void Studio::newScript() {
     impl_->newScript();
@@ -1676,6 +1689,7 @@ void Studio::refreshProfileTarget() {
 std::vector<glw::MenuItem> Studio::appearanceMenu() { return impl_->appearanceMenu(); }
 void Studio::openProfiler() { impl_->openProfiler(); }
 void Studio::whenSaved(std::function<void()> then) { impl_->whenSaved(std::move(then)); }
+void Studio::whenReadyToLeave(std::function<void()> then) { impl_->whenReadyToLeave(std::move(then)); }
 bool Studio::isAttached() const { return impl_->run->isAttached(); }
 bool Studio::attach(std::shared_ptr<fg::AsyncExecutor> target) { return impl_->run->attach(std::move(target)); }
 void Studio::detach() { impl_->run->detach(); }

@@ -1,0 +1,237 @@
+{
+  "format": "flowgraph-form",
+  "version": 3,
+  "layout": {
+    "kind": "vertical",
+    "margins": {
+      "start": 20,
+      "top": 18,
+      "end": 20,
+      "bottom": 18
+    },
+    "spacing": 10,
+    "items": [
+      {
+        "id": "CountLabel",
+        "type": "Label",
+        "title": "Clicks: 0",
+        "properties": {}
+      },
+      {
+        "id": "CountButton",
+        "type": "Button",
+        "title": "Count a click",
+        "properties": {}
+      }
+    ]
+  },
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Click Counter",
+    "doc": "Count button clicks and show the total on a label.",
+    "variables": [
+      {
+        "name": "Count",
+        "type": "int",
+        "default": 0
+      }
+    ],
+    "graphs": [
+      {
+        "name": "CountClicks",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:CountButton.Clicked",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "func.call",
+            "x": 280,
+            "y": 0,
+            "props": {
+              "function": "NextCount"
+            }
+          },
+          {
+            "id": 3,
+            "def": "m:FormLabel.Set Text",
+            "x": 750,
+            "y": 0
+          },
+          {
+            "id": 4,
+            "def": "hostvar:CountLabel",
+            "x": 540,
+            "y": 128
+          },
+          {
+            "id": 5,
+            "def": "var.get",
+            "x": 270,
+            "y": 245,
+            "props": {
+              "name": "Count",
+              "scope": "global"
+            }
+          },
+          {
+            "id": 6,
+            "def": "fn:String.Concat",
+            "x": 530,
+            "y": 235,
+            "defaults": {
+              "A": "Clicks: "
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Value"
+            ],
+            "to": [
+              6,
+              "B"
+            ]
+          },
+          {
+            "from": [
+              6,
+              "Result"
+            ],
+            "to": [
+              3,
+              "Text"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "NextCount",
+        "kind": "function",
+        "outputs": [],
+        "nodes": [
+          {
+            "id": 1,
+            "def": "func.entry",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "var.set",
+            "x": 430,
+            "y": 0,
+            "props": {
+              "name": "Count",
+              "scope": "global"
+            }
+          },
+          {
+            "id": 3,
+            "def": "func.return",
+            "x": 680,
+            "y": 0
+          },
+          {
+            "id": 4,
+            "def": "var.get",
+            "x": 0,
+            "y": 140,
+            "props": {
+              "name": "Count",
+              "scope": "global"
+            }
+          },
+          {
+            "id": 5,
+            "def": "math.add",
+            "x": 215,
+            "y": 140,
+            "defaults": {
+              "B": 1
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Value"
+            ],
+            "to": [
+              5,
+              "A"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Result"
+            ],
+            "to": [
+              2,
+              "Value"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

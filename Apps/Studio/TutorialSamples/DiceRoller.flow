@@ -1,0 +1,181 @@
+{
+  "format": "flowgraph",
+  "version": 1,
+  "name": "Dice Roller",
+  "doc": "Roll a virtual die. Change Sides to try a different die.",
+  "variables": [
+    {
+      "name": "Sides",
+      "type": "int",
+      "default": 6
+    }
+  ],
+  "graphs": [
+    {
+      "name": "EventGraph",
+      "kind": "event",
+      "nodes": [
+        {
+          "id": 1,
+          "def": "event:Main",
+          "x": 0,
+          "y": 0,
+          "props": {
+            "sig": "(Args: array<string>)"
+          }
+        },
+        {
+          "id": 2,
+          "def": "func.call",
+          "x": 250,
+          "y": 0,
+          "props": {
+            "function": "RollDice"
+          }
+        },
+        {
+          "id": 3,
+          "def": "util.print",
+          "x": 580,
+          "y": 0
+        },
+        {
+          "id": 4,
+          "def": "fn:String.Concat",
+          "x": 390,
+          "y": 143,
+          "defaults": {
+            "A": "You rolled a "
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": [
+            1,
+            "Then"
+          ],
+          "to": [
+            2,
+            "In"
+          ]
+        },
+        {
+          "from": [
+            2,
+            "Then"
+          ],
+          "to": [
+            3,
+            "In"
+          ]
+        },
+        {
+          "from": [
+            2,
+            "Roll"
+          ],
+          "to": [
+            4,
+            "B"
+          ]
+        },
+        {
+          "from": [
+            4,
+            "Result"
+          ],
+          "to": [
+            3,
+            "String"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RollDice",
+      "kind": "function",
+      "outputs": [
+        {
+          "name": "Roll",
+          "type": "int"
+        }
+      ],
+      "nodes": [
+        {
+          "id": 1,
+          "def": "func.entry",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "id": 2,
+          "def": "fn:Math.Random Int",
+          "x": 250,
+          "y": 0,
+          "defaults": {
+            "Min": 1
+          }
+        },
+        {
+          "id": 3,
+          "def": "func.return",
+          "x": 510,
+          "y": 0
+        },
+        {
+          "id": 4,
+          "def": "var.get",
+          "x": 0,
+          "y": 145,
+          "props": {
+            "name": "Sides",
+            "scope": "global"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": [
+            1,
+            "Then"
+          ],
+          "to": [
+            2,
+            "In"
+          ]
+        },
+        {
+          "from": [
+            2,
+            "Then"
+          ],
+          "to": [
+            3,
+            "In"
+          ]
+        },
+        {
+          "from": [
+            4,
+            "Value"
+          ],
+          "to": [
+            2,
+            "Max"
+          ]
+        },
+        {
+          "from": [
+            2,
+            "Result"
+          ],
+          "to": [
+            3,
+            "Roll"
+          ]
+        }
+      ]
+    }
+  ]
+}

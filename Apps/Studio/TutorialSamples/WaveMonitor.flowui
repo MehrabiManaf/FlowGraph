@@ -1,0 +1,282 @@
+{
+  "format": "flowgraph-form",
+  "version": 3,
+  "timers": [
+    {
+      "id": "Sample",
+      "name": "Sample",
+      "intervalMs": 200,
+      "repeat": true,
+      "startOnOpen": true
+    }
+  ],
+  "layout": {
+    "kind": "vertical",
+    "margins": {
+      "start": 20,
+      "top": 18,
+      "end": 20,
+      "bottom": 18
+    },
+    "spacing": 10,
+    "items": [
+      {
+        "id": "Prompt",
+        "type": "Label",
+        "title": "Wave height sampled five times a second",
+        "properties": {}
+      },
+      {
+        "id": "WaveChart",
+        "type": "LineChart",
+        "title": "Wave height",
+        "properties": {
+          "legend": true,
+          "series": [
+            {
+              "id": "Wave",
+              "label": "Wave",
+              "values": []
+            }
+          ]
+        },
+        "placement": {
+          "stretch": 1
+        }
+      }
+    ]
+  },
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Wave Monitor",
+    "doc": "Plot a live sine wave using a form timer.",
+    "variables": [
+      {
+        "name": "Amplitude",
+        "type": "float",
+        "default": 2.0
+      }
+    ],
+    "graphs": [
+      {
+        "name": "UpdateWave",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Timer.Sample.Timeout",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "func.call",
+            "x": 555,
+            "y": 0,
+            "props": {
+              "function": "SampleWave"
+            }
+          },
+          {
+            "id": 3,
+            "def": "m:FormLineChart.Add Point",
+            "x": 840,
+            "y": 0,
+            "defaults": {
+              "Series": "Wave"
+            }
+          },
+          {
+            "id": 4,
+            "def": "hostvar:WaveChart",
+            "x": 555,
+            "y": 128
+          },
+          {
+            "id": 5,
+            "def": "fn:Time.Seconds Since Start",
+            "x": 275,
+            "y": 0
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              5,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Seconds"
+            ],
+            "to": [
+              2,
+              "Seconds"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Seconds"
+            ],
+            "to": [
+              3,
+              "X"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Height"
+            ],
+            "to": [
+              3,
+              "Y"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "SampleWave",
+        "kind": "function",
+        "inputs": [
+          {
+            "name": "Seconds",
+            "type": "float"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "Height",
+            "type": "float"
+          }
+        ],
+        "nodes": [
+          {
+            "id": 1,
+            "def": "func.entry",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "func.return",
+            "x": 680,
+            "y": 0
+          },
+          {
+            "id": 3,
+            "def": "fn:Math.Sin",
+            "x": 220,
+            "y": 130
+          },
+          {
+            "id": 4,
+            "def": "var.get",
+            "x": 220,
+            "y": 245,
+            "props": {
+              "name": "Amplitude",
+              "scope": "global"
+            }
+          },
+          {
+            "id": 5,
+            "def": "math.mul",
+            "x": 435,
+            "y": 135
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "Seconds"
+            ],
+            "to": [
+              3,
+              "X"
+            ]
+          },
+          {
+            "from": [
+              3,
+              "Result"
+            ],
+            "to": [
+              5,
+              "A"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Value"
+            ],
+            "to": [
+              5,
+              "B"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Result"
+            ],
+            "to": [
+              2,
+              "Height"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

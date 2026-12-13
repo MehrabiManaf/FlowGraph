@@ -1,0 +1,245 @@
+{
+  "format": "flowgraph-form",
+  "version": 3,
+  "layout": {
+    "kind": "vertical",
+    "margins": {
+      "start": 20,
+      "top": 18,
+      "end": 20,
+      "bottom": 18
+    },
+    "spacing": 10,
+    "items": [
+      {
+        "id": "Prompt",
+        "type": "Label",
+        "title": "How many tickets? Each ticket costs $5.",
+        "properties": {}
+      },
+      {
+        "id": "Quantity",
+        "type": "SpinBox",
+        "title": "Tickets",
+        "properties": {
+          "minimum": 1,
+          "maximum": 20,
+          "value": 1
+        }
+      },
+      {
+        "id": "TotalLabel",
+        "type": "Label",
+        "title": "Total: $5",
+        "properties": {}
+      }
+    ]
+  },
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Ticket Booth",
+    "doc": "Calculate the cost of a group of tickets as the quantity changes.",
+    "variables": [
+      {
+        "name": "TicketPrice",
+        "type": "float",
+        "default": 5.0
+      }
+    ],
+    "graphs": [
+      {
+        "name": "UpdateTotal",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Quantity.Value Changed",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "func.call",
+            "x": 280,
+            "y": 0,
+            "props": {
+              "function": "CalculateTotal"
+            }
+          },
+          {
+            "id": 3,
+            "def": "m:FormLabel.Set Text",
+            "x": 750,
+            "y": 0
+          },
+          {
+            "id": 4,
+            "def": "hostvar:TotalLabel",
+            "x": 540,
+            "y": 128
+          },
+          {
+            "id": 5,
+            "def": "fn:String.Concat",
+            "x": 530,
+            "y": 250,
+            "defaults": {
+              "A": "Total: $"
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "Value"
+            ],
+            "to": [
+              2,
+              "Quantity"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Total"
+            ],
+            "to": [
+              5,
+              "B"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Result"
+            ],
+            "to": [
+              3,
+              "Text"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "CalculateTotal",
+        "kind": "function",
+        "inputs": [
+          {
+            "name": "Quantity",
+            "type": "float"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "Total",
+            "type": "float"
+          }
+        ],
+        "nodes": [
+          {
+            "id": 1,
+            "def": "func.entry",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "func.return",
+            "x": 610,
+            "y": 0
+          },
+          {
+            "id": 3,
+            "def": "var.get",
+            "x": 0,
+            "y": 190,
+            "props": {
+              "name": "TicketPrice",
+              "scope": "global"
+            }
+          },
+          {
+            "id": 4,
+            "def": "math.mul",
+            "x": 270,
+            "y": 145
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "Quantity"
+            ],
+            "to": [
+              4,
+              "A"
+            ]
+          },
+          {
+            "from": [
+              3,
+              "Value"
+            ],
+            "to": [
+              4,
+              "B"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Result"
+            ],
+            "to": [
+              2,
+              "Total"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
