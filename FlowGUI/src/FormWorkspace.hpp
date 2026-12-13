@@ -5,7 +5,7 @@
 #include <memory>
 #include <string>
 
-namespace glw { class Application; class Window; }
+namespace glw { class Application; class DockArea; class Window; class Widget; }
 namespace fged::gl { class Studio; }
 
 namespace flowgui {
@@ -13,6 +13,8 @@ namespace flowgui {
 struct FormWorkspaceOptions {
     std::function<void(const std::string&)> onProjectPath;
     std::function<void()> onProjectBrowserRequested;
+    std::function<void()> onTutorialRequested;
+    std::function<std::unique_ptr<glw::Widget>(std::unique_ptr<glw::Widget>)> wrapTutorialWorkspace;
 };
 
 class FormWorkspace {
@@ -24,6 +26,7 @@ public:
 
     glw::Window& window() const;
     fged::gl::Studio& logic() const;
+    glw::DockArea* tutorialArea(bool designer, bool reveal);
 
 private:
     class Impl;

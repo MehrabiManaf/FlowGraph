@@ -22,7 +22,9 @@
 #include <FlowGraphGLEditor/Studio.hpp>
 #include <GLWidgets/Widgets/Animation.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
+#include <GLWidgets/Widgets/Docking.hpp>
 #include "ProjectBrowser.hpp"
+#include "Tutorials.hpp"
 
 #ifdef FG_STUDIO_FLOWGUI
 #include "FormWorkspace.hpp"
@@ -114,8 +116,10 @@ void fail(const std::string& message, bool quiet) {
 
 class StudioProjects {
 public:
-    StudioProjects(glw::Application& app, std::string plugins)
-        : app_(app), plugins_(std::move(plugins)), browser_(app, formsAvailable) {}
+    StudioProjects(glw::Application& app, std::string plugins, bool offerTutorials)
+        : app_(app), plugins_(std::move(plugins)), browser_(app, formsAvailable),
+          tutorials_(app, [this](auto page, std::string_view panel, bool reveal) { return tutorialLocation(page, panel, reveal); }),
+          offerTutorials_(offerTutorials) {}
 
     fged::gl::Studio& open(flowstudio::ProjectType type, const std::string& path) {
         const auto recent = [this](const std::string& file) { browser_.remember(file); };
@@ -124,8 +128,11 @@ public:
 #ifdef FG_STUDIO_FLOWGUI
             form_ = std::make_unique<flowgui::FormWorkspace>(app_, path, plugins_, flowgui::FormWorkspaceOptions{
                 .onProjectPath = recent,
-                .onProjectBrowserRequested = browse
+                .onProjectBrowserRequested = browse,
+                .onTutorialRequested = [this] { tutorials_.restart(true); },
+                .wrapTutorialWorkspace = flowstudio::Tutorials::wrap
             });
+            if (offerTutorials_) tutorials_.offer(true);
             return form_->logic();
 #else
             throw std::runtime_error("This build of FlowStudio does not include FlowGUI projects.");
@@ -147,7 +154,9 @@ public:
             .runArguments = [&registry] { return std::vector<fg::Value>{fg::standard::argsValue(registry, {})}; },
             .launchConfigurations = true,
             .onProjectPath = recent,
-            .onProjectBrowserRequested = browse
+            .onProjectBrowserRequested = browse,
+            .onTutorialRequested = [this] { tutorials_.restart(false); },
+            .wrapTutorialWorkspace = flowstudio::Tutorials::wrap
         });
         std::string error;
         if (!path.empty() && !editor->open(path, &error)) {
@@ -158,6 +167,7 @@ public:
         }
         scriptRuntime_ = std::move(runtime);
         script_ = std::move(editor);
+        if (offerTutorials_) tutorials_.offer(false);
         return *script_;
     }
 
@@ -174,11 +184,36 @@ public:
     }
 
 private:
+    flowstudio::Tutorials::Location tutorialLocation(flowstudio::Tutorials::Page page, std::string_view panel, bool reveal) {
+        using Page = flowstudio::Tutorials::Page;
+        glw::DockArea* area = nullptr;
+        fged::gl::Studio* editor = nullptr;
+        if (page == Page::Script && script_) {
+            editor = script_.get();
+            area = editor->tutorialArea();
+        }
+#ifdef FG_STUDIO_FLOWGUI
+        else if (page != Page::Script && form_) {
+            area = form_->tutorialArea(page == Page::Designer, reveal);
+            if (page == Page::FormLogic) editor = &form_->logic();
+        }
+#endif
+        if (!area) return {};
+        if (panel == "graph" && editor) return {area, editor->tutorialGraph()};
+        auto* tabs = area->tabsOf(panel);
+        if (!tabs || tabs->root() != area->root()) return {area, nullptr};
+        const auto index = tabs->indexOf(panel);
+        if (!index) return {area, nullptr};
+        if (reveal) tabs->setActive(*index);
+        return {area, tabs->panelContent(*index)};
+    }
+
     void returnToBrowser() {
         if (returning_) return;
         returning_ = true;
         // Menu actions and save dialogs belong to the project being closed. Let their callbacks return first.
         app_.post([this] {
+            tutorials_.close();
             showBrowser();
             app_.setOnQuitRequested({});
             app_.setOnQuitting({});
@@ -203,6 +238,8 @@ private:
     flowstudio::ProjectBrowser browser_;
     std::unique_ptr<fg::Runtime> scriptRuntime_;
     std::unique_ptr<fged::gl::Studio> script_;
+    flowstudio::Tutorials tutorials_;
+    bool offerTutorials_;
     bool returning_ = false;
 };
 
@@ -349,8 +386,8 @@ int main(int argc, char** argv) {
 #endif
         glw::Application app;
         const auto pluginPath = (std::filesystem::absolute(pathOf(args.empty() ? std::string() : args[0])).parent_path() / "plugins").u8string();
-        StudioProjects projects(app, {pluginPath.begin(), pluginPath.end()});
         const bool executionRequested = runAtStart || profile || !breakpoints.empty();
+        StudioProjects projects(app, {pluginPath.begin(), pluginPath.end()}, !unattended && !executionRequested);
         if (!script.empty() || executionRequested) {
             try {
                 auto& editor = projects.open(flowstudio::projectType(script), script);

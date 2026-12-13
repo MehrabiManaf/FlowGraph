@@ -129,6 +129,7 @@ loads the plugins in the `plugins` folder next to it and in `FLOW_PLUGIN_PATH`; 
 
 Start `flowstudio` to create or open a project from the **Project Browser**. Pass `script.flow` or `form.flowui` on the command line to open it directly.
 To switch projects in the same session, choose **File → Project Browser…** from the script editor, Form Designer, or Logic.
+The first Flow Script and FlowGUI Form opened interactively each offer a workspace tutorial. Progress is saved between launches. Use **Skip** to dismiss a tutorial or **Help → Tutorials** to start it again.
 For scripts, **Run** uses the launch configuration stored beside the script (`script.flowlaunch`, **Debug → Launch Configurations**).
 For graphical forms, **Form Designer** edits the UI, **Logic** edits its event graphs, and **Run** opens a debug Preview.
 Use `flowgui form.flowui` to run a saved form. See the [FlowGUI guide](FlowGUI/README.md).

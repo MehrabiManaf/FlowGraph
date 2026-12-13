@@ -571,14 +571,16 @@ struct Studio::Impl {
         const auto height = settings.number("windowHeight", normalSize.height);
         if (width >= 1 && width <= 65535 && height >= 1 && height <= 65535)
             normalSize = {static_cast<float>(width), static_cast<float>(height)};
+        std::unique_ptr<glw::Widget> workspace = std::move(dock);
+        if (options.wrapTutorialWorkspace) workspace = options.wrapTutorialWorkspace(std::move(workspace));
         if (auto* content = page()) {
             if (!dynamic_cast<glw::MajorTabPage*>(content))
                 menuBar = &content->add(std::make_unique<glw::MenuBar>());
-            dock->setStretch(1);
-            content->add(std::move(dock));
+            workspace->setStretch(1);
+            content->add(std::move(workspace));
             status = &content->add(std::make_unique<glw::StatusBar>());
         } else {
-            window = &app.openWindow({.title = tr("FlowGraph Studio"), .size = normalSize}, std::move(dock));
+            window = &app.openWindow({.title = tr("FlowGraph Studio"), .size = normalSize}, std::move(workspace));
             status = &window->setStatusBar();
         }
         status->setText(tr("Ready"));
@@ -854,6 +856,10 @@ struct Studio::Impl {
         auto appearance = appearanceMenu();
         auto& view = menus[2].items;
         view.insert(view.end(), std::make_move_iterator(appearance.begin()), std::make_move_iterator(appearance.end()));
+        if (options.onTutorialRequested) {
+            auto& help = menus.back().items;
+            help.insert(help.begin(), {.text = tr("Tutorials"), .onTriggered = options.onTutorialRequested});
+        }
         giveIcons(menus);
         if (auto* document = dynamic_cast<glw::MajorTabPage*>(page())) {
             document->setMenus(std::move(menus));
@@ -1648,6 +1654,9 @@ core::Document& Studio::document() {
 glw::Window& Studio::window() {
     return *impl_->currentWindow();
 }
+
+glw::DockArea* Studio::tutorialArea() const { return impl_->area; }
+glw::Widget* Studio::tutorialGraph() const { return impl_->currentGraph(); }
 
 void Studio::newScript() {
     impl_->newScript();

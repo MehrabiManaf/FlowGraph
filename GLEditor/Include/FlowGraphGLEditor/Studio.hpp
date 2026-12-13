@@ -21,6 +21,7 @@ namespace fg { class AsyncExecutor; }
 namespace fg { class Translations; }
 namespace glw {
 class Application;
+class DockArea;
 class Window;
 class Widget;
 struct MenuItem;
@@ -65,6 +66,8 @@ struct StudioOptions {
     std::function<void(const std::string&)> onProjectPath;  // a successfully opened or saved script
     // Add a File menu command to return to the host's project browser. A page host handles its own save and close.
     std::function<void()> onProjectBrowserRequested;
+    std::function<void()> onTutorialRequested;
+    std::function<std::unique_ptr<glw::Widget>(std::unique_ptr<glw::Widget>)> wrapTutorialWorkspace;
     // Use FlowGraph Studio's appearance preferences while keeping this editor's own layout settings.
     bool sharedAppearance = false;
 };
@@ -83,6 +86,8 @@ public:
     core::Document& document();
     // Its window (open as long as it is).
     glw::Window& window();
+    glw::DockArea* tutorialArea() const;
+    glw::Widget* tutorialGraph() const;
     // A new script, at once (what was not saved is lost: the menu asks first).
     void newScript();
     // The script of `path` (UTF-8), at once; false, and a message in the window, when it cannot be read.

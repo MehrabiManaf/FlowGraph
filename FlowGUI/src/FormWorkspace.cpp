@@ -111,7 +111,7 @@ public:
     }
 
     void attach(glw::MajorTabs& tabs, Continuation attached, Continuation saveRequested, Continuation browseRequested,
-                std::vector<glw::MenuItem> fileMenu, std::unique_ptr<glw::ToolBar> toolbar) {
+                std::vector<glw::MenuItem> fileMenu, std::unique_ptr<glw::ToolBar> toolbar, const FormWorkspaceOptions& host) {
         for (const auto& error : configureRuntime(runtime_, path_, plugins_)) std::cerr << error << '\n';
         const auto& catalog = standardControls();
         form_.forEachItem([&](const FormItem& item) { bindItem(runtime_.registry(), item); });
@@ -157,7 +157,9 @@ public:
         workspace.view->addToolBar("form-toolbar", tr("Toolbar"), std::move(toolbar), nullptr, glw::DockSide::Top, 0.05f, true);
         designerArea_ = workspace.view.get();
         makeDesignerPanelActions();
-        designer->add(std::move(workspace.view));
+        std::unique_ptr<glw::Widget> content = std::move(workspace.view);
+        if (host.wrapTutorialWorkspace) content = host.wrapTutorialWorkspace(std::move(content));
+        designer->add(std::move(content));
         fullScreenAction_ = std::make_shared<glw::Action>(tr("F&ull Screen"), [this] {
             if (auto* window = designer_->window()) window->setFullScreen(fullScreenAction_->checked());
         });
@@ -169,6 +171,7 @@ public:
             {.text = tr("F&orm"), .items = {{.action = std::move(workspace.rootLayout)}, {.action = std::move(previewAction)},
                 glw::MenuItem::separatorItem(), {.shortcut = tr("Delete"), .action = std::move(workspace.deleteItem)}}}
         };
+        tutorialRequested_ = host.onTutorialRequested;
         tabs.addTab(tr("Form Designer"), std::move(designer), false);
 
         auto logic = std::make_unique<DocumentPage>(logic_, std::move(attached));
@@ -178,6 +181,8 @@ public:
 
         auto options = editorOptions();
         options.onProjectBrowserRequested = std::move(browseRequested);
+        options.onTutorialRequested = host.onTutorialRequested;
+        options.wrapTutorialWorkspace = host.wrapTutorialWorkspace;
         options.embedded = fged::gl::EmbeddedHost{
             .applyScript = [this, saveRequested = std::move(saveRequested)](const fg::Script& script) {
                 auto changed = withLogic(script);
@@ -218,6 +223,11 @@ public:
     DocumentPage& designer() const { return *designer_; }
     DocumentPage& logic() const { return *logic_; }
     fged::gl::Studio& editor() const { return *editor_; }
+    glw::DockArea* tutorialArea(bool designer, bool reveal) {
+        auto* page = designer ? designer_ : logic_;
+        if (reveal && page && page->tabs()) activate(*page);
+        return designer ? designerArea_ : editor_->tutorialArea();
+    }
     void refreshWindowActions() {
         if (const auto* window = designer_->window()) fullScreenAction_->setChecked(window->fullScreen());
     }
@@ -306,6 +316,8 @@ private:
         view.insert(view.end(), std::make_move_iterator(appearance.begin()), std::make_move_iterator(appearance.end()));
         auto menus = designerMenus_;
         menus.push_back({.text = tr("&View"), .items = std::move(view)});
+        if (tutorialRequested_)
+            menus.push_back({.text = tr("&Help"), .items = {{.text = tr("Tutorials"), .onTriggered = tutorialRequested_}}});
         designer_->setMenus(std::move(menus));
     }
 
@@ -506,6 +518,7 @@ private:
     std::unique_ptr<fged::gl::Studio> editor_;
     glw::DockArea* designerArea_ = nullptr;
     std::vector<glw::MenuItem> designerMenus_;
+    Continuation tutorialRequested_;
     std::map<std::string, glw::DockPanel> hiddenDesignerPanels_;
     std::map<std::string, std::shared_ptr<glw::Action>> designerPanelActions_;
     std::shared_ptr<glw::Action> fullScreenAction_;
@@ -560,6 +573,7 @@ public:
 
     glw::Window& window() const { return *document_->designer().window(); }
     fged::gl::Studio& logic() const { return document_->editor(); }
+    glw::DockArea* tutorialArea(bool designer, bool reveal) { return document_->tutorialArea(designer, reveal); }
 
 private:
     static glw::MenuItem command(glw::LocalizedText label, Continuation run, glw::Shortcut shortcut, const char* icon) {
@@ -617,7 +631,7 @@ private:
         next->attach(tabs, [this, alive = std::weak_ptr<int>(alive_)] {
             // A page may be attaching during construction of a tear-off window.
             app_.post([this, alive] { if (!alive.expired()) updateWindows(); });
-        }, [this] { save({}); }, std::move(browse), std::move(menu), std::move(toolbar));
+        }, [this] { save({}); }, std::move(browse), std::move(menu), std::move(toolbar), options_);
         document_ = std::move(next);
         document_->restoreDesignerLayout();
         const auto layout = [this] {
@@ -756,4 +770,5 @@ FormWorkspace::FormWorkspace(glw::Application& app, const std::string& path, std
 FormWorkspace::~FormWorkspace() = default;
 glw::Window& FormWorkspace::window() const { return impl_->window(); }
 fged::gl::Studio& FormWorkspace::logic() const { return impl_->logic(); }
+glw::DockArea* FormWorkspace::tutorialArea(bool designer, bool reveal) { return impl_->tutorialArea(designer, reveal); }
 }
