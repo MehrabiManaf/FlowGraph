@@ -21,6 +21,7 @@ struct TutorialSample {
     const char* openEvent = nullptr;
     const char* tryPreview = nullptr;
     const char* triggerBreak = nullptr;
+    bool compareLayouts = false;
 };
 
 void chooseTutorialSample(glw::Widget& owner, bool formsAvailable,

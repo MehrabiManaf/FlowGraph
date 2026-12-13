@@ -113,17 +113,35 @@ std::vector<PracticeStep> Practice::steps() {
         tr("Click + on Variables in My Script and name the new variable {name}.").arg("name", variable_.name),
         {Demo::Add, tr("Variables"), variable_.name}},
         [self] { return self->document_.script().findVariable(self->variable_.name) != nullptr; }});
-    const auto value = variable_.def.toString();
-    steps.push_back({{page_, "details", tr("Set the variable type and default"),
-        (variable_.type == "int"
-            ? tr("Select {name} in My Script. In Details set Type to int and Default to {value}.")
-            : tr("Select {name} in My Script. In Details set Type to float and Default to {value}."))
-            .arg("name", variable_.name).arg("value", value),
-        {Demo::Edit, tr("Type"), variable_.type, tr("Default"), value}},
-        [self] {
-            const auto* actual = self->document_.script().findVariable(self->variable_.name);
-            return actual && actual->type == self->variable_.type && sameValue(actual->def, self->variable_.def);
-        }});
+    if (variable_.type == "map<string,int>") {
+        steps.push_back({{page_, "details", tr("Create a map"),
+            tr("Select {name} in My Script. In Details set Container to Map. Each key will hold a gem count.")
+                .arg("name", variable_.name),
+            {Demo::Click, tr("Container"), tr("Map")}},
+            [self] {
+                const auto* actual = self->document_.script().findVariable(self->variable_.name);
+                return actual && actual->type.starts_with("map<");
+            }});
+        steps.push_back({{page_, "details", tr("Set the key and value types"),
+            tr("Set Key type to string for gem names and Type to int for counts."),
+            {Demo::Edit, tr("Key type"), "string", tr("Type"), "int"}},
+            [self] {
+                const auto* actual = self->document_.script().findVariable(self->variable_.name);
+                return actual && actual->type == self->variable_.type;
+            }});
+    } else {
+        const auto value = variable_.def.toString();
+        steps.push_back({{page_, "details", tr("Set the variable type and default"),
+            (variable_.type == "int"
+                ? tr("Select {name} in My Script. In Details set Type to int and Default to {value}.")
+                : tr("Select {name} in My Script. In Details set Type to float and Default to {value}."))
+                .arg("name", variable_.name).arg("value", value),
+            {Demo::Edit, tr("Type"), variable_.type, tr("Default"), value}},
+            [self] {
+                const auto* actual = self->document_.script().findVariable(self->variable_.name);
+                return actual && actual->type == self->variable_.type && sameValue(actual->def, self->variable_.def);
+            }});
+    }
     steps.push_back({{page_, "myScript", tr("Create a function"),
         tr("Click + on Functions in My Script and name the new function {name}.").arg("name", function_.name),
         {Demo::Add, tr("Functions"), function_.name}},
@@ -190,6 +208,16 @@ void Practice::addFormSteps(StepList& steps) {
                 return item && item->title == caption;
             }});
     }
+    if (sample_.compareLayouts) {
+        steps.push_back({{Page::Designer, "form-details", tr("Arrange a row"),
+            tr("Select Root Layout in Inspector. In Details change Layout type to Horizontal to put the controls side by side."),
+            {Demo::Click, tr("Layout type"), tr("Horizontal")}},
+            [self] { return self->form_->root.kind == flowgui::LayoutKind::Horizontal; }, {}, false});
+        steps.push_back({{Page::Designer, "form-details", tr("Arrange a column"),
+            tr("Change Layout type back to Vertical. The same controls now stack from top to bottom."),
+            {Demo::Click, tr("Layout type"), tr("Vertical")}},
+            [self] { return self->form_->root.kind == flowgui::LayoutKind::Vertical; }});
+    }
     steps.push_back({{Page::Designer, "form-details", tr("Create an event handler"), tr(sample_.openEvent),
         {Demo::Click, tr(title(handler_.nodes.front())), tr("Edit Logic")}},
         [self] { return self->findGraph(self->handler_) != nullptr; }});
@@ -236,8 +264,10 @@ void Practice::addGraphSteps(StepList& steps, const fg::Graph& expected) {
             place(node, tr("In My Script, drag {name} from Form Controls onto the graph.").arg("name", name),
                 {Demo::Drag, name, tr("Graph"), tr("Form Controls")});
         } else {
-            place(node, tr("Right-click empty graph space. Search for {name} and select it.").arg("name", name),
-                {Demo::Search, tr("Right-click"), name});
+            const auto category = editor_.nodeCategory(node.def);
+            place(node, tr("Right-click empty graph space. Search for {name} and select it under {category}.")
+                .arg("name", name).arg("category", category),
+                {Demo::Search, tr("Right-click"), name, tr("Category"), category});
         }
     }
     for (const auto& edge : expected.connections) {
@@ -245,8 +275,8 @@ void Practice::addGraphSteps(StepList& steps, const fg::Graph& expected) {
         if (edge.toPin != "Target" || !method.def.starts_with("m:")) continue;
         const auto control = title(*expected.findNode(edge.fromNode));
         const auto name = title(method);
-        place(method, tr("Drag the Value pin of {control} to empty space. Release and choose {method}.")
-            .arg("control", control).arg("method", name),
+        place(method, tr("Drag the Value pin of {control} to empty space. Choose {method} under {category}.")
+            .arg("control", control).arg("method", name).arg("category", editor_.nodeCategory(method.def)),
             {Demo::Drag, "Value", tr("Graph"), control, name});
     }
 
@@ -320,6 +350,18 @@ void Practice::addRunSteps(StepList& steps) {
         formProject_ ? tr(sample_.triggerBreak) : tr("Press F5. Execution will pause at the breakpoint."),
         formProject_ ? previewDemo() : Demo{Demo::Key, tr("Run the script"), "F5"}},
         [self] { return self->reachedCall(); }, {}, false});
+    const auto insert = std::ranges::find(handler_.nodes, "map.set", &fg::Node::def);
+    if (insert != handler_.nodes.end()) {
+        const auto expression = variable_.name + "[\"" + insert->defaults.at("Key").toString() + "\"]";
+        const auto value = insert->defaults.at("Value").toString();
+        steps.push_back({{page_, "debugger", tr("Inspect a map entry"),
+            tr("In the Debugger, type {expression} in Watch and press Enter. Check that the count is {value}.")
+                .arg("expression", expression).arg("value", value),
+            {Demo::Edit, tr("Watch"), expression}},
+            [self, expression, value] {
+                return self->reachedCall() && self->editor_.watchValue(expression) == value;
+            }, {}, false});
+    }
     steps.push_back({{page_, "debugger", tr("Step into the function"),
         tr("In the editor, press F11. The Debugger should show {function} above the event graph in the call stack.")
             .arg("function", function_.name), {Demo::Key, function_.name, "F11"}},

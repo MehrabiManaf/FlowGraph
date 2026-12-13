@@ -10,6 +10,7 @@
 #include <GLWidgets/Widgets/Docking.hpp>
 #include <GLWidgets/Widgets/Label.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
+#include <GLWidgets/Widgets/ScrollArea.hpp>
 #include <GLWidgets/Widgets/Settings.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
@@ -27,6 +28,12 @@ using Page = Tutorials::Page;
 using Step = Tutorials::Step;
 using Demo = Tutorials::Demo;
 
+Step panelStep(Page page, const char* panel, glw::LocalizedText name) {
+    return {page, panel, tr("Arrange your panels"),
+        tr("Use View > Panels to show or hide panels. If the tab is hidden, click the small handle on the top edge of the panel. Drag the tab to a docking guide and release."),
+        {Demo::Panels, std::move(name)}};
+}
+
 const Step scriptSteps[]{
     {Page::Script, "graph", tr("Work in the graph"),
      tr("An event such as Main starts execution. Right-click empty space to add a node, or drag from a pin to find compatible nodes."),
@@ -43,6 +50,7 @@ const Step scriptSteps[]{
     {Page::Script, "debugger", tr("Pause and inspect"),
      tr("Set a breakpoint on a node from its context menu. When execution pauses, the Debugger shows the call stack and current values."),
      {Demo::Key, "Print String", "F9"}},
+    panelStep(Page::Script, "myScript", tr("My Script")),
 };
 
 const Step formSteps[]{
@@ -64,6 +72,7 @@ const Step formSteps[]{
     {Page::Designer, "form-toolbar", tr("Preview and debug the form"),
      tr("Press F5 or use Preview to run the form. Set a breakpoint in Logic to inspect its execution during Preview."),
      {Demo::Key, tr("Preview"), "F5"}},
+    panelStep(Page::Designer, "form-palette", tr("Palette")),
 };
 
 std::span<const Step> introSteps(bool form) { return form ? std::span<const Step>(formSteps) : std::span<const Step>(scriptSteps); }
@@ -83,25 +92,74 @@ private:
     glw::Widget* workspace_;
 };
 
+// Keep navigation together at the trailing edge. In a narrow workspace start
+// another line instead of squeezing buttons below their translated labels.
+class TutorialActions final : public glw::Widget {
+public:
+    explicit TutorialActions(bool hasSkip) : hasSkip_(hasSkip) {
+        setSizePolicy(glw::SizePolicy::Automatic, glw::SizePolicy::Fixed);
+    }
+
+    float singleRowWidth() { return rows(glw::unbounded, false).width; }
+
+private:
+    glw::Size measureContent(glw::Size available) override { return rows(available.width, false); }
+    void arrangeContent(const glw::Rect& area) override { rows(area.width, true); }
+
+    glw::Size rows(float width, bool arrange) {
+        constexpr float gap = 6;
+        glw::Size total{};
+        for (std::size_t first = 0; first < children().size();) {
+            float used = 0, height = 0;
+            auto end = first;
+            for (; end < children().size(); ++end) {
+                const auto size = children()[end]->measure({glw::unbounded, glw::unbounded});
+                if (end > first && used + gap + size.width > width) break;
+                used += (end > first ? gap : 0) + size.width;
+                height = std::max(height, size.height);
+            }
+            if (arrange) {
+                float x = width - used;
+                for (auto i = first; i < end; ++i) {
+                    auto& button = *children()[i];
+                    const float w = button.desiredSize().width;
+                    const float start = hasSkip_ && i == 0 ? 0 : x;
+                    button.arrange({rightToLeft() ? width - start - w : start, total.height, w, height});
+                    x += w + gap;
+                }
+            }
+            total.width = std::max(total.width, used);
+            total.height += height + (end < children().size() ? gap : 0);
+            first = end;
+        }
+        return total;
+    }
+
+    bool hasSkip_;
+};
+
 class Card final : public glw::Widget {
 public:
     Card(const Step& step, std::size_t index, std::size_t count, bool waiting, std::function<void(int)> advance,
          std::function<void()> skip) {
         setPadding(glw::Insets::all(16));
         setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 9.0f));
+        auto body = std::make_unique<glw::Widget>();
+        body->setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 9.0f));
         if (index < count) {
-            add(std::make_unique<glw::Label>(glw::Label::Props{
+            body->add(std::make_unique<glw::Label>(glw::Label::Props{
                 .text = tr("Step {current} of {total}").arg("current", index + 1).arg("total", count), .fontSize = 12, .muted = true
             }));
         }
-        add(std::make_unique<glw::Label>(glw::Label::Props{.text = step.title, .fontSize = 19, .wrap = true}));
-        add(std::make_unique<glw::Label>(glw::Label::Props{.text = step.text, .wrap = true}));
+        body->add(std::make_unique<glw::Label>(glw::Label::Props{.text = step.title, .fontSize = 19, .wrap = true}));
+        body->add(std::make_unique<glw::Label>(glw::Label::Props{.text = step.text, .wrap = true}));
         TutorialDemo* demo = nullptr;
-        if (step.demo.kind != Demo::None) demo = &add(std::make_unique<TutorialDemo>(step.demo));
-        auto row = std::make_unique<glw::Widget>();
-        row->setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Horizontal, 6.0f));
+        if (step.demo.kind != Demo::None) demo = &body->add(std::make_unique<TutorialDemo>(step.demo));
+        auto& scroll = add(std::make_unique<glw::ScrollArea>());
+        scroll.setStretch(1);
+        scroll.setContent(std::move(body));
+        auto row = std::make_unique<TutorialActions>(index < count);
         if (index < count) row->add(std::make_unique<glw::Button>(waiting ? tr("End Practice") : tr("Skip"), std::move(skip)));
-        row->add(std::make_unique<glw::Widget>()).setStretch(1);
         if (demo) {
             auto& replay = row->add(std::make_unique<glw::Button>(tr("Replay"), [demo] { demo->replay(); }));
             replay.setFocusable(false);
@@ -114,10 +172,13 @@ public:
             next_ = &row->add(std::make_unique<glw::Button>(index + 1 >= count ? tr("Finish") : tr("Next"),
                                                           [advance] { advance(1); }));
         }
-        add(std::move(row));
+        actions_ = &add(std::move(row));
     }
 
     void focusNext() { if (next_) next_->focus(); }
+    float preferredWidth() {
+        return std::max(350.f, actions_->singleRowWidth() + padding().horizontal());
+    }
 
 private:
     void onStyleChanged() override {
@@ -137,6 +198,7 @@ private:
         context.painter.strokeRoundedRect(box, 9, 1, palette.outline);
     }
 
+    TutorialActions* actions_ = nullptr;
     glw::Button* next_ = nullptr;
 };
 
@@ -211,7 +273,7 @@ private:
         constexpr float margin = 12;
         const auto inner = room.inflated(-margin);
         if (inner.empty()) return;
-        const float width = std::min(350.f, inner.width);
+        const float width = std::min(card_->preferredWidth(), inner.width);
         const float height = std::min(card_->measure({width, inner.height}).height, inner.height);
         const auto clamp = [&](glw::Rect r) {
             r.x = std::clamp(r.x, inner.x, inner.right() - width);

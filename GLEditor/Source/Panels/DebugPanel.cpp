@@ -16,6 +16,7 @@
 #include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/LineEdit.hpp>
 #include <GLWidgets/Widgets/Menu.hpp>
+#include <GLWidgets/Widgets/Settings.hpp>
 #include <GLWidgets/Widgets/Splitter.hpp>
 #include <GLWidgets/Widgets/TableView.hpp>
 #include <GLWidgets/Widgets/TreeView.hpp>
@@ -32,6 +33,7 @@ using glw::tr;
 namespace {
 
 constexpr float rowHeight = 22;
+constexpr const char* paneKeys[]{"debugger.stack", "debugger.variables", "debugger.watches"};
 constexpr std::size_t firstPage = 64;       // the elements of a container loaded when it is opened (InspectOptions::maxItems)
 constexpr std::size_t page = 256;           // what a "more" row loads
 constexpr std::size_t maxLoad = 50000;      // the most one request loads
@@ -362,7 +364,7 @@ DebugPanel::DebugPanel(core::Document& doc, core::RunSession& run) : doc_(doc), 
     watchFrame->setMinimumSize({0, 56});
     watchBox->add(std::move(watchFrame));
     split->add(std::move(watchBox));
-    add(std::move(split));
+    split_ = &add(std::move(split));
 
     // a container opened that has no elements yet: its first ones; a "more" row: the next ones
     for (ValueModel* model : {variableModel_.get(), watchModel_.get()}) {
@@ -604,6 +606,18 @@ std::optional<std::string> DebugPanel::valueOf(const std::string& name, bool wat
         if (item.kind != ValueItem::Kind::Group && item.kind != ValueItem::Kind::More && item.name.source == name)
             return item.text;
     return std::nullopt;
+}
+
+void DebugPanel::restoreSplit(const glw::Settings& settings) {
+    for (std::size_t i = 0; i < std::size(paneKeys); ++i) {
+        const auto weight = settings.number(paneKeys[i]);
+        if (weight > 0 && weight <= 65535) split_->children()[i]->setStretch(static_cast<float>(weight));
+    }
+}
+
+void DebugPanel::saveSplit(glw::Settings& settings) const {
+    for (std::size_t i = 0; i < std::size(paneKeys); ++i)
+        settings.setNumber(paneKeys[i], split_->children()[i]->stretch());
 }
 
 std::size_t DebugPanel::stackDepth() const {

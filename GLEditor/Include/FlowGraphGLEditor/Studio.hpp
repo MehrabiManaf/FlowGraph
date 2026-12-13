@@ -72,6 +72,13 @@ struct StudioOptions {
     std::function<std::unique_ptr<glw::Widget>(std::unique_ptr<glw::Widget>)> wrapTutorialWorkspace;
     // Use FlowGraph Studio's appearance preferences while keeping this editor's own layout settings.
     bool sharedAppearance = false;
+    // Optional host-specific starting arrangement. A saved workspace always takes precedence.
+    struct InitialLayout {
+        std::string dockTree;
+        float toolbarWidth = 0, toolbarHeight = 0;
+        std::vector<std::string> closedSections;
+    };
+    InitialLayout initialLayout;
 };
 
 // Apply the same saved appearance and language to a host before opening its own windows.
@@ -87,6 +94,8 @@ public:
 
     core::Document& document();
     core::RunSession& runSession();
+    std::optional<std::string> watchValue(const std::string& expression) const;
+    std::string nodeCategory(const std::string& definition) const;
     // Its window (open as long as it is).
     glw::Window& window();
     glw::DockArea* tutorialArea() const;

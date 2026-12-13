@@ -940,7 +940,8 @@ private:
         std::size_t suffix = 1;
         std::string key;
         do { key = id + "_Page" + std::to_string(suffix++); } while (form.find(key) || callbacks_.isIdReserved(key));
-        FormItem page{.id = key, .title = "Page " + std::to_string(suffix - 1), .content = FormLayout{.kind = LayoutKind::Vertical}};
+        FormItem page{.id = key, .title = translate(tr("Page {number}").arg("number", std::to_string(suffix - 1))),
+                      .content = FormLayout{.kind = LayoutKind::Vertical}};
         return form.add(std::move(page), {.container = id, .index = layout->items.size()}) ? key : std::string{};
     }
 
@@ -1564,9 +1565,9 @@ private:
             std::string key;
             do { key = "action" + std::to_string(n++); } while (hasMenuKey(menus, key));
             row.set("id", key);
-            row.set("text", "Action " + std::to_string(n - 1));
+            row.set("text", translate(tr("Action {number}").arg("number", std::to_string(n - 1))));
         } else if (kind != "separator") {
-            row.set("text", path.empty() ? "Menu" : "Submenu");
+            row.set("text", translate(path.empty() ? tr("Menu") : tr("Submenu")));
             row.set("items", fg::Json::array());
         }
         entries.push(std::move(row));

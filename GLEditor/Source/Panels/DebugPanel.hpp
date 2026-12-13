@@ -23,6 +23,8 @@
 
 namespace glw {
 class LineEdit;
+class Settings;
+class Splitter;
 class TableView;
 class TreeView;
 } // namespace glw
@@ -40,6 +42,8 @@ public:
     void addWatch(const std::string& expression);
     void removeWatch(const std::string& expression);
     const std::vector<std::string>& watches() const { return watches_; }
+    void restoreSplit(const glw::Settings& settings);
+    void saveSplit(glw::Settings& settings) const;
     // Where the watches of a script's file are kept (the editor's settings): read when another file is opened, written as
     // they change. A script without a file keeps its watches as long as it is open (and takes them to the file it is saved
     // as).
@@ -82,6 +86,7 @@ private:
 
     core::Document& doc_;
     core::RunSession& run_;
+    glw::Splitter* split_ = nullptr;
     glw::TableView* stack_ = nullptr;
     glw::TreeView* variables_ = nullptr;
     glw::TreeView* watchTree_ = nullptr;

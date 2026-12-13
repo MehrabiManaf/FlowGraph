@@ -303,6 +303,13 @@ struct Studio::Impl {
 
     void loadSettings() {
         settings = readSettings(app, options);
+        const auto& initial = options.initialLayout;
+        if (!settings.contains("layout") && !initial.dockTree.empty()) {
+            settings.setString("layout", initial.dockTree);
+            if (!settings.contains("toolbarWidth")) settings.setNumber("toolbarWidth", initial.toolbarWidth);
+            if (!settings.contains("toolbarHeight")) settings.setNumber("toolbarHeight", initial.toolbarHeight);
+            if (!settings.contains("detailsClosed")) settings.setStrings("detailsClosed", initial.closedSections);
+        }
         if (options.sharedAppearance) {
             auto shared = readSettings(app, {});
             if (shared.path() != settings.path()) sharedAppearance = std::move(shared);
@@ -555,6 +562,7 @@ struct Studio::Impl {
         run = std::make_unique<core::RunSession>(doc, uiThread);
         auto debugPanel = std::make_unique<DebugPanel>(doc, *run);
         debugger = debugPanel.get();
+        debugger->restoreSplit(settings);
         debugger->setWatchStore([this](const std::string& path) { return settings.strings("watches:" + path); },
                                 [this](const std::string& path, const std::vector<std::string>& watches) {
                                     settings.setStrings("watches:" + path, watches);
@@ -639,6 +647,7 @@ struct Studio::Impl {
     void persistWorkspace() {
         rememberWindowSize();
         rememberToolbar();
+        debugger->saveSplit(settings);
         settings.setNumber("windowWidth", normalSize.width);
         settings.setNumber("windowHeight", normalSize.height);
         settings.setBoolean("windowMaximized", maximized);
@@ -1662,6 +1671,13 @@ core::Document& Studio::document() {
     return impl_->doc;
 }
 core::RunSession& Studio::runSession() { return *impl_->run; }
+std::optional<std::string> Studio::watchValue(const std::string& expression) const {
+    return impl_->debugger->valueOf(expression, true);
+}
+std::string Studio::nodeCategory(const std::string& definition) const {
+    const auto* def = impl_->doc.registry().findNode(definition);
+    return def ? categoryShown(def->category) : std::string{};
+}
 
 glw::Window& Studio::window() {
     return *impl_->currentWindow();

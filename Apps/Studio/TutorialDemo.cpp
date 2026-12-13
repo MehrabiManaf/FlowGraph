@@ -47,7 +47,8 @@ void TutorialDemo::onRootChanged() {
 
 void TutorialDemo::replay() {
     progress_.set(0);
-    progress_.animateTo(context() ? context()->scheduler : nullptr, 1, std::chrono::milliseconds(1900), glw::Easing::Linear);
+    const int duration = demo_.kind == Demo::Panels ? 3200 : 1900;
+    progress_.animateTo(context() ? context()->scheduler : nullptr, 1, std::chrono::milliseconds(duration), glw::Easing::Linear);
 }
 
 void TutorialDemo::paint(glw::PaintContext& context) {
@@ -90,12 +91,49 @@ void TutorialDemo::paint(glw::PaintContext& context) {
     };
     const auto arrow = [&](float x1, float x2, float y) {
         p.drawLine({x1, y}, {x2, y}, 1.6f, c.accent);
-        const Point head[]{{x2 - 5, y - 4}, {x2, y}, {x2 - 5, y + 4}};
+        const float tail = x2 + (x2 > x1 ? -5.f : 5.f);
+        const Point head[]{{tail, y - 4}, {x2, y}, {tail, y + 4}};
         p.drawPolyline(head, 1.6f, c.accent);
     };
     p.fillRoundedRect({0, 0, width, 86}, 7, c.base);
     const float w = (width - 78) / 2;
     switch (demo_.kind) {
+    case Demo::Panels: {
+        const bool rtl = rightToLeft();
+        const float start = rtl ? width - w - 9 : 9;
+        const float end = width - start - w;
+        const float slide = glw::ease(glw::Easing::InOutCubic, phase(t, .43f, .91f));
+        const float x = start + (end - start) * slide;
+        const float handle = start + (rtl ? w - 19 : 19);
+        const float tab = phase(t, .20f, .32f);
+        p.strokeRoundedRect({start, 12, w, 62}, 5, 1, c.outline);
+        p.strokeRoundedRect({end, 12, w, 62}, 5, 1, c.accent);
+        arrow(start + (rtl ? -9 : w + 9), end + (rtl ? w + 9 : -9), 43);
+        if (t >= .43f) {
+            const Rect guide{end + w / 2 - 11, 32, 22, 22};
+            box(guide, true);
+            p.fillRoundedRect(guide.inflated(-5), 2, c.accent);
+        }
+        const float y = 12 - 28 * slide * (1 - slide);
+        box({x, y, w, 62}, true);
+        if (tab < 1) {
+            p.fillRoundedRect({handle - 12, y, 24, 10}, 3, c.accent);
+            const Point chevron[]{{handle - 3, y + 3}, {handle, y + 6}, {handle + 3, y + 3}};
+            p.drawPolyline(chevron, 1.5f, c.onAccent);
+        }
+        if (tab > 0) {
+            const Rect bar{x + 2, y + 1, w - 4, 23 * tab};
+            p.fillRoundedRect(bar, 4, c.accent);
+            if (tab == 1) text(bar, source, c.onAccent);
+        }
+        const auto line = glw::withAlpha(c.mutedText, .48f);
+        p.fillRoundedRect({x + 10, y + 35, w * .72f, 3}, 1, line);
+        p.fillRoundedRect({x + 10, y + 47, w * .5f, 3}, 1, line);
+        const float grab = phase(t, .25f, .40f);
+        drawPointer(p, {handle + (x - start) + (start + w / 2 - handle) * grab, y + 6 + 12 * grab},
+                    t < .5f ? phase(t, .12f, .32f) : phase(t, .88f, 1), c.accent);
+        break;
+    }
     case Demo::Drag: {
         text({8, 5, w, 24}, left, c.mutedText);
         text({width - w - 8, 5, w, 24}, target, c.mutedText);

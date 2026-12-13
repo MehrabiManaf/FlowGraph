@@ -14,7 +14,7 @@ class Tutorials {
 public:
     enum class Page { Script, Designer, FormLogic };
     struct Demo {
-        enum Kind { None, Drag, Edit, Add, Click, Search, Wire, Key, Watch };
+        enum Kind { None, Drag, Edit, Add, Click, Search, Wire, Key, Watch, Panels };
         Kind kind = None;
         glw::LocalizedText source, target;
         glw::LocalizedText sourceDetail, targetDetail;

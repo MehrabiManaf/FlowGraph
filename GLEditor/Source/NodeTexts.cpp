@@ -15,6 +15,14 @@ const fg::Translations& nodeTexts() {
     return texts();
 }
 
+// The path of a category of the palette, as menus show it: "Math|Float" as "Math › Float".
+std::string categoryShown(const std::string& path) {
+    std::string out = nodeTexts().category(path);
+    for (std::size_t at = out.find('|'); at != std::string::npos; at = out.find('|', at))
+        out.replace(at, 1, " \xE2\x80\xBA ");
+    return out;
+}
+
 fg::Translations& editableNodeTexts() {
     return texts();
 }

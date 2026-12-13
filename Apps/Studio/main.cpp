@@ -116,6 +116,32 @@ void fail(const std::string& message, bool quiet) {
 #endif
 }
 
+// Dock shares are relative to their siblings. The editor populates the center
+// with the current document, independently of the starting tool layout.
+constexpr char scriptLayout[] = R"json({
+    "split":"horizontal", "panes":[
+        {"share":1142.82, "split":"vertical", "panes":[
+            {"share":526.91, "split":"horizontal", "panes":[
+                {"share":0.214419, "tabs":["myScript"], "hidden":true},
+                {"share":0.785581, "split":"vertical", "panes":[
+                    {"share":44.0023, "tabs":["toolbar"], "hidden":true},
+                    {"share":478.908, "center":true}
+                ]}
+            ]},
+            {"share":228.34, "split":"horizontal", "panes":[
+                {"share":650.822, "tabs":["output"]},
+                {"share":242, "tabs":["findResults"], "hidden":true},
+                {"share":242, "tabs":["compileResults"], "hidden":true}
+            ]}
+        ]},
+        {"share":381.178, "split":"vertical", "panes":[
+            {"share":0.5, "tabs":["details"], "hidden":true},
+            {"share":0.5, "tabs":["debugger"], "hidden":true}
+        ]}
+    ],
+    "placements":{"profiler":{"stackmate":"output", "index":1, "side":2}}
+})json";
+
 class StudioProjects {
 public:
     StudioProjects(glw::Application& app, std::string plugins, bool offerTutorials)
@@ -162,7 +188,8 @@ public:
             .onProjectBrowserRequested = browse,
             .onTutorialRequested = [this] { tutorials_.restart(false); },
             .onTutorialSamplesRequested = samples,
-            .wrapTutorialWorkspace = flowstudio::Tutorials::wrap
+            .wrapTutorialWorkspace = flowstudio::Tutorials::wrap,
+            .initialLayout = {scriptLayout, 888.6365f, 39.f, {"node/outputs"}}
         });
         std::string error;
         if (!path.empty() && !editor->open(path, &error)) {

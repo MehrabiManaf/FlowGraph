@@ -14,6 +14,7 @@ namespace fged::gl {
 
 const fg::Translations& nodeTexts();
 fg::Translations& editableNodeTexts();
+std::string categoryShown(const std::string& path);
 
 inline std::string nodeTitle(const fg::CompiledNode& cn) { return nodeTexts().nodeTitle(cn.def, cn.props, cn.title); }
 inline std::string nodeDoc(const fg::NodeDef* def) { return def ? nodeTexts().nodeDoc(*def) : std::string(); }

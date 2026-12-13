@@ -23,23 +23,44 @@ constexpr std::string_view waveControls[]{"WaveChart"};
 constexpr TutorialSample samples[]{
     {ProjectType::Script, "DiceRoller.flow", "Dice Roller", "Roll a virtual die with as many sides as you like.",
      documents::DiceRoller, {}},
-    {ProjectType::Script, "GardenPlanner.flow", "Garden Planner", "Work out how many seeds to plant in a set of garden beds.",
-     documents::GardenPlanner, {}},
+    {ProjectType::Script, "GemVault.flow", "Gem Vault", "Store rubies in a Map, calculate their gold value and inspect a key in Watch.",
+     documents::GemVault, {}},
     {ProjectType::Form, "ClickCounter.flowui", "Click Counter", "Build a button that keeps count and updates a label.",
      documents::ClickCounter, counterControls, "Count a click",
      "Select CountButton in Inspector. In Details, use Edit Logic next to Clicked.",
      "Click 'Count a click' in the Preview window. The label should change to 'Clicks: 1'.",
      "Click 'Count a click' in Preview again to stop at the breakpoint."},
-    {ProjectType::Form, "TicketBooth.flowui", "Ticket Booth", "Update a ticket price total as the buyer changes the quantity.",
+    {ProjectType::Form, "TicketBooth.flowui", "Ticket Booth", "Compare horizontal and vertical layouts and calculate the ticket total.",
      documents::TicketBooth, ticketControls, "Tickets",
      "Select 'Tickets' in Inspector. In Details, use Edit Logic next to Value Changed.",
      "Change the quantity in Preview and watch the total update.",
-     "Change the quantity in Preview again to stop at the breakpoint."},
+     "Change the quantity in Preview again to stop at the breakpoint.", true},
     {ProjectType::Form, "WaveMonitor.flowui", "Wave Monitor", "Draw a live waveform with a timer and a line chart.",
      documents::WaveMonitor, waveControls, nullptr,
      "Select Root Layout in Inspector. In Details, find the Sample timer and use Edit Logic next to Timeout.",
      "Watch the chart in Preview. The Sample timer adds a point to the Wave series every 200 ms.",
      "Wait for the next timer tick to stop at the breakpoint."},
+};
+
+// A popup keeps the size it had when opened. Measure every translation at the
+// same wrap width so changing the selection never borrows space from the footer.
+class SampleDescriptions final : public glw::Widget {
+public:
+    void select(std::size_t index) {
+        for (std::size_t i = 0; i < children().size(); ++i)
+            children()[i]->setVisible(i == index);
+    }
+
+private:
+    glw::Size measureContent(glw::Size available) override {
+        glw::Size result{};
+        for (const auto& child : children()) {
+            const auto size = child->measureEvenHidden(available);
+            result.width = std::max(result.width, size.width);
+            result.height = std::max(result.height, size.height);
+        }
+        return result;
+    }
 };
 
 std::string practiceDocument(const TutorialSample& sample) {
@@ -82,16 +103,21 @@ void chooseTutorialSample(glw::Widget& owner, bool formsAvailable,
     content->setMinimumSize({340, 0});
     content->setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 8.0f));
     auto& picker = content->add(std::make_unique<glw::ComboBox>(glw::ComboBox::Props{.items = std::move(names)}));
-    auto& description = content->add(std::make_unique<glw::Label>(
-        glw::Label::Props{.text = tr(choices.front()->description), .wrap = true}));
+    auto& descriptions = content->add(std::make_unique<SampleDescriptions>());
+    for (const auto* sample : choices) {
+        auto& label = descriptions.add(std::make_unique<glw::Label>(
+            glw::Label::Props{.text = tr(sample->description), .wrap = true}));
+        label.setAlignment(glw::Alignment::Stretch, glw::Alignment::Start);
+    }
+    descriptions.select(0);
     content->add(std::make_unique<glw::Label>(glw::Label::Props{
         .text = tr("Practice advances when you complete each task. Open Solution to see the completed project."),
         .muted = true, .wrap = true}));
     // Keep the selected index independent of the dialog's widgets.
     auto selected = std::make_shared<std::size_t>(0);
-    picker.setOnChanged([choices, &description, selected](std::size_t index) {
+    picker.setOnChanged([&descriptions, selected](std::size_t index) {
         *selected = index;
-        description.setText(tr(choices.at(index)->description));
+        descriptions.select(index);
     });
     glw::showDialog(owner, {.title = tr("Tutorial Samples"), .content = std::move(content),
         .buttons = {tr("Start Practice"), tr("Open Solution"), tr("Cancel")},

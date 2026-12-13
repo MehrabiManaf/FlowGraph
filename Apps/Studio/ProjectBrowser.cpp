@@ -254,6 +254,17 @@ std::unique_ptr<glw::Card> panel() {
     card->setStretch(1);
     return card;
 }
+
+// Both cards occupy a single grid row. Include all fixed rows of the taller
+// card in the window minimum, including optional actions and themed padding.
+class BrowserPage final : public glw::Widget {
+    glw::Size leastSize() const override {
+        auto least = Widget::leastSize();
+        for (const auto& card : children())
+            least.height = std::max(least.height, card->minimumLayoutSize().height + padding().vertical());
+        return least;
+    }
+};
 }
 
 ProjectType projectType(const std::string& path) {
@@ -276,7 +287,7 @@ ProjectBrowser::ProjectBrowser(glw::Application& app, bool formsAvailable)
 
 glw::Window& ProjectBrowser::show(OpenProject openProject, std::function<void(glw::Widget&)> samples, const std::string& error) {
     openProject_ = std::move(openProject);
-    auto page = std::make_unique<glw::Widget>();
+    auto page = std::make_unique<BrowserPage>();
     page->setLayout(std::make_unique<glw::GridLayout>(
         std::vector<glw::GridColumn>{{.stretch = 4, .minimum = 272}, {.stretch = 5, .minimum = 296}}, 16.0f));
     page->setPadding(glw::Insets::all(20));

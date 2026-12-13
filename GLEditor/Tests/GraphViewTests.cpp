@@ -22,6 +22,7 @@
 #include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/LineEdit.hpp>
 #include <GLWidgets/Widgets/SearchField.hpp>
+#include <GLWidgets/Widgets/Settings.hpp>
 #include <GLWidgets/Widgets/SpinBox.hpp>
 #include <GLWidgets/Widgets/TableView.hpp>
 #include <GLWidgets/Widgets/ToolBar.hpp>
@@ -1129,6 +1130,47 @@ struct PumpedThread : fged::core::UiThread {
 };
 
 } // namespace
+
+TEST(debuggerPaneSizesSurviveReopening) {
+    fg::Runtime rt;
+    fged::core::Document doc(rt);
+    PumpedThread ui;
+    fged::core::RunSession run(doc, ui);
+    glw::Settings settings;
+    Host host;
+    glw::UiRoot root{context(), &host};
+    root.setSize({400, 700});
+    const auto open = [&]() -> fged::gl::DebugPanel& {
+        auto panel = std::make_unique<fged::gl::DebugPanel>(doc, run);
+        auto& view = *panel;
+        view.restoreSplit(settings);
+        root.setContent(std::move(panel));
+        root.layout();
+        return view;
+    };
+    auto& panel = open();
+    const auto& panes = panel.children().front()->children();
+    const auto drag = [&](int i, float dy) {
+        const float top = panes[i]->mapToRoot({0, panes[i]->size().height}).y;
+        const float bottom = panes[i + 1]->mapToRoot({0, 0}).y;
+        const glw::Point start{100, (top + bottom) / 2}, end{100, start.y + dy};
+        root.dispatch(glw::platform::MouseMoved{1, start});
+        root.dispatch(glw::platform::MouseButtonChanged{1, glw::platform::MouseButton::Left, true, 1, start});
+        root.dispatch(glw::platform::MouseMoved{1, end});
+        root.dispatch(glw::platform::MouseButtonChanged{1, glw::platform::MouseButton::Left, false, 1, end});
+        root.layout();
+    };
+    const float initial = panes[0]->size().height;
+    drag(0, 40);
+    drag(1, -30);
+    const float stack = panes[0]->size().height, watches = panes[2]->size().height;
+    CHECK(stack > initial + 35);
+    panel.saveSplit(settings);
+    root.takeContent();
+    const auto& reopened = open().children().front()->children();
+    CHECK(std::abs(reopened[0]->size().height - stack) < 1);
+    CHECK(std::abs(reopened[2]->size().height - watches) < 1);
+}
 
 TEST(theDebuggerShowsTheStackVariablesAndWatchesOfAPausedRun) {
     fg::Runtime rt;

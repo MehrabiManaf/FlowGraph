@@ -7,7 +7,7 @@ target_include_directories(flowstudio PRIVATE "${PROJECT_SOURCE_DIR}/Core/Source
 
 # Keep the examples available in standalone and installed copies of FlowStudio.
 set(tutorial_documents "")
-foreach(sample IN ITEMS DiceRoller.flow GardenPlanner.flow ClickCounter.flowui TicketBooth.flowui WaveMonitor.flowui)
+foreach(sample IN ITEMS DiceRoller.flow GemVault.flow ClickCounter.flowui TicketBooth.flowui WaveMonitor.flowui)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/TutorialSamples/${sample}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     get_filename_component(name "${sample}" NAME_WE)

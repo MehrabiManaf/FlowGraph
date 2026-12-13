@@ -45,12 +45,51 @@ void stack(glw::Widget& widget, glw::Orientation direction = glw::Orientation::V
     widget.setLayout(std::make_unique<glw::StackLayout>(direction, 6.0f));
 }
 
+constexpr char designerLayout[] = R"json({
+    "split":"horizontal", "panes":[
+        {"share":258.4, "split":"vertical", "panes":[
+            {"share":0.52, "tabs":["form-palette"], "hidden":true},
+            {"share":0.48, "tabs":["form-inspector"], "hidden":true}
+        ]},
+        {"share":881.888, "split":"vertical", "panes":[
+            {"share":0.094359, "tabs":["form-toolbar"], "hidden":true},
+            {"share":0.905641, "center":true}
+        ]},
+        {"share":379.712, "tabs":["form-details"], "hidden":true}
+    ]
+})json";
+
+constexpr char logicLayout[] = R"json({
+    "split":"horizontal", "panes":[
+        {"share":0.608, "split":"vertical", "panes":[
+            {"share":485.487, "split":"horizontal", "panes":[
+                {"share":222, "tabs":["myScript"], "hidden":true},
+                {"share":932.24, "split":"vertical", "panes":[
+                    {"share":0.135706, "tabs":["toolbar"], "hidden":true},
+                    {"share":0.864294, "center":true}
+                ]}
+            ]},
+            {"share":187.563, "split":"horizontal", "panes":[
+                {"share":666.24, "tabs":["output"]},
+                {"share":242, "tabs":["compileResults"], "hidden":true},
+                {"share":242, "tabs":["findResults"], "hidden":true}
+            ]}
+        ]},
+        {"share":0.192, "split":"vertical", "panes":[
+            {"share":0.473006, "tabs":["details"], "hidden":true},
+            {"share":0.526994, "tabs":["debugger"], "hidden":true}
+        ]}
+    ],
+    "placements":{"profiler":{"stackmate":"output", "index":1, "side":2}}
+})json";
+
 fged::gl::StudioOptions editorOptions() {
     fged::gl::StudioOptions options;
     options.applicationName = "FlowGUI";
     options.organization = "FlowGUI";
     options.settingsName = "Graph Editor";
     options.sharedAppearance = true;
+    options.initialLayout = {logicLayout, 926.24f, 39.8f, {"node/inputs", "node/outputs"}};
     return options;
 }
 
@@ -547,6 +586,11 @@ public:
             settings_.setPath(folder + "designer.json");
             settings_.load();
         }
+        if (!settings_.contains("dockLayout")) {
+            settings_.setString("dockLayout", designerLayout);
+            if (!settings_.contains("toolbarWidth")) settings_.setNumber("toolbarWidth", 875.888);
+            if (!settings_.contains("toolbarHeight")) settings_.setNumber("toolbarHeight", 40.6);
+        }
         const auto width = settings_.number("windowWidth", normalSize_.width);
         const auto height = settings_.number("windowHeight", normalSize_.height);
         if (width >= 1 && width <= 65535 && height >= 1 && height <= 65535)
@@ -717,8 +761,8 @@ private:
     }
 
     void open() {
-        app_.showFileDialog({.kind = glw::platform::FileDialogKind::Open, .title = "Open Form",
-                             .location = document_->path(), .filters = {{"FlowGUI forms", "flowui"}}},
+        app_.showFileDialog({.kind = glw::platform::FileDialogKind::Open, .title = app_.translator().resolve(tr("Open Form")),
+                             .location = document_->path(), .filters = {{app_.translator().resolve(tr("FlowGUI forms")), "flowui"}}},
             [this, alive = std::weak_ptr<int>(alive_)](glw::platform::FileDialogResult result) {
                 if (alive.expired()) return;
                 if (result.failed()) { warn(result.error); return; }
@@ -729,9 +773,9 @@ private:
     }
 
     void chooseSave(Continuation then) {
-        app_.showFileDialog({.kind = glw::platform::FileDialogKind::Save, .title = "Save Form",
+        app_.showFileDialog({.kind = glw::platform::FileDialogKind::Save, .title = app_.translator().resolve(tr("Save Form")),
                              .location = document_->path().empty() ? "Form.flowui" : document_->path(),
-                             .filters = {{"FlowGUI forms", "flowui"}}},
+                             .filters = {{app_.translator().resolve(tr("FlowGUI forms")), "flowui"}}},
             [this, alive = std::weak_ptr<int>(alive_), then = std::move(then)](glw::platform::FileDialogResult result) {
                 if (alive.expired()) return;
                 if (result.failed()) { warn(result.error); return; }

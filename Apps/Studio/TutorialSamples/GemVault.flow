@@ -1,13 +1,12 @@
 {
   "format": "flowgraph",
   "version": 1,
-  "name": "Garden Planner",
-  "doc": "Plan three seeds per garden bed.",
+  "name": "Gem Vault",
+  "doc": "Store seven rubies in a map. Each ruby is worth five gold coins.",
   "variables": [
     {
-      "name": "Beds",
-      "type": "int",
-      "default": 4
+      "name": "Loot",
+      "type": "map<string,int>"
     }
   ],
   "graphs": [
@@ -26,27 +25,28 @@
         },
         {
           "id": 2,
-          "def": "func.call",
-          "x": 250,
+          "def": "map.set",
+          "x": 260,
           "y": 0,
-          "props": {
-            "function": "CountSeeds"
+          "defaults": {
+            "Key": "Ruby",
+            "Value": 7
           }
         },
         {
           "id": 3,
-          "def": "util.print",
-          "x": 580,
-          "y": 0
+          "def": "func.call",
+          "x": 510,
+          "y": 0,
+          "props": {
+            "function": "GemValue"
+          }
         },
         {
           "id": 4,
-          "def": "fn:String.Concat",
-          "x": 390,
-          "y": 143,
-          "defaults": {
-            "A": "Seeds to plant: "
-          }
+          "def": "util.print",
+          "x": 970,
+          "y": 0
         },
         {
           "id": 5,
@@ -54,8 +54,17 @@
           "x": 0,
           "y": 140,
           "props": {
-            "name": "Beds",
+            "name": "Loot",
             "scope": "global"
+          }
+        },
+        {
+          "id": 6,
+          "def": "fn:String.Concat",
+          "x": 720,
+          "y": 140,
+          "defaults": {
+            "A": "Gold: "
           }
         }
       ],
@@ -82,48 +91,53 @@
         },
         {
           "from": [
+            3,
+            "Then"
+          ],
+          "to": [
+            4,
+            "In"
+          ]
+        },
+        {
+          "from": [
             5,
             "Value"
           ],
           "to": [
             2,
-            "Beds"
+            "Map"
           ]
         },
         {
           "from": [
-            2,
-            "Seeds"
+            3,
+            "Coins"
           ],
           "to": [
-            4,
+            6,
             "B"
           ]
         },
         {
           "from": [
-            4,
+            6,
             "Result"
           ],
           "to": [
-            3,
+            4,
             "String"
           ]
         }
       ]
     },
     {
-      "name": "CountSeeds",
+      "name": "GemValue",
       "kind": "function",
-      "inputs": [
-        {
-          "name": "Beds",
-          "type": "int"
-        }
-      ],
+      "inputs": [],
       "outputs": [
         {
-          "name": "Seeds",
+          "name": "Coins",
           "type": "int"
         }
       ],
@@ -137,16 +151,35 @@
         {
           "id": 2,
           "def": "func.return",
-          "x": 520,
+          "x": 670,
           "y": 0
         },
         {
           "id": 3,
+          "def": "var.get",
+          "x": 0,
+          "y": 165,
+          "props": {
+            "name": "Loot",
+            "scope": "global"
+          }
+        },
+        {
+          "id": 4,
+          "def": "map.get",
+          "x": 220,
+          "y": 150,
+          "defaults": {
+            "Key": "Ruby"
+          }
+        },
+        {
+          "id": 5,
           "def": "math.mul",
-          "x": 235,
+          "x": 450,
           "y": 140,
           "defaults": {
-            "B": 3
+            "B": 5
           }
         }
       ],
@@ -163,22 +196,32 @@
         },
         {
           "from": [
-            1,
-            "Beds"
+            3,
+            "Value"
           ],
           "to": [
-            3,
+            4,
+            "Map"
+          ]
+        },
+        {
+          "from": [
+            4,
+            "Value"
+          ],
+          "to": [
+            5,
             "A"
           ]
         },
         {
           "from": [
-            3,
+            5,
             "Result"
           ],
           "to": [
             2,
-            "Seeds"
+            "Coins"
           ]
         }
       ]
