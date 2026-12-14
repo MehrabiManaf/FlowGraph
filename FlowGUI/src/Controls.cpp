@@ -217,12 +217,16 @@ std::vector<glw::TreeMapNode> tileTree(const std::vector<Slice>& parts, PaletteC
 
 using NamedValues = std::vector<std::pair<std::string, double>>;
 
-void applyNamedValues(std::vector<Slice>& parts, const NamedValues& values) {
+bool applyNamedValues(std::vector<Slice>& parts, const NamedValues& values) {
+    bool changed = false;
     for (const auto& [key, value] : values) {
         const auto found = std::ranges::find(parts, key, &Slice::id);
         if (found == parts.end()) parts.push_back({key, key, value, {}, {}});
-        else found->value = value;
+        else if (found->value != value) found->value = value;
+        else continue;
+        changed = true;
     }
+    return changed;
 }
 
 std::vector<Slice> chartParts(const fg::Json& rows) {
@@ -444,9 +448,11 @@ public:
         std::lock_guard lock(mutex_);
         return value_;
     }
-    void write(Value value) {
+    bool write(Value value) {
         std::lock_guard lock(mutex_);
+        if (value_ == value) return false;
         value_ = std::move(value);
+        return true;
     }
 private:
     mutable std::mutex mutex_;
@@ -597,8 +603,7 @@ public:
     Value read() const { return value_->read(); }
     void write(Value value) {
         // A following Logic node can read the new value before the UI applies it.
-        value_->write(Widget::normalizeValue(std::move(value)));
-        refreshValue<Widget>();
+        if (value_->write(Widget::normalizeValue(std::move(value)))) refreshValue<Widget>();
     }
 private:
     std::shared_ptr<ControlValue<Value>> value_;
@@ -907,7 +912,7 @@ public:
     }
     void changeValues(const NamedValues& values) {
         auto next = values_;
-        applyNamedValues(next, values);
+        if (!applyNamedValues(next, values)) return;
         auto tree = pieTree(next);
         replace(std::move(next), std::move(tree));
     }
@@ -979,8 +984,7 @@ public:
     const std::vector<Slice>& parts() const { return values_; }
 
     void changeValues(const NamedValues& values) {
-        applyNamedValues(values_, values);
-        updateTree();
+        if (applyNamedValues(values_, values)) updateTree();
     }
 
     void replace(std::vector<Slice> values, std::vector<glw::TreeMapNode> tree) {

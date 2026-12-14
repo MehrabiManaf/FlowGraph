@@ -867,7 +867,11 @@ void checkFormTimers() {
     const auto clicked = stopping.addNode("event:Stop.Clicked").id;
     const auto pulse = stopping.addNode("hostvar:Timer.Pulse").id;
     const auto stop = stopping.addNode("m:FormTimer.Stop").id;
-    stopping.connections = {{clicked, "Then", stop, "In"}, {pulse, "Value", stop, "Target"}};
+    const auto status = stopping.addNode("hostvar:PulseStatus").id;
+    auto& stopped = stopping.addNode("m:FormLabel.Set Text");
+    stopped.defaults["Text"] = "Stopped";
+    stopping.connections = {{clicked, "Then", stop, "In"}, {pulse, "Value", stop, "Target"},
+                            {stop, "Then", stopped.id, "In"}, {status, "Value", stopped.id, "Target"}};
 
     form.save("Timer-roundtrip.flowui");
     form = Form::load("Timer-roundtrip.flowui", standardControls());
@@ -890,9 +894,10 @@ void checkFormTimers() {
           "repeating timers must fire without a UI scheduler");
     queue.applyNext();
     check(single.text().source == "Once", "Start must use the interval set from Logic");
-    queue.applyNext();
+    check(!queue.applyWithin(180ms), "an unchanged label must not wake the UI on each timeout");
     executor->postEvent("Stop.Clicked");
-    check(executor->waitIdle(2000) && !queue.applyWithin(280ms),
+    queue.applyNext();
+    check(repeated.text().source == "Stopped" && executor->waitIdle(2000) && !queue.applyWithin(280ms),
           "stopping a repeating timer must leave no future timeouts and a one-shot timer must fire once");
 }
 
@@ -918,6 +923,11 @@ void checkZeroIntervalChart() {
     graph.connections = {{tick, "Then", update, "In"}, {target, "Value", update, "Target"},
                          {update, "Then", pieUpdate, "In"}, {second, "Value", pieUpdate, "Target"},
                          {pieUpdate, "Then", text.id, "In"}, {label, "Value", text.id, "Target"}};
+    auto& reset = form.logic.addEventGraph("Reset");
+    const auto opened = reset.addNode("event:Form.Opened").id;
+    const auto chart = reset.addNode("hostvar:Pie").id;
+    const auto clear = reset.addNode("m:FormPieChart.Clear Slices").id;
+    reset.connections = {{opened, "Then", clear, "In"}, {chart, "Value", clear, "Target"}};
     UiQueue queue;
     FormTestRoot root;
     std::weak_ptr<fg::AsyncExecutor> worker;
@@ -927,6 +937,7 @@ void checkZeroIntervalChart() {
     const auto& counter = dynamic_cast<const glw::Label&>(*view->children().back());
     root.mount(std::move(view));
     queue.applyNext();
+    queue.applyNext(); // Form.Opened clears the chart before the timeouts.
     const auto executor = worker.lock();
     for (int i = 0; i < 100; ++i) check(executor->inspect([](fg::Executor&) {}), "timer must permit inspection");
     executor->stopEventTimers();
@@ -936,6 +947,17 @@ void checkZeroIntervalChart() {
     queue.applyNext();
     check(queue.empty() && counter.text().source == "tick" && !tree.root().children.empty() && tree.root().children.back().value == 7.0 &&
           pie.sliceCount() && pie.slice(pie.sliceCount() - 1).value == 9.0, "zero interval writes should share a UI frame");
+    executor->postEvent("Timer.Pulse.Timeout");
+    check(executor->waitIdle(2000) && queue.empty(), "unchanged chart and label values must not post UI work");
+    executor->postEvent("Form.Opened");
+    executor->postEvent("Timer.Pulse.Timeout");
+    check(executor->waitIdle(2000), "chart reset must complete");
+    queue.applyNext();
+    check(!pie.sliceCount(), "clearing slices must precede the next assignment");
+    queue.applyNext();
+    queue.applyNext();
+    check(queue.empty() && pie.sliceCount() == 1 && pie.slice(0).value == 9.0,
+          "clearing a chart must allow the same value to recreate its slice");
 }
 
 void checkLiveCharts(const std::string& path) {

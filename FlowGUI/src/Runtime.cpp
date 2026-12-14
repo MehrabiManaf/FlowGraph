@@ -93,6 +93,7 @@ class FormUpdates {
         Part::Values values;
         std::map<Part::Path, std::size_t> indices;
         std::size_t sequence = 0;
+        bool sealed = false;
 
         void add(Part& part) {
             const auto [it, inserted] = indices.try_emplace(part.path, values.size());
@@ -117,7 +118,13 @@ public:
             std::lock_guard lock(mutex_);
             if (auto* part = action.target<Part>()) {
                 auto& current = batches_[part->widget];
-                if (current && current->values.size() < 256) {
+                // Only a single path is unambiguous. Another key or label can
+                // alias it, and other commands below discard this information.
+                if (current && current->values.size() == 1) {
+                    const auto& last = current->values.front();
+                    if (last.value == part->value && last.path == part->path) return;
+                }
+                if (current && !current->sealed && current->values.size() < 256) {
                     current->add(*part);
                     return;
                 }
@@ -128,7 +135,12 @@ public:
                     {
                         std::lock_guard guard(mutex_);
                         const auto it = batches_.find(batch->widget);
-                        if (it != batches_.end() && it->second == batch) batches_.erase(it);
+                        // Keep at most one assignment per widget to recognize
+                        // a repeated timer write. The UI now owns the snapshot.
+                        if (it != batches_.end() && it->second == batch) {
+                            if (batch->values.size() == 1) batch->sealed = true;
+                            else batches_.erase(it);
+                        }
                     }
                     apply(*batch->widget, batch->values);
                 };
