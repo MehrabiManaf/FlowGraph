@@ -26,6 +26,27 @@ private:
     const std::vector<ControlType::Property>& fields_;
 };
 
+// A path assignment can share a UI turn with adjacent assignments. Dispatchers
+// without batching support simply apply it as a normal widget command.
+struct PartUpdate {
+    using Path = std::vector<std::string>;
+    struct Assignment { Path path; double value; std::size_t sequence; };
+    using Values = std::vector<Assignment>;
+    glw::Widget* widget;
+    Path path;
+    double value;
+    void (*apply)(glw::Widget&, const Values&);
+    void operator()() const { apply(*widget, {{path, value, 1}}); }
+};
+
+// Refreshes only read the latest shared value. They do not observe or
+// modify other controls, so they need not split a batch of chart writes.
+struct ValueRefresh {
+    glw::Widget* widget;
+    void (*apply)(glw::Widget&);
+    void operator()() const { apply(*widget); }
+};
+
 class ControlReference {
 public:
     ControlReference(glw::Widget& widget, UiDispatch dispatch, std::string label)
@@ -33,8 +54,18 @@ public:
 
     const std::string& label() const { return label_; }
 
+    template<class Chart> void setPart(PartUpdate::Path path, double value) const {
+        dispatch_(PartUpdate{widget_, std::move(path), value, [](glw::Widget& widget, const PartUpdate::Values& values) {
+            static_cast<Chart&>(widget).setPartValues(values);
+        }});
+    }
+
     template<class Widget, class Apply> void update(Apply apply) const {
         dispatch_([widget = widget_, apply = std::move(apply)]() mutable { apply(static_cast<Widget&>(*widget)); });
+    }
+protected:
+    template<class Widget> void refreshValue() const {
+        dispatch_(ValueRefresh{widget_, [](glw::Widget& view) { static_cast<Widget&>(view).applyValue(); }});
     }
 private:
     glw::Widget* widget_;

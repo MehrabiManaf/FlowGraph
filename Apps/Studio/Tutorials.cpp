@@ -17,65 +17,13 @@
 #include <array>
 #include <chrono>
 #include <optional>
-#include <span>
 #include <string>
 
 namespace flowstudio {
 namespace {
 using glw::tr;
-using Page = Tutorials::Page;
-
 using Step = Tutorials::Step;
 using Demo = Tutorials::Demo;
-
-Step panelStep(Page page, const char* panel, glw::LocalizedText name) {
-    return {page, panel, tr("Arrange your panels"),
-        tr("Use View > Panels to show or hide panels. If the tab is hidden, click the small handle on the top edge of the panel. Drag the tab to a docking guide and release."),
-        {Demo::Panels, std::move(name)}};
-}
-
-const Step scriptSteps[]{
-    {Page::Script, "graph", tr("Work in the graph"),
-     tr("An event such as Main starts execution. Right-click empty space to add a node, or drag from a pin to find compatible nodes."),
-     {Demo::Search, tr("Right-click"), "Print String"}},
-    {Page::Script, "myScript", tr("Organize your script"),
-     tr("Use the plus button in My Script to create variables and functions. Drag an item into the graph to use it."),
-     {Demo::Add, tr("Variables"), "Score"}},
-    {Page::Script, "details", tr("Edit a node"),
-     tr("Select a node to see its properties in Details. Unconnected input pins can take values directly on the node."),
-     {Demo::Edit, "String", "Hello!"}},
-    {Page::Script, "toolbar", tr("Run your script"),
-     tr("Use Run or press F5 to start your script. Watch the execution links light up and read messages in the Output Log."),
-     {Demo::Key, tr("Run the script"), "F5"}},
-    {Page::Script, "debugger", tr("Pause and inspect"),
-     tr("Set a breakpoint on a node from its context menu. When execution pauses, the Debugger shows the call stack and current values."),
-     {Demo::Key, "Print String", "F9"}},
-    panelStep(Page::Script, "myScript", tr("My Script")),
-};
-
-const Step formSteps[]{
-    {Page::Designer, "form-palette", tr("Build a form"),
-     tr("Drag controls from the Palette onto the form. Add a layout to group controls or to arrange them in rows and columns."),
-     {Demo::Drag, tr("Button"), tr("Form"), tr("Controls")}},
-    {Page::Designer, "form-inspector", tr("Navigate the layout"),
-     tr("Use the Inspector to select controls and layouts. Drag entries in the tree to rearrange them."),
-     {Demo::Drag, tr("Button"), tr("Layout"), tr("Inspector")}},
-    {Page::Designer, "form-details", tr("Set properties and events"),
-     tr("Select an item to edit its properties in Details. Use Edit Logic next to an event to open its handler."),
-     {Demo::Click, tr("Clicked"), tr("Edit Logic")}},
-    {Page::FormLogic, "myScript", tr("Connect controls to Logic"),
-     tr("My Script lists the form's controls. Drag a control into the graph and connect it to the Target pin of a compatible node."),
-     {Demo::Wire, "Label", "Set Text", "Value", "Target"}},
-    {Page::FormLogic, "graph", tr("Respond to events"),
-     tr("Start a graph with a form or control event. Connect its execution output to the nodes that should run when the event occurs."),
-     {Demo::Wire, "Clicked", "Print String"}},
-    {Page::Designer, "form-toolbar", tr("Preview and debug the form"),
-     tr("Press F5 or use Preview to run the form. Set a breakpoint in Logic to inspect its execution during Preview."),
-     {Demo::Key, tr("Preview"), "F5"}},
-    panelStep(Page::Designer, "form-palette", tr("Palette")),
-};
-
-std::span<const Step> introSteps(bool form) { return form ? std::span<const Step>(formSteps) : std::span<const Step>(scriptSteps); }
 
 class TutorialHost final : public glw::Widget {
 public:
@@ -88,7 +36,11 @@ public:
 
 private:
     glw::Size measureContent(glw::Size available) override { return workspace_->measure(available); }
-    void arrangeContent(const glw::Rect& content) override { workspace_->arrange(content); }
+    void arrangeContent(const glw::Rect& content) override {
+        // Only the workspace contributes to the requested size. The overlay
+        // still needs a layout pass when translations or font metrics change.
+        for (const auto& child : children()) child->arrange(content);
+    }
     glw::Widget* workspace_;
 };
 
@@ -140,8 +92,11 @@ private:
 
 class Card final : public glw::Widget {
 public:
-    Card(const Step& step, std::size_t index, std::size_t count, bool waiting, std::function<void(int)> advance,
-         std::function<void()> skip) {
+    enum class Mode { Sample, Introduction, OfferPractice };
+
+    Card(const Tutorials::PracticeStep& current, std::size_t index, std::size_t count, Mode mode,
+         std::function<void(int)> advance, std::function<void()> skip) {
+        const auto& step = current.view;
         setPadding(glw::Insets::all(16));
         setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 9.0f));
         auto body = std::make_unique<glw::Widget>();
@@ -159,18 +114,25 @@ public:
         scroll.setStretch(1);
         scroll.setContent(std::move(body));
         auto row = std::make_unique<TutorialActions>(index < count);
-        if (index < count) row->add(std::make_unique<glw::Button>(waiting ? tr("End Practice") : tr("Skip"), std::move(skip)));
+        if (index < count) {
+            auto label = mode == Mode::Sample ? tr("End Practice") : tr("Skip");
+            if (mode == Mode::OfferPractice) label = tr("Finish");
+            row->add(std::make_unique<glw::Button>(std::move(label), std::move(skip)));
+        }
         if (demo) {
             auto& replay = row->add(std::make_unique<glw::Button>(tr("Replay"), [demo] { demo->replay(); }));
             replay.setFocusable(false);
         }
-        if (!waiting) {
+        if (current.completed && mode == Mode::Introduction) {
+            row->add(std::make_unique<glw::Button>(tr("Skip step"), [advance] { advance(1); }));
+        } else if (!current.completed) {
             if (index < count) {
                 auto& back = row->add(std::make_unique<glw::Button>(tr("Back"), [advance] { advance(-1); }));
                 back.setEnabled(index > 0);
             }
-            next_ = &row->add(std::make_unique<glw::Button>(index + 1 >= count ? tr("Finish") : tr("Next"),
-                                                          [advance] { advance(1); }));
+            auto label = index + 1 >= count ? tr("Finish") : tr("Next");
+            if (mode == Mode::OfferPractice) label = tr("Start Practice");
+            next_ = &row->add(std::make_unique<glw::Button>(std::move(label), [advance] { advance(1); }));
         }
         actions_ = &add(std::move(row));
     }
@@ -223,7 +185,8 @@ public:
     std::weak_ptr<int> lifetime() const { return lifetime_; }
     void focusNext() { card_->focusNext(); }
 
-    void place(glw::Widget* anchor, const Step& step) {
+    void place(glw::Widget* anchor, const Tutorials::PracticeStep& current) {
+        const auto& step = current.view;
         const auto hostSize = parent()->size();
         const glw::Rect hostBounds{0, 0, hostSize.width, hostSize.height};
         glw::Rect target, row;
@@ -233,7 +196,7 @@ public:
             const auto& demo = step.demo;
             const std::string_view panel = step.panel;
             const bool member = panel == "myScript" && demo.kind == Demo::Drag;
-            if (member || panel == "form-palette" || panel == "form-details" || demo.kind == Demo::Add) {
+            if (current.completed && (member || panel == "form-palette" || panel == "form-details" || demo.kind == Demo::Add)) {
                 if (auto* label = findLabel(*anchor, member ? demo.sourceDetail : demo.source)) {
                     if (!revealed_) {
                         for (auto* w = label->parent(); w && w != anchor; w = w->parent())
@@ -339,7 +302,8 @@ private:
 
 class Tutorials::Impl {
 public:
-    Impl(glw::Application& app, Locate locate) : app_(app), locate_(std::move(locate)) {
+    Impl(glw::Application& app, Locate locate, Introduction intro)
+        : app_(app), locate_(std::move(locate)), introduction_(std::move(intro)) {
         const auto dir = app.platform().preferencesFolder("FlowGraph", "FlowGraph Studio");
         if (!dir.empty()) {
             settings_.setPath(dir + "tutorials.json");
@@ -353,12 +317,12 @@ public:
         app_.post([this, life = std::weak_ptr(lifetime_), form] {
             if (life.expired() || active_ || settings_.boolean(settingKey(form, "finished"))) return;
             const int saved = settings_.integer(settingKey(form, "step"));
-            begin(introSteps(form), std::min(static_cast<std::size_t>(std::max(0, saved)), introSteps(form).size() - 1), form);
+            begin(form, static_cast<std::size_t>(std::max(0, saved)));
         });
     }
 
     void restart(bool form) {
-        app_.post([this, life = std::weak_ptr(lifetime_), form] { if (!life.expired()) begin(introSteps(form), 0, form); });
+        app_.post([this, life = std::weak_ptr(lifetime_), form] { if (!life.expired()) begin(form, 0); });
     }
 
     void startSample(std::vector<PracticeStep> lesson) {
@@ -387,31 +351,34 @@ private:
         if (!settings_.path().empty()) settings_.save();
     }
 
-    void begin(std::span<const Step> lesson, std::size_t index, std::optional<bool> introForm) {
+    void begin(bool form, std::size_t index) {
         close();
-        lesson_ = lesson;
-        introForm_ = introForm;
-        index_ = index;
+        practice_ = introduction_(form);
+        if (practice_.empty()) return;
+        introForm_ = form;
+        index_ = std::min(index, practice_.size() - 1);
         active_ = true;
         show();
     }
 
     void show() {
         removeOverlay();
-        if (!practice_.empty() && practice_[index_].enter) practice_[index_].enter();
+        if (practice_[index_].enter) practice_[index_].enter();
         const auto& step = currentStep();
         const auto where = locate_(step.page, step.panel, true);
         auto* host = where.workspace ? dynamic_cast<TutorialHost*>(where.workspace->parent()) : nullptr;
         if (!host || !host->root()) { close(); return; }
         save();
         const auto life = std::weak_ptr(lifetime_);
-        const bool waiting = !practice_.empty() && bool(practice_[index_].completed);
-        const auto count = practice_.empty() ? lesson_.size() : practice_.size() - 1;
-        auto card = std::make_unique<Card>(step, index_, count, waiting, [this, life](int direction) {
-            app_.post([this, life, direction] {
-                if (life.expired() || !active_) return;
-                if (!practice_.empty()) { finish(); return; }
-                if (direction > 0 && index_ + 1 == lesson_.size()) finish();
+        const bool waiting = bool(practice_[index_].completed);
+        const auto count = introForm_ ? practice_.size() : practice_.size() - 1;
+        auto mode = introForm_ ? Card::Mode::Introduction : Card::Mode::Sample;
+        if (introForm_ && !waiting && index_ + 1 < count && practice_[index_ + 1].completed)
+            mode = Card::Mode::OfferPractice;
+        auto card = std::make_unique<Card>(practice_[index_], index_, count, mode, [this, life, from = index_](int direction) {
+            app_.post([this, life, direction, from] {
+                if (life.expired() || !active_ || from != index_) return;
+                if (!introForm_ || (direction > 0 && index_ + 1 == practice_.size())) finish();
                 else if (direction > 0 || index_ > 0) {
                     if (direction > 0) ++index_; else --index_;
                     show();
@@ -422,7 +389,7 @@ private:
             app_.post([this, life] { if (!life.expired()) close(); });
         }));
         overlayLife_ = overlay_->lifetime();
-        overlay_->place(where.anchor, step);
+        overlay_->place(where.anchor, practice_[index_]);
         if (!waiting) overlay_->focusNext();
         if (auto* clock = host->root()->context().scheduler) {
             tick_.start(*clock, std::chrono::milliseconds(70), [this] { refresh(); }, true);
@@ -438,8 +405,15 @@ private:
         }
         if (overlay_->parent()->children().back().get() != overlay_)
             overlay_->parent()->setChildIndex(*overlay_, overlay_->parent()->children().size() - 1);
-        overlay_->place(where.anchor, step);
-        if (practice_.empty() || !practice_[index_].completed) return;
+        overlay_->place(where.anchor, practice_[index_]);
+        if (!practice_[index_].completed) return;
+        if (introForm_) {
+            if (practice_[index_].completed()) {
+                if (++index_ == practice_.size()) finish();
+                else show();
+            }
+            return;
+        }
         for (std::size_t i = 0; i < index_; ++i) {
             if (!practice_[i].requiredLater || practice_[i].completed()) continue;
             index_ = i;
@@ -456,7 +430,7 @@ private:
         }
     }
 
-    const Step& currentStep() const { return practice_.empty() ? lesson_[index_] : practice_[index_].view; }
+    const Step& currentStep() const { return practice_[index_].view; }
 
     void removeOverlay() {
         if (!overlayLife_.expired()) overlay_->parent()->removeChild(*overlay_);
@@ -480,13 +454,14 @@ private:
     std::weak_ptr<int> overlayLife_;
     Overlay* overlay_ = nullptr;
     std::size_t index_ = 0;
-    std::span<const Step> lesson_;
+    Introduction introduction_;
     std::vector<PracticeStep> practice_;
     std::optional<bool> introForm_;
     bool active_ = false;
 };
 
-Tutorials::Tutorials(glw::Application& app, Locate locate) : impl_(std::make_unique<Impl>(app, std::move(locate))) {}
+Tutorials::Tutorials(glw::Application& app, Locate locate, Introduction intro)
+    : impl_(std::make_unique<Impl>(app, std::move(locate), std::move(intro))) {}
 Tutorials::~Tutorials() = default;
 std::unique_ptr<glw::Widget> Tutorials::wrap(std::unique_ptr<glw::Widget> workspace) {
     return std::make_unique<TutorialHost>(std::move(workspace));

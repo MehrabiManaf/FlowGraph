@@ -74,7 +74,12 @@ public:
         setText(std::move(text));
         setOnSubmit([this](const std::string&) { finish(); });
     }
+    std::function<bool(const std::string&)> valid;
     void finish() {
+        if (valid && !valid(text())) {
+            setText(original_);
+            return;
+        }
         if (text() == original_)
             return;
         original_ = text();
@@ -923,7 +928,14 @@ void DetailsPanel::addDefault(const fg::TypeDesc* t, const fg::Value& stored, st
         addRow(tr("Default"), std::move(box), "default", [text] { return text; });
         return;
     }
-    auto edit = textField(defaultText(cp), [t, set](const std::string& typed) { set(parseValue(t, typed)); });
+    auto edit = std::make_unique<FieldEdit>(defaultText(cp), [this, gen, t, set](const std::string& typed) {
+        if (gen != generation_) return;
+        if (const auto value = parseValue(t, typed)) set(*value);
+    });
+    edit->setAccepts(typedAccepts(t));
+    edit->valid = [this, gen, t](const std::string& typed) {
+        return gen == generation_ && parseValue(t, typed).has_value();
+    };
     if (t->kind == fg::TypeKind::Bytes)
         edit->setPlaceholder(tr("Hex, e.g. 48 65 6C 6C 6F"));
     addRow(tr("Default"), std::move(edit), "default");

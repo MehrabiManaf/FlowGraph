@@ -1376,8 +1376,12 @@ TEST(zero_interval_event_timers_repeat_without_queuing_duplicate_timeouts) {
     CHECK(ax.waitIdle(3000));
     CHECK_EQ(completed.load(), 1);
 
+    ax.suspendEventTimers(true);
     ax.configureEventTimer("Go", 0ms, false);
     ax.startEventTimer("Go");
+    CHECK(ax.inspect([](Executor&) {}));
+    CHECK_EQ(completed.load(), 1);
+    ax.suspendEventTimers(false);
     CHECK(ax.waitIdle(3000));
     CHECK_EQ(completed.load(), 2);
 
@@ -6221,6 +6225,10 @@ TEST(attached_editor_forwards_logs_and_restores_the_host_logger) {
     CHECK(run.attach(worker));
     worker->postEvent("Go");
     CHECK(worker->waitIdle(2000));
+    {
+        std::lock_guard lock(ui.mu);
+        CHECK(ui.queue.empty()); // The periodic drain handles logs and links. No per-timeout UI task.
+    }
     ui.pump();
     CHECK_EQ(editorLog.size(), size_t(1));
     CHECK_EQ(hostLog.size(), size_t(1));

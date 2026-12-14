@@ -38,7 +38,8 @@ public:
     };
     using Locate = std::function<Location(Page, std::string_view panel, bool reveal)>;
 
-    Tutorials(glw::Application&, Locate);
+    using Introduction = std::function<std::vector<PracticeStep>(bool form)>;
+    Tutorials(glw::Application&, Locate, Introduction);
     ~Tutorials();
     static std::unique_ptr<glw::Widget> wrap(std::unique_ptr<glw::Widget> workspace);
     void offer(bool form);

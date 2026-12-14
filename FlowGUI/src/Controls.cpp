@@ -329,6 +329,23 @@ Slice& ensureChartPath(std::vector<Slice>& parts, std::span<const std::string> p
     return *part;
 }
 
+bool applyPartValues(std::vector<Slice>& parts, const PartUpdate::Values& changes) {
+    const auto count = parts.size();
+    bool changed = false;
+    // First appearance determines insertion order. A label and a key can
+    // resolve to the same part, in which case the last assignment wins.
+    std::map<std::size_t, std::size_t> latest;
+    for (const auto& [path, value, sequence] : changes) {
+        auto& part = ensureChartPath(parts, path);
+        auto& applied = latest[static_cast<std::size_t>(&part - parts.data())];
+        if (sequence < applied) continue;
+        applied = sequence;
+        changed |= part.value != value;
+        part.value = value;
+    }
+    return changed || parts.size() != count;
+}
+
 class FormButton final : public glw::Button {
 public:
     FormButton(const FormItem& item, FormEvent fire)
@@ -581,7 +598,7 @@ public:
     void write(Value value) {
         // A following Logic node can read the new value before the UI applies it.
         value_->write(Widget::normalizeValue(std::move(value)));
-        update<Widget>([](Widget& view) { view.applyValue(); });
+        refreshValue<Widget>();
     }
 private:
     std::shared_ptr<ControlValue<Value>> value_;
@@ -885,15 +902,8 @@ public:
         }
         setSlices(pieTree(values_));
     }
-    void setPartValue(std::span<const std::string> path, double value) {
-        const auto count = values_.size();
-        auto& part = ensureChartPath(values_, path);
-        if (values_.size() != count) {
-            part.value = value;
-            setSlices(pieTree(values_));
-        } else {
-            changeValue(part.id, value);
-        }
+    void setPartValues(const PartUpdate::Values& changes) {
+        if (applyPartValues(values_, changes)) setSlices(pieTree(values_));
     }
     void changeValues(const NamedValues& values) {
         auto next = values_;
@@ -963,12 +973,8 @@ public:
         });
     }
 
-    void setPartValue(std::span<const std::string> path, double value) {
-        const auto count = values_.size();
-        auto& part = ensureChartPath(values_, path);
-        if (values_.size() == count && part.value == value) return;
-        part.value = value;
-        updateTree();
+    void setPartValues(const PartUpdate::Values& changes) {
+        if (applyPartValues(values_, changes)) updateTree();
     }
     const std::vector<Slice>& parts() const { return values_; }
 
@@ -1483,7 +1489,7 @@ void registerSetPartValue(fg::Registry& registry, const char* id, const char* ti
         path.reserve(valueIndex - 1);
         for (std::size_t i = 1; i < valueIndex; ++i) path.push_back(checkedLevelName(context.inString(i)));
         const double value = finite(context.inFloat(valueIndex));
-        target->template update<Chart>([path = std::move(path), value](Chart& chart) { chart.setPartValue(path, value); });
+        target->template setPart<Chart>(std::move(path), value);
     };
     registry.addNode(std::move(node));
 }

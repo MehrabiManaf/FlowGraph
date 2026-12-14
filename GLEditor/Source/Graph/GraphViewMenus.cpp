@@ -454,42 +454,6 @@ void GraphView::askText(glw::LocalizedText title, std::string text, std::functio
                             }});
 }
 
-// What a box of a value of `type` may have typed in it on the way to one (an empty one, "-" before the digits): the
-// digits of an int, of a byte (at most 255), a float's (a point, an exponent); any text for the others.
-static std::function<bool(std::string_view)> typedAccepts(const fg::TypeDesc* type) {
-    const auto digits = [](std::string_view t) { return std::all_of(t.begin(), t.end(), [](char c) { return c >= '0' && c <= '9'; }); };
-    switch (type ? type->kind : fg::TypeKind::Any) {
-    case fg::TypeKind::Int:
-        return [digits](std::string_view t) {
-            if (!t.empty() && (t.front() == '-' || t.front() == '+'))
-                t.remove_prefix(1);
-            return t.size() <= 19 && digits(t);
-        };
-    case fg::TypeKind::Byte:
-        return [digits](std::string_view t) { return t.size() <= 3 && digits(t) && (t.empty() || std::stoi(std::string(t)) <= 255); };
-    case fg::TypeKind::Float:
-        return [digits](std::string_view t) {
-            if (!t.empty() && (t.front() == '-' || t.front() == '+'))
-                t.remove_prefix(1);
-            // digits, a point and digits, then an exponent: e, a sign, digits
-            const std::size_t e = t.find_first_of("eE");
-            std::string_view mantissa = t.substr(0, e), exponent = e == std::string_view::npos ? std::string_view() : t.substr(e + 1);
-            if (e != std::string_view::npos && mantissa.empty())
-                return false;
-            const std::size_t point = mantissa.find('.');
-            if (point != std::string_view::npos && (!digits(mantissa.substr(0, point)) || !digits(mantissa.substr(point + 1))))
-                return false;
-            if (point == std::string_view::npos && !digits(mantissa))
-                return false;
-            if (!exponent.empty() && (exponent.front() == '-' || exponent.front() == '+'))
-                exponent.remove_prefix(1);
-            return t.size() <= 40 && digits(exponent);
-        };
-    default:
-        return {};
-    }
-}
-
 // ---- values ----
 
 void GraphView::editValue(NodeView& node, const NodeView::ValueHit& hit) {
@@ -566,8 +530,10 @@ void GraphView::finishValue(bool take) {
         removeItem(*editor);
     if (NodeView* edited = nodeView(editNode_))
         edited->setValuePreview({}, std::nullopt);
-    if (take && typed != editText_)
-        edits_.setPinValue(editNode_, editPin_, parseValue(editType_, typed), words(tr("Edit value")));
+    if (take && typed != editText_) {
+        if (const auto value = parseValue(editType_, typed))
+            edits_.setPinValue(editNode_, editPin_, *value, words(tr("Edit value")));
+    }
     editNode_ = 0;
 }
 

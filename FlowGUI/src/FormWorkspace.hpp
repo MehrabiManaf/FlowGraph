@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace glw { class Application; class DockArea; class Window; class Widget; }
 namespace fged::gl { class Studio; }
@@ -30,7 +31,7 @@ public:
     glw::Window& window() const;
     fged::gl::Studio& logic() const;
     const Form& form() const;
-    glw::DockArea* tutorialArea(bool designer, bool reveal);
+    glw::DockArea* tutorialArea(bool designer, bool reveal, std::string_view panel = {});
     void whenReadyToLeave(std::function<void()> then);
 
 private:

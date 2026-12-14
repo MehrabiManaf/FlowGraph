@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "FormLayoutView.hpp"
+#include "ControlSupport.hpp"
+#include <mutex>
 #include "FileIo.hpp"
 #include <GLWidgets/Widgets/Application.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
@@ -82,14 +84,84 @@ auto compileForm(fg::Runtime& runtime, const Form& form, const std::vector<std::
     return program;
 }
 
+// Only the worker adds commands. The UI takes a snapshot before touching any
+// widget, so new values never extend the frame currently being drawn.
+class FormUpdates {
+    using Part = controls::PartUpdate;
+    struct Batch {
+        glw::Widget* widget;
+        Part::Values values;
+        std::map<Part::Path, std::size_t> indices;
+        std::size_t sequence = 0;
+
+        void add(Part& part) {
+            const auto [it, inserted] = indices.try_emplace(part.path, values.size());
+            if (inserted) values.push_back({std::move(part.path), part.value, ++sequence});
+            else {
+                auto& last = values[it->second];
+                last.value = part.value;
+                last.sequence = ++sequence;
+            }
+        }
+    };
+    std::mutex mutex_;
+    std::map<glw::Widget*, std::shared_ptr<Batch>> batches_;
+    std::unordered_set<glw::Widget*> refreshes_;
+    std::size_t pending_ = 0;
+    static constexpr std::size_t limit = 64;
+
+public:
+    void enqueue(std::function<void()> action, const UiDispatch& post, std::weak_ptr<int> alive,
+                 fg::AsyncExecutor& worker) {
+        {
+            std::lock_guard lock(mutex_);
+            if (auto* part = action.target<Part>()) {
+                auto& current = batches_[part->widget];
+                if (current && current->values.size() < 256) {
+                    current->add(*part);
+                    return;
+                }
+                current = std::make_shared<Batch>();
+                current->widget = part->widget;
+                current->add(*part);
+                action = [this, batch = current, apply = part->apply] {
+                    {
+                        std::lock_guard guard(mutex_);
+                        const auto it = batches_.find(batch->widget);
+                        if (it != batches_.end() && it->second == batch) batches_.erase(it);
+                    }
+                    apply(*batch->widget, batch->values);
+                };
+            } else if (const auto* refresh = action.target<controls::ValueRefresh>()) {
+                if (!refreshes_.insert(refresh->widget).second) return;
+            } else {
+                // Reads, removes, appends, etc. must observe the preceding writes in order.
+                batches_.clear();
+            }
+            // Never block the worker: the debugger can synchronously inspect it
+            // and shutdown must be able to join it even if the UI stops pumping.
+            if (++pending_ == limit) worker.suspendEventTimers(true);
+        }
+        post([this, alive, &worker, action = std::move(action)] {
+            if (alive.expired()) return;
+            {
+                std::lock_guard lock(mutex_);
+                if (const auto* refresh = action.target<controls::ValueRefresh>()) refreshes_.erase(refresh->widget);
+                if (--pending_ == limit - 1) worker.suspendEventTimers(false);
+            }
+            action();
+        });
+    }
+};
+
 class FormView final : public glw::Widget {
 public:
     FormView(const Form& form, const std::string& path, const std::string& plugins, const UiDispatch& post,
              const FormItem* titleMenu, std::function<void(int)> onExit)
         : post_(post) {
         const auto errors = configureRuntime(runtime_, path, plugins);
-        const auto dispatch = [post, alive = std::weak_ptr<int>(alive_)](std::function<void()> action) {
-            post([alive, action = std::move(action)] { if (!alive.expired()) action(); });
+        const UiDispatch dispatch = [this, post, alive = std::weak_ptr<int>(alive_)](std::function<void()> action) {
+            updates_.enqueue(std::move(action), post, alive, *executor_);
         };
         for (const auto& timer : form.timers) {
             bindTimer(runtime_.registry(), timer);
@@ -243,6 +315,7 @@ private:
     bool opened_ = false;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     std::unordered_set<std::string> events_;
+    FormUpdates updates_;
     FormBindings bindings_;
     std::unique_ptr<glw::MenuBar> titleMenu_;
     std::vector<std::string> autoStartTimers_;

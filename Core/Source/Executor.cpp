@@ -308,7 +308,12 @@ void AsyncExecutor::stopEventTimers() {
     });
 }
 
+void AsyncExecutor::suspendEventTimers(bool suspended) {
+    post([this, suspended] { timersSuspended_ = suspended; });
+}
+
 std::optional<AsyncExecutor::Clock::time_point> AsyncExecutor::nextEventTimer() const {
+    if (timersSuspended_) return {};
     std::optional<Clock::time_point> earliest;
     for (const auto& [name, timer] : eventTimers_)
         if (!timer.pending && timer.deadline && (!earliest || *timer.deadline < *earliest)) earliest = timer.deadline;
@@ -316,6 +321,7 @@ std::optional<AsyncExecutor::Clock::time_point> AsyncExecutor::nextEventTimer() 
 }
 
 void AsyncExecutor::dispatchEventTimers(Clock::time_point now) {
+    if (timersSuspended_) return;
     for (auto& [name, timer] : eventTimers_) {
         if (timer.pending || !timer.deadline || *timer.deadline > now) continue;
         if (!timer.repeat) timer.deadline.reset();

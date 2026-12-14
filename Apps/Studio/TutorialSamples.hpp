@@ -27,6 +27,7 @@ struct TutorialSample {
 void chooseTutorialSample(glw::Widget& owner, bool formsAvailable,
                           std::function<void(const TutorialSample&, bool practice)> open);
 std::string createTutorialCopy(const TutorialSample& sample, bool practice, const std::string& preferencesFolder);
+std::vector<Tutorials::PracticeStep> makeIntroduction(glw::Application&, fged::gl::Studio&, const flowgui::Form*);
 std::vector<Tutorials::PracticeStep> makePractice(const TutorialSample& sample, fged::gl::Studio& editor,
                                                 const flowgui::Form* form);
 

@@ -139,6 +139,8 @@ public:
     void startEventTimer(const std::string& name, bool restart = true);
     void stopEventTimer(const std::string& name);
     void stopEventTimers();
+    // Pause delivery while the host catches up. Deadlines and explicit start/stop commands are preserved.
+    void suspendEventTimers(bool suspended);
 
     void pause(Handle h);                            // stop before the next node
     void resume(Handle h);
@@ -181,6 +183,7 @@ private:
     Callbacks cb_;
     Executor exec_;
     std::map<std::string, EventTimer, std::less<>> eventTimers_;
+    bool timersSuspended_ = false;
     std::thread thread_;
     std::mutex mu_;
     std::condition_variable cv_, idleCv_;

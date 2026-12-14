@@ -335,7 +335,7 @@ DebugPanel::DebugPanel(core::Document& doc, core::RunSession& run) : doc_(doc), 
     auto variables = valueTree(variableModel_);
     variables_ = variables.get();
     auto variablesFrame = std::make_unique<TreeFrame>(*this, *variableModel_, std::move(variables));
-    variablesFrame->setStretch(3);
+    variablesFrame->setStretch(1);
     variablesFrame->setMinimumSize({0, 82});
     split->add(std::move(variablesFrame));
 
@@ -343,7 +343,7 @@ DebugPanel::DebugPanel(core::Document& doc, core::RunSession& run) : doc_(doc), 
     watchModel_ = std::make_shared<ValueModel>(tr("Watch"));
     auto watchBox = std::make_unique<glw::Widget>();
     watchBox->setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 2.0f));
-    watchBox->setStretch(2);
+    watchBox->setStretch(1);
     watchField_ = &watchBox->add(std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
         .placeholder = tr("Watch: name, name[3].Prop, name[\"key\"], name[1000..1099]  (Enter adds)"),
         .onSubmit = [this](const std::string& text) {

@@ -302,8 +302,13 @@ bool RunSession::attach(std::shared_ptr<fg::AsyncExecutor> ax) {
         dbg->linkFired = [this, gen](const std::string& g, fg::NodeId from, int out, fg::NodeId to) { reportLink(gen, g, from, out, to); };
         fg::Executor* exec = &ex;
         dbg->taskStateChanged = [this, gen, exec](fg::Task& t) {
-            const auto h = exec->handleOf(&t);
             const auto st = t.state();
+            // Attached sessions only show pauses and the outcome of the task
+            // just resumed. A zero-interval timer can finish thousands per frame.
+            const auto followed = awaiting_.load();
+            if (st != fg::TaskState::Paused && !followed) return;
+            const auto h = exec->handleOf(&t);
+            if (st != fg::TaskState::Paused && h != followed) return;
             post(gen, [this, h, st] { onTaskState(h, st); });
         };
         ex.instance().setDebugHooks(dbg);

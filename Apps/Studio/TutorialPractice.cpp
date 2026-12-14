@@ -2,6 +2,7 @@
 #include "TutorialSamples.hpp"
 
 #include <FlowGraph/Compiler.hpp>
+#include <GLWidgets/Widgets/Application.hpp>
 #include <FlowGraph/Json.hpp>
 #include <FlowGraphEditorCore/RunSession.hpp>
 #include <FlowGraphGLEditor/Studio.hpp>
@@ -13,6 +14,7 @@
 #include <map>
 #include <set>
 #include <utility>
+#include <tuple>
 
 namespace flowstudio {
 namespace {
@@ -465,6 +467,199 @@ Practice::GraphNodes Practice::matchNodes(const fg::Graph& expected) const {
     return matched;
 }
 
+}
+
+// Keep the panel tour independent of the current document. A first-time user
+// can explore both workspaces before deciding to edit anything.
+static void addPanelTour(std::vector<PracticeStep>& steps, bool form) {
+    const auto panel = [&](Page page, const char* id, glw::LocalizedText title, glw::LocalizedText text, Demo demo) {
+        steps.push_back({{page, id, std::move(title), std::move(text), std::move(demo)}, {}});
+    };
+    if (form) {
+        panel(Page::Designer, "form-canvas", tr("Build a form"),
+            tr("Designer shows the form as you build it. Logic is where you decide what happens when someone uses it."),
+            {Demo::Click, tr("Form"), tr("Logic")});
+        panel(Page::Designer, "form-palette", tr("Palette"),
+            tr("Drag controls from the Palette onto the form. Add a layout to group controls or to arrange them in rows and columns."),
+            {Demo::Drag, tr("Button"), tr("Form"), tr("Controls")});
+        panel(Page::Designer, "form-inspector", tr("Inspector"),
+            tr("Use the Inspector to select controls and layouts. Drag entries in the tree to rearrange them."),
+            {Demo::Drag, tr("Button"), tr("Layout"), tr("Inspector")});
+        panel(Page::Designer, "form-details", tr("Details"),
+            tr("Select an item to edit its properties in Details. Use Edit Logic next to an event to open its handler."),
+            {Demo::Click, tr("Clicked"), tr("Edit Logic")});
+        panel(Page::Designer, "form-toolbar", tr("Toolbar"),
+            tr("The Designer toolbar opens Preview, selects the root layout or removes the selected item."),
+            {Demo::Key, tr("Preview"), "F5"});
+    }
+    const auto page = form ? Page::FormLogic : Page::Script;
+    if (form) {
+        panel(page, "myScript", tr("Connect controls to Logic"),
+            tr("My Script lists the form's controls. Drag a control into the graph and connect it to the Target pin of a compatible node."),
+            {Demo::Wire, "Label", "Set Text", "Value", "Target"});
+        panel(page, "graph", tr("Work in the graph"),
+            tr("Start a graph with a form or control event. Connect its execution output to the nodes that should run when the event occurs."),
+            {Demo::Wire, "Clicked", "Print String"});
+    } else {
+        panel(page, "graph", tr("Work in the graph"),
+            tr("An event such as Main starts execution. Right-click empty space to add a node, or drag from a pin to find compatible nodes."),
+            {Demo::Search, tr("Right-click"), "Print String"});
+        panel(page, "myScript", tr("My Script"),
+            tr("Use the plus button in My Script to create variables and functions. Drag an item into the graph to use it."),
+            {Demo::Add, tr("Variables"), "Score"});
+    }
+    panel(page, "details", tr("Details"),
+        tr("Select a node to see its properties in Details. Unconnected input pins can take values directly on the node."),
+        {Demo::Edit, "String", "Hello!"});
+    panel(page, "toolbar", tr("Toolbar"),
+        form ? tr("Press F5 or use Preview to run the form. Set a breakpoint in Logic to inspect its execution during Preview.")
+             : tr("Use Run or press F5 to start your script. Watch the execution links light up and read messages in the Output Log."),
+        {Demo::Key, form ? tr("Preview") : tr("Run the script"), "F5"});
+    panel(page, "findResults", tr("Find Results"),
+        tr("Search with Ctrl+F. Open a result to jump to its node, or use Find References to see where a variable or function is used."),
+        {Demo::Key, tr("Find Results"), "Ctrl+F"});
+    panel(page, "compileResults", tr("Compile Results"),
+        tr("Errors and warnings appear here as you edit. Open a message to locate the problem in the graph."),
+        {Demo::Click, tr("Compile Results"), tr("Node")});
+    panel(page, "output", tr("Output Log"),
+        tr("Print String sends messages here while the script runs. Use it to check intermediate values."),
+        {Demo::Click, "Print String", tr("Output Log")});
+    panel(page, "debugger", tr("Debugger"),
+        tr("Set a breakpoint on a node from its context menu. When execution pauses, the Debugger shows the call stack and current values."),
+        {Demo::Watch, tr("Call Stack"), tr("Watch")});
+    panel(page, "profiler", tr("Script Profiler"),
+        tr("View > Panels > Script Profiler opens a chart of execution time. Wider blocks take more time. Select a hotspot to locate its node."),
+        {Demo::Click, tr("Panels"), tr("Script Profiler")});
+    panel(form ? Page::Designer : page, form ? "form-palette" : "myScript", tr("Arrange your panels"),
+        tr("Use View > Panels to show or hide panels. If the tab is hidden, click the small handle on the top edge of the panel. Drag the tab to a docking guide and release."),
+        {Demo::Panels, form ? tr("Palette") : tr("My Script")});
+}
+
+std::vector<Tutorials::PracticeStep> makeIntroduction(glw::Application& app, fged::gl::Studio& editor,
+                                                      const flowgui::Form* form) {
+    auto& doc = editor.document();
+    auto& run = editor.runSession();
+    const auto page = form ? Page::FormLogic : Page::Script;
+    const auto home = form ? Page::Designer : Page::Script;
+    std::vector<PracticeStep> steps;
+    addPanelTour(steps, form != nullptr);
+    auto event = std::make_shared<std::string>("event:Main");
+    // Resolve the nodes again on every check. Editing or undoing can replace the script.
+    const auto connected = [&doc, event](auto test) {
+        for (const auto& graph : doc.script().graphs) {
+            const auto source = std::ranges::find(graph.nodes, *event, &fg::Node::def);
+            if (source == graph.nodes.end()) continue;
+            for (const auto& edge : graph.connections) {
+                if (edge.fromNode != source->id || edge.fromPin != "Then" || edge.toPin != "In") continue;
+                const auto* target = graph.findNode(edge.toNode);
+                if (target && target->def == "util.print" && test(graph, *target)) return true;
+            }
+        }
+        return false;
+    };
+#ifdef FG_STUDIO_FLOWGUI
+    if (form) {
+        auto button = std::make_shared<std::string>();
+        auto existing = std::make_shared<std::set<std::string>>();
+        form->forEachControl([&](const auto& item) {
+            if (item.control()->type == "Button") {
+                existing->insert(item.id);
+                *button = item.id;
+            }
+        });
+        const auto choose = [button, event](const std::string& id) {
+            *button = id;
+            *event = "event:" + id + ".Clicked";
+        };
+        choose(*button);
+        steps.push_back({{home, "form-palette", tr("Build a form"), tr("Drag a Button from Palette onto the form."),
+            {Demo::Drag, tr("Button"), tr("Form"), tr("Controls")}},
+            [form, existing, choose] {
+                bool added = false;
+                form->forEachControl([&](const auto& item) {
+                    if (item.control()->type == "Button" && !existing->contains(item.id)) {
+                        choose(item.id);
+                        added = true;
+                    }
+                });
+                return added;
+            }});
+        steps.push_back({{home, "form-details", tr("Set the display text"),
+            tr("Set Text to '{text}' in Details.").arg("text", "Hello!"), {Demo::Edit, tr("Text"), "Hello!"}},
+            [form, button] { const auto* item = form->find(*button); return item && item->title == "Hello!"; }});
+        steps.push_back({{home, "form-details", tr("Create an event handler"),
+            tr("Select the button. In Details, click Edit Logic beside Clicked."), {Demo::Click, tr("Clicked"), tr("Edit Logic")}},
+            [&doc, event] {
+                return std::ranges::any_of(doc.script().graphs, [&](const auto& graph) {
+                    return std::ranges::find(graph.nodes, *event, &fg::Node::def) != graph.nodes.end();
+                });
+            }});
+        steps.push_back({{page, "graph", tr("Respond to events"),
+            tr("Drag from the white output of Clicked to empty space. Choose Print String under Utilities."),
+            {Demo::Wire, "Clicked", "Print String"}},
+            [connected] { return connected([](const auto&, const auto&) { return true; }); }});
+    }
+#endif
+    steps.push_back({{page, "graph", tr("Edit a node"),
+        tr("On Print String, click the String input, type Hello! and press Enter."),
+        {Demo::Edit, "String", "Hello!"}},
+        [connected] {
+            return connected([](const auto&, const fg::Node& node) {
+                const auto value = node.defaults.find("String");
+                return value != node.defaults.end() && value->second.isString() && value->second.str() == "Hello!";
+            });
+        }});
+    if (form) {
+        struct Preview {
+            fged::core::RunSession& session;
+            int connection = 0;
+            bool clicked = false;
+            explicit Preview(fged::core::RunSession& session) : session(session) {}
+            ~Preview() { session.linkFired.disconnect(connection); }
+        };
+        auto preview = std::make_shared<Preview>(run);
+        preview->connection = run.linkFired.connect([weak = std::weak_ptr(preview), connected](const auto& name, int, int, int to) {
+            if (const auto state = weak.lock(); state && !state->clicked) {
+                state->clicked = connected([&](const auto& graph, const auto& node) { return graph.name == name && node.id == to; });
+            }
+        });
+        steps.push_back({{page, "toolbar", tr("Preview and debug the form"),
+            tr("Press F5 to open Preview. Click Hello! in the preview window, then close it."),
+            {Demo::Click, tr("Preview"), "Hello!"}},
+            [&run, preview] { return run.isAttached() || preview->clicked; }});
+        steps.push_back({{page, "output", tr("Output Log"),
+            tr("Click Hello! in Preview and check the Output Log. Close Preview to continue."),
+            {Demo::Click, "Hello!", tr("Output Log")}},
+            [&run, preview] { return preview->clicked && !run.isAttached(); }});
+    } else {
+        steps.push_back({{page, "myScript", tr("Create a variable"),
+            tr("Click + on Variables in My Script and name the new variable {name}.").arg("name", "Score"),
+            {Demo::Add, tr("Variables"), "Score"}}, [&doc] { return doc.script().findVariable("Score") != nullptr; }});
+        steps.push_back({{page, "graph", tr("Set a breakpoint"),
+            tr("Select Print String and press F9. A breakpoint marker appears on the node."),
+            {Demo::Key, "Print String", "F9"}},
+            [connected, &doc] {
+                return connected([&doc](const auto& graph, const auto& node) {
+                    return doc.debugger().hasBreakpoint(graph.name, node.id);
+                });
+            }});
+        steps.push_back({{page, "toolbar", tr("Stop at the breakpoint"),
+            tr("Press F5. Execution will pause at the breakpoint."), {Demo::Key, tr("Run the script"), "F5"}},
+            [&run] { return run.state() == RunState::Paused; }});
+        steps.push_back({{page, "debugger", tr("Continue execution"),
+            tr("Press F5 to continue until the script finishes."), {Demo::Key, tr("Continue execution"), "F5"}},
+            [&run] { return !run.isActive(); }});
+    }
+    auto appearance = [&app] { return std::tuple{app.style(), app.colorScheme(), app.followsSystemColors()}; };
+    auto before = std::make_shared<decltype(appearance())>(appearance());
+    steps.push_back({{home, "", tr("Change the theme"),
+        tr("Open View > Colors or View > Style and choose a different option. You can switch back at any time."),
+        {Demo::Click, tr("View"), tr("Colors")}},
+        [appearance, before] { return appearance() != *before; }, [appearance, before] { *before = appearance(); }});
+    steps.push_back({{home, "", tr("Tutorial Samples"),
+        tr("Help > Tutorial Samples offers five guided projects. Each exercise waits for you to complete the step."),
+        {Demo::Click, tr("Tutorial Samples"), "Click Counter"}}, {}});
+    return steps;
 }
 
 std::vector<Tutorials::PracticeStep> makePractice(const TutorialSample& sample, fged::gl::Studio& editor,

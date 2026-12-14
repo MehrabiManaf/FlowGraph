@@ -167,7 +167,7 @@ private:
     fg::DebugHooks* previousHooks_ = nullptr;                    // what the attached executor used before we took it over
     std::shared_ptr<fg::LogHandler> previousLog_;
     std::deque<fg::AsyncExecutor::Handle> pausedQueue_;          // attached: the other tasks that are stopped (handle_ is shown)
-    fg::AsyncExecutor::Handle awaiting_ = 0;                     // attached: the task resumed; its next stop or its end comes next
+    std::atomic<fg::AsyncExecutor::Handle> awaiting_{0};                     // attached: the task resumed; its next stop or its end comes next
     fg::AsyncExecutor::Handle handle_ = 0;
     uint64_t generation_ = 0;          // callbacks of an older executor are ignored
     RunState state_ = RunState::Idle;

@@ -9,6 +9,9 @@
 #include <GLWidgets/Widgets/Theme.hpp>
 
 #include <cstdint>
+#include <functional>
+#include <optional>
+#include <string_view>
 #include <string>
 
 namespace glw::paint {
@@ -71,8 +74,8 @@ void drawExecGlyph(glw::paint::Painter& p, glw::Point center, glw::Color color, 
 
 // The text of an input's value, as its box shows it (empty for a bool: a check box shows it).
 std::string defaultText(const fg::CompiledPin& pin);
-// What is typed into the box of a value of `type`: a value of that type (a number that is no number: 0; bytes as hex,
-// "48 65 6C"; an enum by its name, shown or English, or its number).
-fg::Value parseValue(const fg::TypeDesc* type, const std::string& text);
+// Accept incomplete numeric prefixes while typing, but never commit them.
+std::function<bool(std::string_view)> typedAccepts(const fg::TypeDesc* type);
+std::optional<fg::Value> parseValue(const fg::TypeDesc* type, const std::string& text);
 
 } // namespace fged::gl

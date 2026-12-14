@@ -146,7 +146,14 @@ class StudioProjects {
 public:
     StudioProjects(glw::Application& app, std::string plugins, bool offerTutorials)
         : app_(app), plugins_(std::move(plugins)), browser_(app, formsAvailable),
-          tutorials_(app, [this](auto page, std::string_view panel, bool reveal) { return tutorialLocation(page, panel, reveal); }),
+          tutorials_(app, [this](auto page, std::string_view panel, bool reveal) { return tutorialLocation(page, panel, reveal); },
+              [this](bool form) -> std::vector<flowstudio::Tutorials::PracticeStep> {
+#ifdef FG_STUDIO_FLOWGUI
+                  if (form && form_) return flowstudio::makeIntroduction(app_, form_->logic(), &form_->form());
+#endif
+                  if (!form && script_) return flowstudio::makeIntroduction(app_, *script_, nullptr);
+                  return {};
+              }),
           offerTutorials_(offerTutorials) {}
 
     fged::gl::Studio& open(flowstudio::ProjectType type, const std::string& path, bool introduction = true) {
@@ -272,12 +279,20 @@ private:
         }
 #ifdef FG_STUDIO_FLOWGUI
         else if (page != Page::Script && form_) {
-            area = form_->tutorialArea(page == Page::Designer, reveal);
+            area = form_->tutorialArea(page == Page::Designer, reveal, panel);
             if (page == Page::FormLogic) editor = &form_->logic();
         }
 #endif
         if (!area) return {};
-        if (panel == "graph" && editor) return {area, editor->tutorialGraph()};
+        if (panel.empty()) return {area, nullptr};
+        if (panel == "form-canvas") return {area, area->center()};
+        if (panel == "graph" && editor) {
+            auto* graph = editor->tutorialGraph();
+            return {area, graph ? graph : area->center()};
+        }
+        // Opening the profiler starts collection. Explain the menu without
+        // changing the user's profiling state.
+        if (panel == "profiler" && !area->tabsOf(panel)) return {area, nullptr};
         if (reveal && editor) {
             if (panel == "myScript") editor->revealTutorialPanel("details");
             editor->revealTutorialPanel(panel);

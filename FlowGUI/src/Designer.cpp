@@ -598,6 +598,58 @@ private:
     std::function<void()> select_;
 };
 
+// An incomplete value remains editable, but never looks like a saved one.
+class PropertyEdit : public glw::LineEdit {
+public:
+    using Parse = std::function<std::optional<fg::Json>(const std::string&)>;
+    PropertyEdit(std::string initial, Parse parse, std::function<void(fg::Json)> apply, bool live = true)
+        : accepted_(std::move(initial)), parse_(std::move(parse)), apply_(std::move(apply)) {
+        setText(accepted_);
+        setOnChanged([this, live](const auto&) { validate(live); });
+        setOnSubmit([this](const auto&) { if (!validate(true)) selectAll(); });
+    }
+private:
+    bool validate(bool commit) {
+        auto value = parse_(text());
+        invalid_ = !value && text() != accepted_;
+        invalidatePaint();
+        if (value && commit && text() != accepted_) {
+            accepted_ = text();
+            apply_(std::move(*value));
+        }
+        return !invalid_;
+    }
+    void onFocusChanged(bool focused) override {
+        glw::LineEdit::onFocusChanged(focused);
+        if (!focused && text() != accepted_ && !validate(true)) {
+            invalid_ = false;
+            setText(accepted_);
+        }
+    }
+    void paint(glw::PaintContext& context) override {
+        glw::LineEdit::paint(context);
+        if (invalid_) context.painter.strokeRoundedRect({1, 1, size().width - 2, size().height - 2},
+            style().cornerRadius, 2, context.ui.theme.textEdit.error);
+    }
+    std::string accepted_;
+    Parse parse_;
+    std::function<void(fg::Json)> apply_;
+    bool invalid_ = false;
+};
+
+// A prefix may name another action. Validate while typing and commit the whole key.
+class KeyEdit final : public PropertyEdit {
+public:
+    KeyEdit(std::string initial, std::function<bool(const std::string&)> available, std::function<void(fg::Json)> apply)
+        : PropertyEdit(std::move(initial), [available = std::move(available)](const std::string& key) -> std::optional<fg::Json> {
+            if (key.find_first_not_of(" \t") == std::string::npos || key.find_first_of("\x1d\x1e\x1f") != std::string::npos ||
+                !available(key)) return {};
+            return fg::Json(key);
+        }, std::move(apply), false) {
+        setToolTip(tr("Enter a unique, non-empty key."));
+    }
+};
+
 class PropertyGrid final : public glw::Widget {
 public:
     explicit PropertyGrid(std::vector<glw::GridColumn> columns = {{.stretch = 1, .minimum = 99}, {.stretch = 1.2f, .minimum = 122}},
@@ -1358,29 +1410,24 @@ private:
             const bool color = std::string_view(field.key) == "color";
             const bool values = std::string_view(field.key) == "values";
             const bool categories = std::string_view(field.key) == "categories";
-            const bool key = std::string_view(field.key) == "id";
             auto text = current.asString();
             if ((values || categories) && current.isArray()) {
                 text = current.dump(0);
                 text = text.substr(1, text.size() - 2);
             }
-            auto editor = std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
-                .text = std::move(text), .placeholder = color ? glw::LocalizedText("#RRGGBB") :
-                    values ? glw::LocalizedText("1, 2, 3") : categories ? tr("\"First\", \"Second\"") : glw::LocalizedText{},
-                .onChanged = [apply, color, values, categories, key, chartColor](const std::string& text) {
-                    if (key) return;
-                    if (color && !validColor(text, chartColor)) return;
-                    if (values || categories) {
-                        fg::Json array;
-                        try { array = fg::Json::parse("[" + text + "]"); } catch (const std::exception&) { return; }
-                        if (std::ranges::any_of(array.items(), [categories](const fg::Json& value) {
-                            return categories ? !value.isString() : !value.isNumber() || !std::isfinite(value.asFloat());
-                        })) return;
-                        apply(std::move(array));
-                    } else apply(text);
-                },
-                .onSubmit = [apply, key](const std::string& text) { if (key) apply(text); }
-            });
+            const auto parse = [color, values, categories, chartColor](const std::string& input) -> std::optional<fg::Json> {
+                if (color && !validColor(input, chartColor)) return {};
+                if (!values && !categories) return fg::Json(input);
+                fg::Json array;
+                try { array = fg::Json::parse("[" + input + "]"); } catch (const std::exception&) { return {}; }
+                if (std::ranges::any_of(array.items(), [categories](const fg::Json& value) {
+                    return categories ? !value.isString() : !value.isNumber() || !std::isfinite(value.asFloat());
+                })) return {};
+                return array;
+            };
+            auto editor = std::make_unique<PropertyEdit>(std::move(text), parse, std::move(apply));
+            editor->setPlaceholder(color ? glw::LocalizedText("#RRGGBB") :
+                values ? glw::LocalizedText("1, 2, 3") : categories ? tr("\"First\", \"Second\"") : glw::LocalizedText{});
             if (color && chartColor)
                 editor->setToolTip(tr("Use #RRGGBB or a palette index such as theme:0. Leave empty for automatic color."));
             body.addRow(label, std::move(editor));
@@ -1748,7 +1795,10 @@ private:
             iconField(fields, row["icon"], [edit](fg::Json icon) { edit("icon", std::move(icon)); });
         }
         if (kind == "action") {
-            field({"id", "Key", ""});
+            fields.addRow(tr("Key"), std::make_unique<KeyEdit>(row["id"].asString(), [this, id](const auto& key) {
+                const auto* item = form_.find(id);
+                return item && !hasMenuKey(menuRows(*item), key);
+            }, [edit](fg::Json value) { edit("id", std::move(value)); }));
             field({"checkable", "Checkable", false});
             if (row["checkable"].asBool()) field({"checked", "Initially checked", false});
             return;
@@ -1865,11 +1915,20 @@ private:
                 if (key == "id" || key == "parent") refreshItemDetails(id);
                 else refreshLater();
             };
-            propertyField(fields, {"id", "Key", ""}, row["id"], [change](fg::Json value) { change("id", std::move(value)); });
+            fields.addRow(tr("Key"), rowKey(item, rows.key, row, [change](fg::Json value) { change("id", std::move(value)); }));
             propertyField(fields, {"label", "Label", ""}, row["label"], [change](fg::Json value) { change("label", std::move(value)); });
             if (rows.parent)
                 selectParentField(fields, data, row, rows.parent, [change](fg::Json value) { change("parent", std::move(value)); });
         }
+    }
+
+    std::unique_ptr<KeyEdit> rowKey(const FormItem& item, const char* rows, const fg::Json& row,
+                                    std::function<void(fg::Json)> apply) {
+        return std::make_unique<KeyEdit>(row["id"].asString(), [this, id = item.id, rows](const auto& key) {
+            const auto* current = form_.find(id);
+            return current && std::ranges::none_of(current->control()->properties[rows].items(),
+                [&](const fg::Json& entry) { return entry["id"].asString() == key; });
+        }, std::move(apply));
     }
 
     void dataFields(glw::Widget& body, const FormItem& item, ChartRows rows) {
@@ -1910,7 +1969,7 @@ private:
                     [change, column = field.key](fg::Json value) { change(column, std::move(value)); },
                     item.control()->type != "BarChart");
             };
-            add({"id", "Key", ""});
+            fields.addRow(tr("Key"), rowKey(item, key, row, [change](fg::Json value) { change("id", std::move(value)); }));
             add({"label", "Label", ""});
             if (rows.parent) {
                 add({"value", "Value", 1.0, {}, 0, 1e12});

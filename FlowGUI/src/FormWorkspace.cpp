@@ -265,9 +265,10 @@ public:
     DocumentPage& logic() const { return *logic_; }
     fged::gl::Studio& editor() const { return *editor_; }
     const Form& form() const { return form_; }
-    glw::DockArea* tutorialArea(bool designer, bool reveal) {
+    glw::DockArea* tutorialArea(bool designer, bool reveal, std::string_view panel) {
         auto* page = designer ? designer_ : logic_;
         if (reveal && page && page->tabs() && page->tabs()->active() != page->index()) activate(*page);
+        if (designer && reveal) revealDesignerPanel(std::string(panel));
         return designer ? designerArea_ : editor_->tutorialArea();
     }
     void refreshWindowActions() {
@@ -324,16 +325,20 @@ public:
     }
 
 private:
+    void revealDesignerPanel(const std::string& id) {
+        if (auto panel = hiddenDesignerPanels_.extract(id); !panel.empty()) {
+            designerArea_->reopenPanel(std::move(panel.mapped()));
+            if (id == "form-toolbar") restoreDesignerToolbar();
+            designerPanelActions_.at(id)->setChecked(true);
+        }
+    }
+
     void makeDesignerPanelActions() {
         for (const auto& tool : designerTools) {
             const std::string id = tool.id;
             auto toggle = std::make_shared<glw::Action>(tr(tool.title), [this, id] {
                 if (designerArea_->tabsOf(id)) designerArea_->closePanel(id);
-                else if (auto panel = hiddenDesignerPanels_.extract(id); !panel.empty()) {
-                    designerArea_->reopenPanel(std::move(panel.mapped()));
-                    if (id == "form-toolbar") restoreDesignerToolbar();
-                    designerPanelActions_.at(id)->setChecked(true);
-                }
+                else revealDesignerPanel(id);
             });
             toggle->setCheckable(true);
             toggle->setChecked(true);
@@ -626,7 +631,7 @@ public:
     glw::Window& window() const { return *document_->designer().window(); }
     fged::gl::Studio& logic() const { return document_->editor(); }
     const Form& form() const { return document_->form(); }
-    glw::DockArea* tutorialArea(bool designer, bool reveal) { return document_->tutorialArea(designer, reveal); }
+    glw::DockArea* tutorialArea(bool designer, bool reveal, std::string_view panel) { return document_->tutorialArea(designer, reveal, panel); }
     void whenReadyToLeave(Continuation then) {
         whenSaved([this, then = std::move(then)] {
             saveWindow();
@@ -828,6 +833,6 @@ FormWorkspace::~FormWorkspace() = default;
 glw::Window& FormWorkspace::window() const { return impl_->window(); }
 fged::gl::Studio& FormWorkspace::logic() const { return impl_->logic(); }
 const Form& FormWorkspace::form() const { return impl_->form(); }
-glw::DockArea* FormWorkspace::tutorialArea(bool designer, bool reveal) { return impl_->tutorialArea(designer, reveal); }
+glw::DockArea* FormWorkspace::tutorialArea(bool designer, bool reveal, std::string_view panel) { return impl_->tutorialArea(designer, reveal, panel); }
 void FormWorkspace::whenReadyToLeave(std::function<void()> then) { impl_->whenReadyToLeave(std::move(then)); }
 }

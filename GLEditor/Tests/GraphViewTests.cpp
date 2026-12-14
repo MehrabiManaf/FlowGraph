@@ -372,6 +372,13 @@ TEST(theBoxOfANumberTakesOnlyANumber) {
     e.key(Key::Enter);
     e.root.layout();
     CHECK(e.node(loop).defaults.at("Last").toInt() == -125);
+    for (const auto* invalid : {"9999999999999999999", "-9223372036854775809", "-"}) {
+        e.click(e.value(loop, "Last"));
+        e.type(invalid);
+        e.key(Key::Enter);
+        e.root.layout();
+        CHECK(e.node(loop).defaults.at("Last").toInt() == -125);
+    }
 }
 
 // Spaces typed at the end of a value widen its box, as other letters do (a text's layout leaves them out of its size).
@@ -894,6 +901,10 @@ TEST(detailsEditAVariable) {
     d.type("default", "2.5");
     CHECK(d.doc->script().findVariable("Speed")->category == "Movement");
     CHECK(d.doc->script().findVariable("Speed")->def.toFloat() == 2.5);
+    for (const auto* invalid : {"invalid", "1.3e", "1e500", "nan"}) {
+        d.type("default", invalid);
+        CHECK(d.doc->script().findVariable("Speed")->def.toFloat() == 2.5);
+    }
     d.type("name", "Velocity");
     CHECK(d.doc->script().findVariable("Velocity") && d.panel->mode() == fged::gl::DetailsPanel::Mode::Variable);
     CHECK(d.panel->field("name") && static_cast<glw::LineEdit*>(d.panel->field("name"))->text() == "Velocity");
@@ -1136,7 +1147,9 @@ TEST(debuggerPaneSizesSurviveReopening) {
     fged::core::Document doc(rt);
     PumpedThread ui;
     fged::core::RunSession run(doc, ui);
-    glw::Settings settings;
+    const auto path = "debugger-split-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json";
+    glw::Settings settings(path);
+    CHECK(settings.load());
     Host host;
     glw::UiRoot root{context(), &host};
     root.setSize({400, 700});
@@ -1148,8 +1161,23 @@ TEST(debuggerPaneSizesSurviveReopening) {
         root.layout();
         return view;
     };
-    auto& panel = open();
+    const auto& defaults = open().children().front()->children();
+    CHECK(std::abs(defaults[0]->size().height - defaults[1]->size().height) < 1);
+    CHECK(std::abs(defaults[0]->size().height - defaults[2]->size().height) < 1);
+    root.takeContent();
+    settings.setNumber("debugger.stack", 1);
+    settings.setNumber("debugger.variables", 3);
+    settings.setNumber("debugger.watches", 2);
+    const auto reopen = [&]() -> fged::gl::DebugPanel& {
+        CHECK(settings.save());
+        settings = glw::Settings(path);
+        CHECK(settings.load());
+        return open();
+    };
+    auto& panel = reopen();
     const auto& panes = panel.children().front()->children();
+    CHECK(std::abs(panes[1]->size().height - 3 * panes[0]->size().height) < 2);
+    CHECK(std::abs(panes[2]->size().height - 2 * panes[0]->size().height) < 2);
     const auto drag = [&](int i, float dy) {
         const float top = panes[i]->mapToRoot({0, panes[i]->size().height}).y;
         const float bottom = panes[i + 1]->mapToRoot({0, 0}).y;
@@ -1167,7 +1195,8 @@ TEST(debuggerPaneSizesSurviveReopening) {
     CHECK(stack > initial + 35);
     panel.saveSplit(settings);
     root.takeContent();
-    const auto& reopened = open().children().front()->children();
+    const auto& reopened = reopen().children().front()->children();
+    std::filesystem::remove(path);
     CHECK(std::abs(reopened[0]->size().height - stack) < 1);
     CHECK(std::abs(reopened[2]->size().height - watches) < 1);
 }

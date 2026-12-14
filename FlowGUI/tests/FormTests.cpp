@@ -276,6 +276,8 @@ void checkSetSlice() {
         graph.connections.push_back({target, "Value", slice.id, "Target"});
         previous = slice.id;
     };
+    set({"Cat1"}, 3);
+    set({"primary"}, 5);
     set({"Cat1"}, 20);
     set({"Cat1", "Shared"}, 5);
     set({"Cat2", "Shared"}, 8);
@@ -292,10 +294,11 @@ void checkSetSlice() {
     auto view = makeFormView(form, {}, {}, queue.dispatcher(), &executor);
     auto& pie = dynamic_cast<glw::PieChart&>(*view->children().front());
     executor.lock()->postEvent("Form.Opened");
+    check(executor.lock()->waitIdle(2000), "slice writes must not wait for the UI");
     queue.applyNext();
-    check(pie.sliceCount() == 1 && pie.slice(0).id == "primary" && pie.slice(0).value == 20 && pie.slice(0).color,
+    check(pie.sliceCount() == 2 && pie.slice(0).id == "primary" && pie.slice(0).value == 20 && pie.slice(0).color,
           "Set Slice must update a root slice by name and keep its original identity and color");
-    for (int i = 0; i < 5; ++i) queue.applyNext();
+    queue.applyNext(); // The legacy command is a separate operation.
     check(pie.sliceCount() == 3 && pie.slice(0).children.size() == 1 && pie.slice(0).children[0].value == 12 &&
           pie.slice(1).children.size() == 2 && pie.slice(1).children[0].value == 8 &&
           pie.slice(1).children[1].children.size() == 1 && pie.slice(1).children[1].children[0].value == 3 &&
@@ -365,7 +368,8 @@ void checkTreeMap() {
     auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &executor);
     auto& tree = dynamic_cast<glw::TreeMap&>(*view->children().front());
     executor.lock()->postEvent("Form.Opened");
-    for (int i = 0; i < 4; ++i) queue.applyNext();
+    check(executor.lock()->waitIdle(2000), "tile writes must not wait for the UI");
+    for (int i = 0; i < 3; ++i) queue.applyNext();
     const auto& branches = tree.root().children;
     check(branches.size() == 3 && branches[0].children.size() == 1 && branches[0].children[0].value == 9 &&
           branches[0].children[0].color == tree.style().series[1] &&
@@ -892,6 +896,48 @@ void checkFormTimers() {
           "stopping a repeating timer must leave no future timeouts and a one-shot timer must fire once");
 }
 
+void checkZeroIntervalChart() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {{.id = "Map", .content = Control{"TreeMap"}}, {.id = "Pie", .content = Control{"PieChart"}},
+                       {.id = "Counter", .content = Control{"Label"}}};
+    form.timers.push_back({.id = "Pulse", .intervalMs = 0, .startOnOpen = true});
+    auto& graph = form.logic.addEventGraph();
+    const auto tick = graph.addNode("event:Timer.Pulse.Timeout").id;
+    const auto target = graph.addNode("hostvar:Map").id;
+    auto& tile = graph.addNode("m:FormTreeMap.Set Tile Value");
+    tile.defaults = {{"Level 1", "Live"}, {"Value", 7.0}};
+    const auto update = tile.id;
+    const auto second = graph.addNode("hostvar:Pie").id;
+    auto& slice = graph.addNode("m:FormPieChart.Set Slice");
+    slice.defaults = {{"Level 1", "Live"}, {"Value", 9.0}};
+    const auto pieUpdate = slice.id;
+    const auto label = graph.addNode("hostvar:Counter").id;
+    auto& text = graph.addNode("m:FormLabel.Set Text");
+    text.defaults["Text"] = "tick";
+    graph.connections = {{tick, "Then", update, "In"}, {target, "Value", update, "Target"},
+                         {update, "Then", pieUpdate, "In"}, {second, "Value", pieUpdate, "Target"},
+                         {pieUpdate, "Then", text.id, "In"}, {label, "Value", text.id, "Target"}};
+    UiQueue queue;
+    FormTestRoot root;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(form, {}, {}, queue.dispatcher(), &worker);
+    const auto& tree = dynamic_cast<const glw::TreeMap&>(*view->children().front());
+    const auto& pie = dynamic_cast<const glw::PieChart&>(*view->children()[1]);
+    const auto& counter = dynamic_cast<const glw::Label&>(*view->children().back());
+    root.mount(std::move(view));
+    queue.applyNext();
+    const auto executor = worker.lock();
+    for (int i = 0; i < 100; ++i) check(executor->inspect([](fg::Executor&) {}), "timer must permit inspection");
+    executor->stopEventTimers();
+    check(executor->inspect([](fg::Executor&) {}), "timer must stop while UI is busy");
+    queue.applyNext();
+    queue.applyNext();
+    queue.applyNext();
+    check(queue.empty() && counter.text().source == "tick" && !tree.root().children.empty() && tree.root().children.back().value == 7.0 &&
+          pie.sliceCount() && pie.slice(pie.sliceCount() - 1).value == 9.0, "zero interval writes should share a UI frame");
+}
+
 void checkLiveCharts(const std::string& path) {
     using namespace flowgui;
     auto form = Form::load(path, standardControls());
@@ -1105,6 +1151,7 @@ int main(int argc, char** argv) {
         checkChartDecorationAndColors();
         checkChartGetters();
         checkFormTimers();
+        checkZeroIntervalChart();
         checkLiveCharts(argv[6]);
         checkEventsHistory(argv[7]);
         checkInputAndDataControls();
