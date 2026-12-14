@@ -1,23 +1,22 @@
 # Embedding FlowGraph
 
-How to run scripts in your application, give them your classes, functions and events, and embed the script editor (the Qt
-editor library, `FlowGraph::ScriptEditor`).
+Use the runtime to execute scripts in your application. Add a GLWidgets or Qt editor when users need to create, edit and debug those scripts inside the application.
 
 ## Building against FlowGraph
 
-```
-cmake --install build/Release --prefix C:/FlowGraph --component FlowGraph
-```
-installs the libraries, their headers, `flow` / `flowstudio` (with the FileSystem plugin in `bin/plugins`) and a CMake package.
-A host project then only needs
+For the runtime, point `CMAKE_PREFIX_PATH` at the extracted release package or the installation prefix of your source build.
+
 ```cmake
-find_package(FlowGraph 0.6 REQUIRED COMPONENTS ScriptEditor)        # ScriptEditor is optional (it needs Qt 6)
+find_package(FlowGraph 0.7 REQUIRED)
+target_link_libraries(myapp PRIVATE FlowGraph::Core)
+```
+
+The binary release includes the runtime SDK. For editor integration, build FlowGraph from source. The GLWidgets editor is a target in the source tree. For Qt, build with `FG_BUILD_EDITOR=ON` and `FG_SHARED=ON` and install with `cmake --install build/windows-release --prefix C:/FlowGraph --component FlowGraph` (adjust the build and installation paths for your platform). The installed CMake package can then provide the Qt editor.
+
+```cmake
+find_package(FlowGraph 0.7 REQUIRED COMPONENTS ScriptEditor)
 target_link_libraries(myapp PRIVATE FlowGraph::Core FlowGraph::ScriptEditor)
 ```
-with `CMAKE_PREFIX_PATH` pointing at the prefix (and at Qt). The editor library is built when Qt 6 is found
-(`FG_BUILD_EDITOR`: `AUTO`, `ON` or `OFF`) and installed when it is built as a shared library (`FG_SHARED`, the default). The SDK
-in the release packages is the runtime's only: an application that embeds the editor builds FlowGraph from the sources, with
-the Qt it uses itself.
 
 ## The runtime
 
@@ -156,9 +155,20 @@ debugger holds the others up.
 
 ## Embedding the script editor
 
-The editor to embed is the Qt editor library, `FlowGraph::ScriptEditor` (`Editor/`, Qt 6 widgets): a Qt application creates it
-and gives it an `EditorHost`. It does what FlowGraph Studio does - `flowstudio` itself is built on GLWidgets (`GLEditor/`), which
-is not offered as a library.
+### GLWidgets
+
+Build with `FG_BUILD_GLEDITOR=ON` and link your application to `FlowGraphGLEditor`. Include `<FlowGraphGLEditor/Studio.hpp>`. The [message table example](https://github.com/MehrabiManaf/FlowGraph/blob/master/Examples/Embedded/GLWidgets/MessageTables.cpp) demonstrates the host callbacks.
+
+1. Register your application's events and types on the same `fg::Runtime` used by the editor and executor.
+2. Set `fged::gl::StudioOptions::embedded` to an `fged::gl::EmbeddedHost`. Its `page` can point to an attached empty vertical container in the host window. Keep the page, application and runtime alive for the editor's lifetime.
+3. Supply `applyScript` to accept and install a saved graph. Return an empty string on success or an explanation on failure. Supply `debugTarget` to return the host's current `std::shared_ptr<fg::AsyncExecutor>` for Attach.
+4. Construct `fged::gl::Studio` with the application, runtime and options. Use `document().setScript(...)` to show the host's document. The host continues to own persistence and execution.
+
+In a build with examples enabled, run `embedded_example_gl --load Examples/Embedded/Scripts/list.flow` from the source root and choose **Edit Script**. The graph reacts to the host's incoming messages and adds rows to a table.
+
+### Qt 6
+
+A Qt application creates `fged::ScriptEditor` with an `EditorHost` that supplies the runtime and editing policy.
 
 ```cpp
 class MyHost : public fged::EditorHost {

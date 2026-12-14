@@ -1,40 +1,54 @@
 # FlowGraph
 
-**Visual scripting for C++ applications**, in the style of Unreal's Blueprints. Users build scripts as node graphs in an
-editor and debug them step by step; your application runs them in a small interpreter, and they call your own C++ classes.
+**FlowGraph is an embeddable C++20 visual scripting system.** Run node graphs inside your application with the runtime library, or embed the graph editor too so users can build and debug scripts in your UI.
 
-![FizzBuzz running in flowstudio: each link lights up when the execution takes it](Docs/Images/flowstudio.gif)
+**FlowStudio** is the desktop editor for command-line scripts and graphical forms. Connect nodes, run the graph and follow the highlighted links as each step executes.
 
-* **Made to be embedded.** The runtime is a C++20 library with no Qt in it: load, check and run scripts, make your classes,
-  functions and events available to them. Scripts can also run on a worker thread, so your application never waits for them.
-* **A real debugger.** Breakpoints, step over / into / out, the call stack, the script's variables and watches, values shown
-  when you hover a pin - also on a script your application is running right now.
-* **Ready to use on its own.** `flow script.flow` runs a script from the command line, like `python script.py`; `flowstudio`
-  (FlowGraph Studio) edits, runs and debugs it.
-* **Scripts have their own data.** Functions with parameters by value, by reference or const; local variables; arrays and
-  maps; **structs** the script declares (a `Contact` with a `Name`, an `Age` and a `Home` that is a `Point`); **bytes** for
-  binary data; and the classes and enums of your application.
-* **Safe with scripts users write.** Every script is checked against what the application provides before it runs. Limits keep a
-  script you do not trust from running away, and a changed script can be reloaded while the application runs.
-* **Extensible.** Plugins add classes, functions, enums and nodes; a plugin built for another version is refused, not run.
-  The **FileSystem** plugin comes with it: open, read and write files (text or binary); copy, move, list and delete files
-  and folders.
-* **In 10 languages.** The editor speaks English, Persian, Chinese, Spanish, German, Japanese, Portuguese, French, Russian and
-  Korean (most of them machine translations: reviews are welcome). It comes in five color schemes and seven styles.
+[Download for Windows or Linux](https://github.com/MehrabiManaf/FlowGraph/releases/latest) · [FlowGUI guide](FlowGUI/README.md) · [Scripting guide](Docs/Scripting.md) · [Node reference](Docs/NodeReference.md) · [Embed FlowGraph](#embed-flowgraph-in-your-application)
 
-![The debugger paused in a loop: the call stack and the script's variables](Docs/Images/debugger.png)
+![FlowStudio running hello.flow, highlighting each link as the loop counts to five in the Output Log](Docs/Images/flowstudio.gif)
 
 ## Try it
 
-Download the package for Windows or Linux from [Releases](https://github.com/MehrabiManaf/FlowGraph/releases) and unzip it. Start
-`bin/flowstudio`, open `examples/fizzbuzz.flow` (*File > Open*) and press **F5**: *Debug > Execution Speed* slows the run down
-so you can follow it. In a terminal, `bin/flow examples/fizzbuzz.flow` runs the same script without the editor. The other
-examples show functions and containers (`inventory.flow`), structs (`contacts.flow`), files (`files.flow`) and bytes
-(`bytes.flow`).
+Extract the [latest release](https://github.com/MehrabiManaf/FlowGraph/releases/latest) and start `bin/flowstudio`. The Project Browser lets you start a **Flow Script** or a **FlowGUI Form**, open an existing project, or choose a guided sample.
 
-On Linux the package runs on distributions with glibc 2.28 or newer: RHEL / CentOS / Alma / Rocky 8 and 9, Debian 10, Ubuntu
-20.04 and newer. `flowstudio` uses the system's X11 or Wayland and draws with Vulkan (the graphics driver's, or Mesa's); on
-Windows it draws with Direct3D 12. `flow` needs none of them.
+| What you want to do | Open in FlowStudio | Run from the extracted folder |
+|---|---|---|
+| Watch a live dashboard | `examples/Charts.flowui` | `bin/flowgui examples/Charts.flowui` |
+| Follow a loop through its branches | `examples/fizzbuzz.flow` | `bin/flow examples/fizzbuzz.flow` |
+| Explore arrays, maps and functions | `examples/inventory.flow` | `bin/flow examples/inventory.flow` |
+
+Press **F5** to run a script or preview a form. In a source checkout, the scripts live in `Examples/Scripts/` and the forms in `FlowGUI/examples/`.
+
+The x64 packages target Windows 10 or later and Linux with glibc 2.28 or newer. FlowStudio and FlowGUI use Direct3D 12 on Windows or Vulkan on Linux with X11 or Wayland. GLWidgets also provides an OpenGL fallback. The command-line runner `flow` works without a graphics device.
+
+## FlowGUI in 0.7.0
+
+**Form Designer** and **Logic** share one workspace. A `.flowui` file stores the widget tree, properties, timers and event graphs. Preview runs the form with the debugger attached. The standalone `flowgui` runner opens the same file independently.
+
+![FlowStudio Form Designer with the Charts dashboard, its widget tree and the Telemetry timer](Docs/Images/designer.png)
+
+Open `examples/Charts.flowui` and press **F5**. A timer updates the dashboard every 250 ms. Toggle **Live updates**, move a chart to a different dock, or change the timer interval in the root layout's **Details** panel.
+
+![The Charts example running in flowgui with a line chart, pie chart, treemap and stacked bars](Docs/Images/charts.png)
+
+## Learn in FlowStudio
+
+**Help → Tutorials** starts a tour of the panels in the current workspace. Finish the tour or start a short exercise. **Help → Tutorial Samples** opens five projects that wait for you to complete each step.
+
+| Project | What you practice |
+|---|---|
+| Dice Roller | Create a function and roll a die with a chosen number of sides. |
+| Gem Vault | Store gems in a map and inspect a key in Watch. |
+| Click Counter | Connect a button to a counter and update a label. |
+| Ticket Booth | Arrange controls in rows and columns and calculate a total. |
+| Wave Monitor | Use a timer to feed a live line chart. |
+
+## Debug a graph
+
+Click a node and press **F9** to set a breakpoint. Press **F5** to run, inspect the call stack, variables and watches, and step into a function. Hover over a pin to see its value. In a form, Preview connects to the same debugger.
+
+![FlowStudio paused at a breakpoint with the current node, call stack and variables visible](Docs/Images/debugger.png)
 
 ### Open FlowGraph files from your desktop
 
@@ -48,49 +62,48 @@ and `.flowui` forms in the editor with a double-click.
 To remove the integration, run `.\bin\flowstudio.exe --unregister-file-types` or `bin/flowstudio-desktop uninstall`
 before removing the extracted folder. When upgrading to a different folder, register the new copy to update the launcher.
 
-## Put it in your application
+## Embed FlowGraph in your application
+
+### Run scripts with the C++ runtime
+
+Link `FlowGraph::Core` to give your application a scripting API. The runtime has no UI dependency. Register the events your application raises and the C++ functions, classes and properties a script can use. The host controls when scripts run and which plugins to load.
+
+For example, a simulation can raise a `Tick` event and let the graph call a logging function. The host loads and compiles the graph once and keeps the instance for later ticks.
 
 ```cpp
 #include <FlowGraph/Runtime.hpp>
+#include <cstdio>
 
 fg::Runtime rt;
-rt.registry().addEvent("Tick", {{"DeltaTime", "float"}});                          // what your application raises
-rt.registry().addFunction("Game.Log", [](const std::string& s) { puts(s.c_str()); }, {"Text"});   // what scripts may call
+rt.registry().addEvent("Tick", {{"DeltaTime", "float"}});
+rt.registry().addFunction("Game.Log", [](const std::string& s) { std::puts(s.c_str()); }, {"Text"});
 
-auto loaded = rt.loadScript("level.flow");                                         // read, and check it fits this application
+auto loaded = rt.loadScript("level.flow");
+if (!loaded.ok()) return;
 auto program = rt.compile(loaded.script);
+if (!program->ok()) return;
 fg::Instance instance(program);
 instance.callEvent("Tick", {0.016});
 ```
 
-Your users get an editor that does what `flowstudio` does: `fged::ScriptEditor`, the Qt editor library, is a class your Qt
-application creates, with an `EditorHost` that tells it what *Run* means in your application. The [embedded example](Examples/Embedded) is a complete one:
-an application whose tables are filled by scripts, edited and debugged while it runs. **[Docs/Embedding.md](Docs/Embedding.md)**
-has the rest: your classes as nodes, plugins, limits for scripts you do not trust, hot reload, running without blocking, the
-editor's modes.
+The [embedding guide](Docs/Embedding.md) covers host events, plugins, execution limits, hot reload and debugging a running script. The C++ runtime supports structs, arrays, maps, bytes and parameters passed by value or reference. Use `AsyncExecutor` to run scripts on a worker thread.
 
-The same message-table host is also available on GLWidgets. Build `embedded_example_gl` and run it
-with `--load Examples/Embedded/Scripts/list.flow` to see incoming messages populate a table and edit its graph in-process.
+### Let users edit and debug scripts inside the host
 
-![An application and its script editor: the table on the left is filled by the script on the right](Docs/Images/embedded.png)
+Give users a graph editor that knows the same events and types as your runtime. The host chooses which document to edit, applies changes on Save and supplies the running executor for the debugger. Users can set breakpoints, inspect values and continue while the host owns execution.
 
-**Licenses:** the runtime and `flow` are **MIT**, so they can go into any application, closed source included. The editors and
-`flowstudio` are **GPL-3.0** (the Qt editor is built on KDDockWidgets), so an application that embeds the editor is GPL too. See
-[License](#license).
+| Host UI | Editor integration |
+|---|---|
+| GLWidgets | Link `FlowGraphGLEditor` in a source build. Configure `fged::gl::EmbeddedHost` to put the editor on a page in your own window. |
+| Qt 6 | Link `FlowGraph::ScriptEditor` and implement `fged::EditorHost` for the Qt editor. |
+
+The downloads include the runtime SDK. Build the editor libraries from source. The runtime is MIT licensed and the editors are GPL-3.0-only. See [License](#license).
+
+In the [embedded example](https://github.com/MehrabiManaf/FlowGraph/tree/master/Examples/Embedded), the host raises a **NewMessage** event and the graph fills a table. Build `embedded_example_gl` and launch it with `--load Examples/Embedded/Scripts/list.flow` to edit that graph in the host. A Qt version uses the `fged::ScriptEditor` library.
+
+![The GLWidgets host's Script Editor tab with NewMessage wired to Add Row](Docs/Images/embedded.png)
 
 ## The pieces
-
-```
- your application                                           standard applications
- ┌──────────────────────────────┐                           ┌───────────────────────────────┐
- │ runtime only                 │  FlowGraphCore            │ flow         runs a script    │
- │   load / check / run scripts │  (no Qt)                  │ flowstudio   edit, run, debug │
- ├──────────────────────────────┤                           │              (GLWidgets)      │
- │ + Executor / AsyncExecutor   │  non-blocking execution   └───────────────────────────────┘
- ├──────────────────────────────┤                               both raise only one event:
- │ + ScriptEditor (library)     │  FlowGraph::ScriptEditor      Main(Args: array<string>)
- └──────────────────────────────┘  (Qt 6 + KDDockWidgets)
-```
 
 * **Runtime** (`Core/`): types and reflection, compiler, interpreter, debugger, built-in nodes, plugins. An application
   that only needs to *run* scripts links only this.
@@ -113,7 +126,7 @@ headers SDL3 builds with (X11, Wayland, the input methods: see `.github/workflow
 library and its examples, built when CMake finds Qt (`QT_DIR` names the Qt kit):
 
 ```
-git submodule update --init
+git submodule update --init --recursive
 cmake --preset windows-release      # or linux-release; core-only: the runtime and flow only
 cmake --build --preset windows-release
 ctest --preset windows-release
@@ -127,12 +140,11 @@ The programs are in `build/<preset>/bin`. `FG_BUILD_GLEDITOR` (flowstudio), `FG_
 `flow script.flow [arguments...]` runs a script: its `Main` event gets the arguments, the **Exit** node gives the exit code. It
 loads the plugins in the `plugins` folder next to it and in `FLOW_PLUGIN_PATH`; `flow --help` lists its options.
 
-Start `flowstudio` to create or open a project from the **Project Browser**. Pass `script.flow` or `form.flowui` on the command line to open it directly.
-To switch projects in the same session, choose **File → Project Browser…** from the script editor, Form Designer, or Logic.
-The first Flow Script and FlowGUI Form opened interactively each offer a workspace tutorial. Progress is saved between launches. Use **Skip** to dismiss a tutorial or **Help → Tutorials** to start it again.
-For scripts, **Run** uses the launch configuration stored beside the script (`script.flowlaunch`, **Debug → Launch Configurations**).
-For graphical forms, **Form Designer** edits the UI, **Logic** edits its event graphs, and **Run** opens a debug Preview.
-Use `flowgui form.flowui` to run a saved form. See the [FlowGUI guide](FlowGUI/README.md).
+Pass a `.flow` or `.flowui` file to `flowstudio` to open it directly. Choose **File → Project Browser** to switch projects. For scripts, **Debug → Launch Configurations** manages the `.flowlaunch` file beside the script.
+
+Use `flowgui --check form.flowui` to check a form and its logic without opening a window. Both runners load plugins from the `plugins` directory beside the executable and from `FLOW_PLUGIN_PATH`. The included **FileSystem** plugin provides text and binary file operations.
+
+### Profile a script
 
 Open **View > Panels > Script Profiler** before or during a Studio run.
 Sibling blocks follow the order of their first appearance in the capture.
@@ -146,15 +158,21 @@ with the highest own time in the selected view, alongside their total time inclu
 **New interval** starts a fresh capture, and closing the panel stops recording. To try a recursive script, run
 `flowstudio Examples/Scripts/fibonacci.flow --profile --run` from the repository root.
 
+![Script Profiler showing recursive Fibonacci calls in execution order](Docs/Images/profiler.png)
+
 **[Docs/Scripting.md](Docs/Scripting.md)** has the keys of the editor, the launch configurations, `flow`'s options, how the
 nodes behave and the FileSystem plugin; **[Docs/NodeReference.md](Docs/NodeReference.md)** lists every built-in node.
+
+## Development roadmap
+
+The next development goal is native executable export for scripts and forms. The proposed design generates C++ and uses a managed toolchain with target SDKs. One goal is to build Linux applications from Windows. Version 0.7.0 runs projects through the FlowGraph VM.
 
 ## Languages
 
 *View > Language* chooses the language of the editor and of the nodes (in flowstudio it applies at once; in the Qt editor, at
 the next start). Only texts change - the layout stays left to right - and scripts do not depend on the language: a script made in one language opens unchanged in any
 other. Persian is reviewed; the other languages are machine translations waiting for a native speaker, and corrections are
-welcome (see [CONTRIBUTING.md](CONTRIBUTING.md#translations)).
+welcome (see [CONTRIBUTING.md](https://github.com/MehrabiManaf/FlowGraph/blob/master/CONTRIBUTING.md#translations)).
 
 ## License
 
@@ -168,7 +186,7 @@ FlowGraph has two licenses; `LICENSE` lists which part has which, and every sour
 The runtime can be used in any application, closed source included, and plugins may have any license. The Qt editor is GPL
 because it is built on KDDockWidgets (GPL-2.0-only or GPL-3.0-only, `ThirdParty/KDDockWidgets`): an application that embeds
 the editor is a work based on GPL code. Qt, which only the Qt editor uses, is used under the LGPL-3.0 (`LICENSES/LGPL-3.0.txt`).
-flowstudio is built on GLWidgets (MIT, `ThirdParty/GLWidgets`) and the libraries it links in, all under permissive licenses
+FlowStudio and FlowGUI are built on GLWidgets (MIT, `ThirdParty/GLWidgets`) and the libraries it links in, all under permissive licenses
 (SDL3, FreeType, HarfBuzz, SheenBidi, libunibreak, ThorVG, the Vazirmatn font).
 
 ## About

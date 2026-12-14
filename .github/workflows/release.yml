@@ -6,7 +6,7 @@ name: Release
 # Run it by hand (Actions > Release > Run workflow) to build the packages without making a release: they are kept as artifacts of
 # the run, to try before tagging.
 #
-# The packages hold flow, flowstudio (FlowGraph Studio, on GLWidgets: no Qt) and the SDK of the runtime. The Qt editor library
+# The packages hold flow, flowgui, flowstudio, examples and the runtime SDK. The Qt editor library
 # (FlowGraph::ScriptEditor) is not in them: who embeds it builds it from the sources, with their own Qt.
 
 on:
@@ -35,7 +35,7 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  # flow, flowstudio and the SDK (headers, libraries, CMake package), with the MSVC runtime next to them.
+  # The three applications and SDK, with the MSVC runtime next to them.
   windows:
     needs: version
     runs-on: windows-2022
@@ -59,12 +59,21 @@ jobs:
           # MSVC runtime in bin (InstallRequiredSystemLibraries)
           cmake --install build/windows-release --prefix "dist/$PACKAGE" --component FlowGraph
           cp -r LICENSE LICENSES README.md "dist/$PACKAGE/"
-          mkdir -p "dist/$PACKAGE/examples" && cp Examples/Scripts/*.flow "dist/$PACKAGE/examples/"   # to try it (README: Try it)
+          mkdir -p "dist/$PACKAGE/examples" "dist/$PACKAGE/Docs" "dist/$PACKAGE/FlowGUI"
+          cp Examples/Scripts/*.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "dist/$PACKAGE/examples/"
+          cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md "dist/$PACKAGE/Docs/"
+          cp FlowGUI/README.md "dist/$PACKAGE/FlowGUI/"
       - name: Check that the package runs on its own
         shell: pwsh
         run: |
           $bin = "dist\$env:PACKAGE\bin"
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"      # no compiler: only what the package brings
+          & "$bin\flowgui.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "flowgui does not start" }
+          foreach ($form in (Get-ChildItem "dist\$env:PACKAGE\examples\*.flowui")) {
+            & "$bin\flowgui.exe" --check $form.FullName
+            if ($LASTEXITCODE -ne 0) { throw "flowgui failed to check $form" }
+          }
           & "$bin\flow.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "flow does not start" }
           & "$bin\flow.exe" --no-plugins --reference smoke-reference.md
@@ -143,12 +152,15 @@ jobs:
           dist="dist/$PACKAGE"
           cmake --install build/linux-release --prefix "$dist" --component FlowGraph
           cp -r LICENSE LICENSES README.md "$dist/"
-          mkdir -p "$dist/examples" && cp Examples/Scripts/*.flow "$dist/examples/"     # to try it (README: Try it)
+          mkdir -p "$dist/examples" "$dist/Docs" "$dist/FlowGUI"
+          cp Examples/Scripts/*.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "$dist/examples/"
+          cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md "$dist/Docs/"
+          cp FlowGUI/README.md "$dist/FlowGUI/"
       - name: Check that the package runs on its own
         run: |
           dist="dist/$PACKAGE"
           unset LD_LIBRARY_PATH
-          for f in "$dist/bin/flow" "$dist/bin/flowstudio" "$dist"/lib/*.so* "$dist"/bin/plugins/*.so; do
+          for f in "$dist/bin/flow" "$dist/bin/flowgui" "$dist/bin/flowstudio" "$dist"/lib/*.so* "$dist"/bin/plugins/*.so; do
             if ldd "$f" | grep "not found"; then echo "::error::$f needs a library the package does not bring"; exit 1; fi
           done
           echo "flowstudio needs:"; ldd "$dist/bin/flowstudio"
@@ -163,6 +175,8 @@ jobs:
               echo "::error::the package needs ${name}_$newest: it would not run on the systems it is for"; exit 1
             fi
           done
+          "$dist/bin/flowgui" --version
+          for form in "$dist"/examples/*.flowui; do "$dist/bin/flowgui" --check "$form"; done
           "$dist/bin/flow" --version
           "$dist/bin/flow" --no-plugins --reference smoke-reference.md
           "$dist/bin/flow" "$dist/examples/fizzbuzz.flow" | grep -qx FizzBuzz
@@ -231,7 +245,7 @@ jobs:
           cat > ../notes.md <<EOF
           ## Downloads
 
-          - **FlowGraph-$VERSION-windows-x64.zip**: \`flow\`, \`flowstudio\` (FlowGraph Studio) and the SDK of the runtime: headers,
+          - **FlowGraph-$VERSION-windows-x64.zip**: \`flow\`, \`flowgui\`, \`flowstudio\` (FlowGraph Studio) and the SDK of the runtime: headers,
             libraries and the CMake package (\`find_package(FlowGraph)\`: \`FlowGraph::Core\`). Windows 10 or later, x64; \`flowstudio\`
             draws with Direct3D 12.
           - **FlowGraph-$VERSION-linux-x64.tar.gz**: the same for Linux x64. It runs on distributions with glibc 2.28 or newer:
@@ -242,8 +256,8 @@ jobs:
           Plugins are binary: build them against this release (the loader refuses a plugin made for another build, with the reason).
           The Qt editor library (\`FlowGraph::ScriptEditor\`) is not in the packages: build it from the sources (Docs/Embedding.md).
 
-          Licenses: the runtime (FlowGraphCore) and \`flow\` are MIT; \`flowstudio\` is GPL-3.0-only. It is built on GLWidgets (MIT)
-          and the libraries it links in (SDL3, FreeType, HarfBuzz, SheenBidi, libunibreak, ThorVG, the Vazirmatn font), whose
+          Licenses: the runtime (FlowGraphCore) and \`flow\` are MIT; \`flowstudio\` and \`flowgui\` are GPL-3.0-only. They use GLWidgets (MIT)
+          and its dependencies (SDL3, FreeType, HarfBuzz, SheenBidi, libunibreak, ThorVG, the Vazirmatn font), whose
           licenses are in \`share/doc/FlowGraph/GLWidgets\`. The texts are in each package (\`LICENSE\`, \`LICENSES/\`).
 
           EOF
