@@ -5,6 +5,7 @@
 #include "FileIo.hpp"
 #include <GLWidgets/Widgets/Application.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
+#include <GLWidgets/Widgets/CollapsiblePanel.hpp>
 #include <GLWidgets/Widgets/MenuBar.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
@@ -169,11 +170,28 @@ public:
 class FormView final : public glw::Widget {
 public:
     FormView(const Form& form, const std::string& path, const std::string& plugins, const UiDispatch& post,
-             const FormItem* titleMenu, std::function<void(int)> onExit)
+             const FormItem* titleMenu, std::function<void(int)> onExit, glw::Application* app = nullptr)
         : post_(post) {
         const auto errors = configureRuntime(runtime_, path, plugins);
         const UiDispatch dispatch = [this, post, alive = std::weak_ptr<int>(alive_)](std::function<void()> action) {
             updates_.enqueue(std::move(action), post, alive, *executor_);
+        };
+        bindings_.message = [this, dispatch](std::string title, std::string message, bool question, FormBindings::Answer answer) {
+            dispatch([this, title = std::move(title), message = std::move(message), question, answer = std::move(answer)] {
+                std::vector<glw::LocalizedText> buttons;
+                if (question) buttons = {glw::tr("Yes"), glw::tr("No"), glw::tr("Cancel")};
+                else buttons = {glw::tr("OK")};
+                if (!glw::showMessage(*this, glw::LocalizedText(title), glw::LocalizedText(message), std::move(buttons),
+                                      [answer](auto index) { answer(index, {}); }))
+                    answer({}, "This form cannot open a modal dialog.");
+            });
+        };
+        bindings_.chooseFile = [this, dispatch, app](glw::platform::FileDialogRequest request, auto answer) {
+            dispatch([this, app, request = std::move(request), answer = std::move(answer)]() mutable {
+                auto* window = root() ? dynamic_cast<glw::Window*>(root()->host()) : nullptr;
+                if (app && window) app->showFileDialog(std::move(request), std::move(answer), window);
+                else answer({.error = "This form has no window for the file dialog."});
+            });
         };
         for (const auto& timer : form.timers) {
             bindTimer(runtime_.registry(), timer);
@@ -222,7 +240,7 @@ public:
         executor_->inspect([this](fg::Executor& executor) {
             executor.instance().setUserData(&bindings_);
             executor.instance().setDebugHooks(nullptr);
-            executor.instance().setLimits({.maxContainerSize = 50000, .maxStringLength = 1000000, .maxTaskSeconds = 5});
+            executor.instance().setLimits({.maxStringLength = 1000000});
         });
         for (const auto& timer : form.timers) {
             auto event = timer.event();
@@ -279,6 +297,14 @@ private:
                 });
                 tabs->setOnUserTabChanged([fireEvent](std::string key) { fireEvent("Active Tab Changed", {std::move(key)}); });
                 view = std::move(tabs);
+            } else if (layout->panelExpanded) {
+                auto panel = std::make_unique<glw::CollapsiblePanel>(glw::CollapsiblePanel::Props{
+                    .title = glw::LocalizedText(item.title), .expanded = *layout->panelExpanded,
+                    .onToggled = [fireEvent](bool expanded) { fireEvent("Toggled", {expanded}); }});
+                auto body = std::make_unique<glw::Widget>();
+                buildFormLayout(*body, *layout, dispatch, titleMenu, inDock);
+                panel->addContent(std::move(body));
+                view = std::move(panel);
             } else {
                 view = std::make_unique<glw::Widget>();
                 view->setStretch(1);
@@ -361,10 +387,14 @@ glw::Window& openFormWindow(glw::Application& app, const glw::WindowOptions& opt
                            const std::string& path, const std::string& plugins,
                            std::weak_ptr<fg::AsyncExecutor>* debugTarget, std::function<void(int)> onExit) {
     auto view = std::make_unique<FormView>(form, path, plugins, [&app](auto action) { app.post(std::move(action)); },
-                                          form.titleBarMenu(), std::move(onExit));
+                                          form.titleBarMenu(), std::move(onExit), &app);
     if (debugTarget) *debugTarget = view->executor();
     auto titleMenu = view->takeTitleMenu();
-    auto& window = app.openWindow(options, std::move(view));
+    auto settings = options;
+    if (form.colors || form.style)
+        settings.theme = std::make_shared<glw::Theme>(glw::Theme::of(form.colors.value_or(app.colorScheme()),
+                                                                    form.style.value_or(app.style())));
+    auto& window = app.openWindow(settings, std::move(view));
     if (titleMenu) window.setMenuBar(std::move(titleMenu));
     return window;
 }

@@ -7,6 +7,26 @@ namespace flowgui {
 template<class T>
 struct FormChoice { T value; const char* key; const char* label; };
 
+inline constexpr std::array formColors{
+    FormChoice<std::optional<glw::ColorScheme>>{std::nullopt, "inherit", "Inherit"},
+    FormChoice<std::optional<glw::ColorScheme>>{glw::ColorScheme::Dark, "dark", "Dark"},
+    FormChoice<std::optional<glw::ColorScheme>>{glw::ColorScheme::Light, "light", "Light"},
+    FormChoice<std::optional<glw::ColorScheme>>{glw::ColorScheme::Dusk, "dusk", "Dusk"},
+    FormChoice<std::optional<glw::ColorScheme>>{glw::ColorScheme::Sand, "sand", "Sand"},
+    FormChoice<std::optional<glw::ColorScheme>>{glw::ColorScheme::Turquoise, "turquoise", "Turquoise"},
+    FormChoice<std::optional<glw::ColorScheme>>{glw::ColorScheme::Celadon, "celadon", "Celadon"},
+    FormChoice<std::optional<glw::ColorScheme>>{glw::ColorScheme::Midnight, "midnight", "Midnight"}
+};
+inline constexpr std::array formStyles{
+    FormChoice<std::optional<glw::ThemeStyle>>{std::nullopt, "inherit", "Inherit"},
+    FormChoice<std::optional<glw::ThemeStyle>>{glw::ThemeStyle::Studio, "studio", "Studio"},
+    FormChoice<std::optional<glw::ThemeStyle>>{glw::ThemeStyle::Fluid, "fluid", "Fluid"},
+    FormChoice<std::optional<glw::ThemeStyle>>{glw::ThemeStyle::Plain, "plain", "Plain"},
+    FormChoice<std::optional<glw::ThemeStyle>>{glw::ThemeStyle::Plastic, "plastic", "Plastic"},
+    FormChoice<std::optional<glw::ThemeStyle>>{glw::ThemeStyle::Metal, "metal", "Metal"},
+    FormChoice<std::optional<glw::ThemeStyle>>{glw::ThemeStyle::Solid, "solid", "Solid"},
+    FormChoice<std::optional<glw::ThemeStyle>>{glw::ThemeStyle::Glass, "glass", "Glass"}
+};
 inline constexpr std::array layoutChoices{
     FormChoice{LayoutKind::Grid, "grid", "Grid"},
     FormChoice{LayoutKind::Horizontal, "horizontal", "Horizontal"},

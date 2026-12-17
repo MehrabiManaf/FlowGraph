@@ -176,6 +176,7 @@ private:
     }
 };
 
+void registerDialogs(fg::Registry&);
 ControlType comboBoxType();
 ControlType spinBoxType();
 ControlType tableViewType();

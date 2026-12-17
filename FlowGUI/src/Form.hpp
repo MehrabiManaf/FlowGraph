@@ -2,6 +2,7 @@
 #pragma once
 #include <FlowGraph/Runtime.hpp>
 #include <GLWidgets/Widgets/Docking.hpp>
+#include <GLWidgets/Platform/Platform.hpp>
 #include <GLWidgets/Widgets/ScrollArea.hpp>
 #include <GLWidgets/Widgets/Widget.hpp>
 #include <GLWidgets/Widgets/Theme.hpp>
@@ -57,6 +58,7 @@ struct FormLayout {
     std::vector<FormItem> docks;
     std::string initialTab;
     std::optional<ScrollSettings> scroll;
+    std::optional<bool> panelExpanded; // present for a CollapsiblePanel
     const FormItem* itemAt(Cell cell) const;
     bool contains(Cell cell) const;
     bool canPlace(Cell cell, int rowSpan, int columnSpan, const FormItem* except = nullptr) const;
@@ -122,6 +124,9 @@ struct FormBindings {
     std::map<std::string, fg::Value, std::less<>> controls;
     std::map<std::string, fg::Value, std::less<>> timers;
     std::atomic<std::shared_ptr<const ChartPalette>> chartPalette;
+    using Answer = std::function<void(std::optional<std::size_t>, std::string)>;
+    std::function<void(std::string, std::string, bool, Answer)> message;
+    std::function<void(glw::platform::FileDialogRequest, std::function<void(glw::platform::FileDialogResult)>)> chooseFile;
 };
 inline constexpr const char* controlBindingSource = "FlowGUI.HostControl";
 // Each provider describes its widget and its script interface together. A null widget
@@ -170,6 +175,8 @@ struct Form {
     fg::Script logic;
     std::vector<std::string> requiredPlugins;
     std::vector<FormTimer> timers;
+    std::optional<glw::ColorScheme> colors;
+    std::optional<glw::ThemeStyle> style;
     static Form blank();
     static Form load(const std::string& path, const ControlCatalog& catalog);
     void save(const std::string& path) const;

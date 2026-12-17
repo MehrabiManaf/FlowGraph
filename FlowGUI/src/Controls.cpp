@@ -9,6 +9,7 @@
 #include <GLWidgets/Charts/TreeMap.hpp>
 #include <GLWidgets/Widgets/Button.hpp>
 #include <GLWidgets/Widgets/CheckBox.hpp>
+#include <GLWidgets/Widgets/CollapsiblePanel.hpp>
 #include <GLWidgets/Widgets/Label.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/LineEdit.hpp>
@@ -507,6 +508,7 @@ public:
     FormLineEdit(const ControlSettings& settings, const FormEvent& fire)
         : ValueWidget({.text = settings["text"].asString(), .placeholder = glw::LocalizedText(settings["placeholder"].asString())},
                       settings["text"].asString()) {
+        setEchoMode(static_cast<EchoMode>(std::clamp<std::int64_t>(settings["echoMode"].asInt(), 0, 2)));
         valueState()->write(text());
         setToolTip(glw::LocalizedText(settings["tooltip"].asString()));
         setEnabled(settings["enabled"].asBool());
@@ -944,7 +946,7 @@ private:
                 .startAngle = float(p["angle"].asFloat()), .shares = p["shares"].asBool(),
                 .totalLabel = glw::LocalizedText(p["totalLabel"].asString()),
                 .rings = int(std::clamp<std::int64_t>(p["rings"].asInt(), 0, 6)),
-                .top = std::size_t(std::clamp<std::int64_t>(p["top"].asInt(), 0, 1000))};
+                .top = std::size_t(std::clamp<std::int64_t>(p["top"].asInt(), 0, 1000)), .others = glw::tr("Others")};
     }
     const glw::PieSlice* at(std::span<const std::size_t> path) const {
         const glw::PieSlice* part = nullptr;
@@ -959,11 +961,12 @@ private:
 
 class FormTreeMap final : public glw::TreeMap {
 public:
-    FormTreeMap(const FormItem& item, const FormEvent& fire) : fire_(fire) {
+    FormTreeMap(const FormItem& item, const FormEvent& fire) : TreeMap(Props{.others = glw::tr("Others")}), fire_(fire) {
         const ControlSettings props(item);
         configureChart(*this, props);
         setTitle(glw::LocalizedText(item.title));
         setDepth(static_cast<int>(std::clamp<std::int64_t>(props["depth"].asInt(2), 1, Form::maxDepth)));
+        setTop(std::size_t(std::clamp<std::int64_t>(props["top"].asInt(), 0, 1000)));
         values_ = chartParts(props["tiles"]);
         updateTree();
         if (fire) setOnLeafClicked([this, fire](std::span<const std::size_t> path) {
@@ -1119,15 +1122,19 @@ ControlType lineEditType() {
         },
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             if (!id.empty()) return;
+            using Echo = glw::LineEdit::EchoMode;
+            reg.registerEnum<Echo>("EchoMode", "UI").value("Normal", Echo::Normal)
+                .value("Password", Echo::Password).value("No Echo", Echo::NoEcho);
             Commands<FormLineEdit, ValueReference<FormLineEdit>> commands{reg, id, widget, dispatch, "FormLineEdit"};
             addValueCommands(commands, "Get Text", "Set Text", "Text");
+            commands.add("Set Echo Mode", {"Mode"}, +[](FormLineEdit& field, Echo mode) { field.setEchoMode(mode); });
             commands.add("Set Placeholder", {"Text"}, +[](FormLineEdit& field, std::string text) {
                 field.setPlaceholder(glw::LocalizedText(std::move(text)));
             });
             commands.add("Set Enabled", {"Enabled"}, +[](FormLineEdit& field, bool enabled) { field.setEnabled(enabled); });
         },
         .properties = {{"text", "Initial text", ""}, {"placeholder", "Placeholder", ""}, {"tooltip", "Tooltip", ""},
-                       {"enabled", "Enabled", true}},
+                       {"echoMode", "Echo mode", 0, {"Normal", "Password", "No echo"}}, {"enabled", "Enabled", true}},
         .targetType = "FormLineEdit", .targetLabel = "Line Edit", .target = makeTarget<ValueReference<FormLineEdit>>};
 }
 
@@ -1340,7 +1347,12 @@ ControlType pieType() {
         .create = [](const FormItem& item, const FormEvent& fire) { return std::make_unique<FormPieChart>(item, fire); },
         .operations = [replace](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             Commands<FormPieChart> commands{reg, id, widget, dispatch, "FormPieChart", "Charts|Pie Chart"};
-            if (id.empty()) registerChartCommands(commands);
+            if (id.empty()) {
+                registerChartCommands(commands);
+                commands.add("Set Top Slices", {"Count"}, +[](FormPieChart& chart, int count) {
+                    chart.setTop(std::size_t(std::max(0, count)));
+                });
+            }
             commands.validated("Set Slices", {"Slices"}, +[](Slices slices) {
                 std::vector<Slice> values;
                 values.reserve(slices.size());
@@ -1390,7 +1402,7 @@ ControlType pieType() {
         },
         .properties = chartProperties({{"shares", "Show percentages", true}, {"hole", "Donut hole (%)", 0.0, {}, 0, 90},
             {"totalLabel", "Total label", "", {}, 0, 100, true}, {"angle", "Start angle", -90.0, {}, -360, 360, true},
-            {"rings", "Rings", 0, {}, 0, 6, true}, {"top", "Top slices", 0, {}, 0, 1000, true}}),
+            {"rings", "Rings", 0, {}, 0, 6, true}, {"top", "Top slices (0 = all)", 0, {}, 0, 1000, true}}),
         .setTitle = [](glw::Widget& widget, const std::string& title) { static_cast<FormPieChart&>(widget).setTitle(glw::LocalizedText(title)); },
         .targetType = "FormPieChart", .targetLabel = "Pie", .target = makeTarget<TypedControlReference<FormPieChart>>};
 }
@@ -1406,6 +1418,9 @@ ControlType treeMapType() {
             Commands<FormTreeMap> commands{reg, id, widget, dispatch, "FormTreeMap", "Charts|TreeMap"};
             commands.add("Set Title", {"Title"}, +[](FormTreeMap& chart, std::string title) {
                 chart.setTitle(glw::LocalizedText(std::move(title)));
+            });
+            commands.add("Set Top Tiles", {"Count"}, +[](FormTreeMap& chart, int count) {
+                chart.setTop(std::size_t(std::max(0, count)));
             });
             commands.validated("Set Tiles", {"Tiles"}, +[](Tiles tiles) {
                 std::vector<Slice> values;
@@ -1443,6 +1458,7 @@ ControlType treeMapType() {
         },
         .properties = {{"titleLocation", "Title location", 0, {"Top", "Bottom"}},
                        {"titleAlignment", "Title alignment", 0, {"Start", "Center", "End"}},
+                       {"top", "Top tiles (0 = all)", 0, {}, 0, 1000, true},
                        {"depth", "Visible levels", 2, {}, 1, Form::maxDepth}},
         .setTitle = [](glw::Widget& widget, const std::string& title) { static_cast<FormTreeMap&>(widget).setTitle(glw::LocalizedText(title)); },
         .targetType = "FormTreeMap", .targetLabel = "TreeMap", .target = makeTarget<TypedControlReference<FormTreeMap>>};
@@ -1590,9 +1606,23 @@ void ControlType::bind(fg::Registry& reg, const FormItem& item, glw::Widget* wid
     if (operations) operations(reg, item.id, widget, dispatch);
 }
 
+static const ControlType& panelType() {
+    using Panel = glw::CollapsiblePanel;
+    static const ControlType type{.type = "CollapsiblePanel", .events = {{"Toggled", {{"Expanded", "bool"}}}},
+        .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
+            if (!id.empty()) return;
+            Commands<Panel> commands{reg, id, widget, dispatch, "FormCollapsiblePanel"};
+            commands.add("Set Expanded", {"Expanded"}, +[](Panel& panel, bool expanded) { panel.setExpanded(expanded); });
+            commands.add("Set Title", {"Title"}, +[](Panel& panel, std::string title) { panel.setTitle(glw::LocalizedText(title)); });
+            commands.read("Is Expanded", {}, +[](const Panel& panel) { return panel.expanded(); });
+        },
+        .targetType = "FormCollapsiblePanel", .targetLabel = "Collapsible Panel", .target = makeTarget<TypedControlReference<Panel>>};
+    return type;
+}
+
 void bindItem(fg::Registry& reg, const FormItem& item, glw::Widget* widget, const UiDispatch& dispatch, FormBindings* bindings) {
     const auto* type = item.control() ? &findControl(standardControls(), item.control()->type) :
-        item.layout()->kind == LayoutKind::Tabs ? &tabViewType() : nullptr;
+        item.layout()->kind == LayoutKind::Tabs ? &tabViewType() : item.layout()->panelExpanded ? &panelType() : nullptr;
     BindingSource scope(reg);
     if (type) type->bind(reg, item, widget, dispatch);
     else bindLegacyVisibility(reg, item.id, widget, dispatch);
@@ -1616,6 +1646,7 @@ void bindItem(fg::Registry& reg, const FormItem& item, glw::Widget* widget, cons
 
 void registerFormNodes(fg::Registry& reg) {
     reg.addEvent("Form.Opened");
+    registerDialogs(reg);
     fg::standard::registerExitNode(reg);
     reg.registerClass<glw::ChartPoint>("ChartPoint", "Charts").property("X", &glw::ChartPoint::x).property("Y", &glw::ChartPoint::y);
     reg.registerClass<Slice>("PieSlice", "Charts").property("Key", &Slice::id).property("Label", &Slice::label)
@@ -1646,6 +1677,7 @@ void registerFormNodes(fg::Registry& reg) {
     for (const auto& control : standardControls())
         control.operations(reg, {}, nullptr, {});
     tabViewType().operations(reg, {}, nullptr, {});
+    panelType().operations(reg, {}, nullptr, {});
     registerSetPartValue<FormPieChart>(reg, "m:FormPieChart.Set Slice", "Set Slice Value", "FormPieChart",
         "Adds or updates a pie slice. In Details, increase Path Levels to add a name pin for each nested level.");
     registerSetPartValue<FormTreeMap>(reg, "m:FormTreeMap.Set Tile Value", "Set Tile Value", "FormTreeMap",

@@ -147,6 +147,8 @@ protected:
         const float room = std::max(0.0f, size().width - x - 4);
         if (!layout_ || laidFor_ != room) {
             layout_.emplace(elidedLayout(text_, style, room));
+            const auto& full = text_;
+            setToolTip(layout_->text() != full ? glw::LocalizedText(full) : glw::LocalizedText{});
             laidFor_ = room;
         }
         p.pushClip({x, 0, room, size().height});

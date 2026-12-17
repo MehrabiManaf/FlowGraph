@@ -61,7 +61,7 @@ private:
     }
 };
 
-enum class Glyph { Control, Button, Label, LineEdit, CheckBox, ComboBox, SpinBox, Table, Tabs, Scroll, TextEdit, List, Tree,
+enum class Glyph { Control, Button, Label, LineEdit, CheckBox, ComboBox, SpinBox, Table, Tabs, Scroll, Panel, TextEdit, List, Tree,
                    MenuBar, Dock, LineChart, BarChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
 
 struct ChartRows {
@@ -136,6 +136,12 @@ private:
             painter.strokeRoundedRect({2, 7, 16, 10}, 1.5f, 1.3f, ink);
             painter.fillRoundedRect({3, 3, 7, 5}, 1.4f, accent);
             painter.strokeRoundedRect({11, 4, 6, 3}, 1, 1, ink);
+            break;
+        case Glyph::Panel:
+            painter.strokeRoundedRect({2, 3, 16, 14}, 2, 1.4f, ink);
+            painter.drawLine({3, 9}, {17, 9}, 1, ink);
+            painter.drawLine({5, 5}, {7, 7}, 1.6f, accent);
+            painter.drawLine({7, 7}, {9, 5}, 1.6f, accent);
             break;
         case Glyph::Scroll:
             painter.strokeRoundedRect({2, 3, 16, 14}, 2, 1.4f, ink);
@@ -819,6 +825,7 @@ private:
         }
         addPaletteItem(layouts, {dockDrag, {}}, tr("Dock Widget"), Glyph::Dock);
         addPaletteItem(layouts, {layoutDrag, "tabs"}, tr("Tab View"), Glyph::Tabs);
+        addPaletteItem(layouts, {layoutDrag, "panel"}, tr("Collapsible Panel"), Glyph::Panel);
         addPaletteItem(layouts, {layoutDrag, "scroll"}, tr("Scroll Area"), Glyph::Scroll);
         auto scroll = std::make_unique<ToolPanelScroll>();
         scroll->setContent(std::move(palette));
@@ -1234,6 +1241,17 @@ private:
         stack(*body);
         const auto* item = form_.find(id);
         if (!item) {
+            auto& theme = propertySection(*body, "Form theme");
+            choiceField(theme, tr("Colors"), form_.colors, formColors, [this](auto value) {
+                auto changed = form_;
+                changed.colors = value;
+                save(std::move(changed));
+            });
+            choiceField(theme, tr("Style"), form_.style, formStyles, [this](auto value) {
+                auto changed = form_;
+                changed.style = value;
+                save(std::move(changed));
+            });
             layoutFields(*body, {}, form_.root);
             auto& events = propertySection(*body, "Events");
             eventField(events, "Form", "Opened");
@@ -1254,7 +1272,7 @@ private:
             }
         }));
         const bool caption = control && (control->type == "Button" || control->type == "Label" || control->type == "CheckBox");
-        identity.addRow(caption ? tr("Text") : type || item->dock || page ? tr("Title") : tr("Name"),
+        identity.addRow(caption ? tr("Text") : type || item->dock || page || item->layout()->panelExpanded ? tr("Title") : tr("Name"),
                         std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
             .text = item->title, .onChanged = [this, id, type](const std::string& title) {
                 auto changed = form_;
@@ -1264,7 +1282,7 @@ private:
                 if (!save(std::move(changed))) return;
                 inspector_->renameItem(*form_.find(id));
                 if (!type) {
-                    if (form_.find(id)->dock || form_.parentLayoutKind(id) == LayoutKind::Tabs) refreshLater();
+                    if (form_.find(id)->dock || form_.layout(id)->panelExpanded || form_.parentLayoutKind(id) == LayoutKind::Tabs) refreshLater();
                     return;
                 }
                 // Menu bars use a separate preview whose labels come from its menu entries.
@@ -1283,6 +1301,16 @@ private:
                 save(std::move(changed));
             }
         }));
+        if (item->layout() && item->layout()->panelExpanded) {
+            identity.addRow(tr("Initially expanded"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
+                .checked = *item->layout()->panelExpanded, .onToggled = [this, id](bool expanded) {
+                    auto changed = form_;
+                    changed.layout(id)->panelExpanded = expanded;
+                    save(std::move(changed));
+                }
+            }));
+            eventField(propertySection(*body, "Events"), id, "Toggled");
+        }
         if (type) controlFields(*body, *item, *control, *type);
         else layoutFields(*body, id, *item->layout());
         return body;
@@ -2026,7 +2054,16 @@ private:
             placeholder->setVisible(false);
             return placeholder;
         }
-        if (const auto* layout = item.layout()) return layoutView(item.id, *layout, titleMenu, inDock);
+        if (const auto* layout = item.layout()) {
+            auto body = layoutView(item.id, *layout, titleMenu, inDock);
+            if (!layout->panelExpanded) return body;
+            // Leave the drop surface accessible even when the panel starts closed at runtime.
+            auto panel = std::make_unique<glw::CollapsiblePanel>(glw::CollapsiblePanel::Props{
+                .title = glw::LocalizedText(item.title), .expanded = true,
+                .onToggled = [this, id = item.id](bool) { canvasSelect(id); }});
+            panel->addContent(std::move(body));
+            return panel;
+        }
         if (item.control()->type == "MenuBar") {
             auto menu = designMenuView(item, false);
             canvasItems_[item.id] = menu.get();
@@ -2138,7 +2175,8 @@ private:
         if (!target) target = form_.layout(parent);
         if (!target) return {};
         if (target->kind == LayoutKind::Tabs &&
-            (data.format != layoutDrag || data.content == "tabs") && (!source || source->dock || !source->layout() ||
+            (data.format != layoutDrag || data.content == "tabs" || data.content == "panel") &&
+            (!source || source->dock || !source->layout() || source->layout()->panelExpanded ||
              source->layout()->kind == LayoutKind::Tabs)) {
             if (!intoLayout || target->items.empty()) return {};
             const auto shown = shownTabs_.find(row);
@@ -2221,6 +2259,10 @@ private:
             if (data.content == "tabs") {
                 prefix = "TabView";
                 added.content = FormLayout{.kind = LayoutKind::Tabs};
+            } else if (data.content == "panel") {
+                prefix = "CollapsiblePanel";
+                added.content = FormLayout{.kind = LayoutKind::Vertical, .panelExpanded = true};
+                added.placement.height = glw::SizePolicy::Preferred;
             } else if (data.content == "scroll") {
                 prefix = "ScrollArea";
                 added.content = FormLayout{.kind = LayoutKind::Vertical, .scroll = ScrollSettings{}};

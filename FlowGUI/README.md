@@ -25,6 +25,8 @@ build/bin/flowgui FlowGUI/examples/Dashboard.flowui
 
 Choose **FlowGUI Form** in the Project Browser or **File → New Form** in the Designer to start with an empty Vertical Layout. Drag a control or layout from **Palette** onto the canvas or into **Inspector**. To move an existing item, drag it from either view. In Inspector, aim at the middle of a layout row to place the item inside, or at a row edge to place it before or after that row. Dropping into a grid uses the first available cell that fits the item. Drop on another item in the same grid to swap compatible cells. Select an item in **Inspector** or on the canvas to edit its **Property** and **Value** columns in **Details**.
 
+Select **Root Layout** and open **Details → Form theme** to choose **Colors** and **Style** independently. **Inherit** uses the host setting when the window opens. Preview and the standalone runner apply the saved appearance to the form. The design canvas keeps FlowStudio's theme.
+
 ## Build a nested layout
 
 Open `examples/NestedDashboard.flowui` for a dashboard that uses Grid, Horizontal, and Vertical layouts. Drag a layout from the **Layouts** section onto the canvas, then drop controls or other layouts inside it. Layout names appear in **Inspector**. Drag an empty area of a nested layout to move it on the canvas. A line in horizontal and vertical layouts marks the insertion point.
@@ -49,7 +51,18 @@ Select an item and press Delete on the canvas or in **Inspector**, or choose **F
 
 `flowgui --check FORM.flowui` loads the form and checks its graph without opening a window.
 
+## Ask for a choice or a file
+
+Find the following nodes under **UI → Dialogs** in Logic. The calling graph waits for a response while the application continues to process input. Closing a dialog without choosing a result follows **Cancelled**. Use **Failed** and **Error** to handle a dialog that could not open.
+
+- **Show Message Box** continues through **OK**. **Ask Question** offers **Yes**, **No** and **Cancel**. The **Accepted** output is true for **OK** or **Yes**.
+- **Open File Dialog**, **Save File Dialog** and **Select Folder Dialog** return **Path** on **Selected**. **Open Files Dialog** returns an array in **Paths**. Supply an initial directory or suggested save path in **Location**. File filters accept extensions such as `png;jpg`. The save dialog chooses a destination. Use a file operation to write the data.
+
+For example, connect a button's **Clicked** event to **Ask Question**, connect **Yes** to **Select Folder Dialog**, then connect **Selected** to a label's **Set Text** using **Path** as its text.
+
 ## Configure controls and handle events
+
+Drag **Collapsible Panel** from **Palette → Layouts** and place controls in its content layout. Set **Title** and **Initially expanded** in Details. In Logic, use **Set Title**, **Is Expanded**, **Set Expanded** or the **Toggled** event.
 
 Drag **Scroll Area** from **Palette → Layouts** onto the canvas or into Inspector. Its content starts with a vertical layout and can hold controls and nested layouts. In Details, change its layout, spacing and margins. Under **Scrollbars**, set each axis to **As needed**, **Always** or **Never**. Vertical scrolling is on by default when the content exceeds the viewport.
 
@@ -57,7 +70,7 @@ Open `examples/ControlDashboard.flowui` in Designer. It uses a fixed toolbar row
 
 - **Button** has editable text, an optional Inspector name, tooltip, initial visibility and enabled state. Appearance can follow the theme, use the accent or warning style, or use a custom `#RRGGBB` color. Use `Clicked` for activation and the advanced `Pressed` and `Released` events for input transitions. Logic can set text, visibility, enabled state and accent color. An empty accent color restores themed styling.
 - **Label** displays text with optional wrapping, alignment, font size, and color. Logic can read or change the text and set its color.
-- **Line Edit** accepts single-line input. Set its initial text and placeholder in Details. `Text Changed` reports user edits and `Submitted` reports the text when the user presses Enter. Logic can read or set the text, set the placeholder, and enable or disable the field.
+- **Line Edit** accepts single-line input. Set its initial text, placeholder and **Echo mode** in Details. **Password** masks the input and **No echo** hides it. Use **Set Echo Mode** to switch at runtime. Logic receives the original text in all modes. Leave the initial text empty for passwords because the form file stores initial values in plain text. `Text Changed` reports user edits and `Submitted` reports the text when the user presses Enter. Logic can read or set the text, set the placeholder, and enable or disable the field.
 - **Check Box** has a caption and an initial checked state. Logic can use `Is Checked` and `Set Checked`. `Toggled` reports the new checked state after user interaction. Logic setters update the controls without raising these user-input events.
 - **Combo Box** has keyed items, an initial selection, and optional search. Configure the items in Details or use `Set Items` with labels and optional keys. `Selection Changed` returns the selected key and text. Use `Get Selected Key` and `Set Selected Key` in Logic.
 - **Spin Box** accepts numbers with an initial value, range, step size and decimal precision. Logic can use `Get Value` and `Set Value`. `Value Changed` fires on user input.
@@ -86,6 +99,8 @@ Open [Charts.flowui](examples/Charts.flowui) in FlowStudio and press **F5**, or 
 Leave **Series** empty in data operations to use the first series. Setting data on a new series key creates it. Numeric arrays can contain integer or floating-point values. **Set Named Series**, **Set Named Slices** and **Set Named Tiles** accept custom inputs under the node's **Details → Inputs**. Use the item key as the pin name. Each Line series accepts an array of numbers or `ChartPoint` values. Existing labels, colors and parent relationships are preserved in named updates.
 
 [Events.flowui](examples/Events.flowui) uses `Append Category` to add one stack per second. For the Reads, Writes, and Errors series, `Append Category("12:00:00", [80, 32, 3])` supplies one value per series in **Get Series Keys** order. Missing values are zero. **Visible categories** sets the number of recent categories to follow, and **History capacity** sets how many to keep. A value of zero shows all categories or keeps all history, respectively.
+
+In **Details → Advanced**, set **Top slices** or **Top tiles** to group smaller siblings under **Others**. The default of zero shows every item. For example, a count of ten keeps the ten largest and groups the rest when at least two would be combined. **Set Top Slices** and **Set Top Tiles** change the display at runtime. The original keys, values and totals remain available in Logic.
 
 For nested Pie or TreeMap data, increase **Path Levels** in the node's Details. For example, `Set Slice Value(Cat1, Cat2, 20)` adds or updates Cat2 inside Cat1. The column builders accept optional label and parent-key arrays. Keys identify items in Logic independently of their labels.
 

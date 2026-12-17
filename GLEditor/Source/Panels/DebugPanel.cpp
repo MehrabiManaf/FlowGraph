@@ -203,6 +203,8 @@ protected:
         if (!layout_ || laidFor_ != room) {
             layout_.emplace(elidedLayout(context.ui.translator.resolve(text_),
                                          glw::text::TextStyle{{&context.ui.fonts.defaultFont()}, t.fontSize}, room));
+            const auto& full = context.ui.translator.resolve(text_);
+            setToolTip(layout_->text() != full ? glw::LocalizedText(full) : glw::LocalizedText{});
             laidFor_ = room;
         }
         context.painter.pushClip({4, 0, room, size().height});

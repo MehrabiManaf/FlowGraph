@@ -11,6 +11,7 @@
 #include <GLWidgets/Widgets/Button.hpp>
 #include <GLWidgets/Widgets/CheckBox.hpp>
 #include <GLWidgets/Widgets/ComboBox.hpp>
+#include <GLWidgets/Widgets/CollapsiblePanel.hpp>
 #include <GLWidgets/Widgets/Label.hpp>
 #include <GLWidgets/Widgets/LineEdit.hpp>
 #include <GLWidgets/Widgets/MenuBar.hpp>
@@ -412,6 +413,105 @@ void checkTreeMap() {
     check(registry.findNode("form.chart.set-named-series")->customInputType == "array<any>" &&
           registry.canConnect(registry.findType("array<ChartPoint>"), registry.findType("array<any>")),
           "the default pin of Set Named Series must accept point arrays");
+}
+
+void checkDialogs() {
+    using namespace flowgui;
+    fg::Runtime runtime;
+    registerFormNodes(runtime.registry());
+    for (const char* id : {"form.dialog.message", "form.dialog.question", "form.dialog.open", "form.dialog.open-many",
+                           "form.dialog.save", "form.dialog.folder"})
+        check(runtime.registry().findNode(id) && runtime.registry().findNode(id)->waits, "missing dialog node");
+
+    fg::Script script;
+    script.variables.push_back({"Result", "string", ""});
+    auto& graph = script.addEventGraph();
+    auto start = graph.addNode("event:Form.Opened").id;
+    auto ask = graph.addNode("form.dialog.question").id;
+    auto file = graph.addNode("form.dialog.folder").id;
+    graph.connections = {{start, "Then", ask, "In"}, {ask, "Yes", file, "In"}};
+    const auto record = [&](int source, const char* branch, const char* pin = nullptr) {
+        auto& node = graph.addNode("var.set");
+        node.props = {{"name", "Result"}, {"scope", "global"}};
+        graph.connections.push_back({source, branch, node.id, "In"});
+        if (pin) graph.connections.push_back({source, pin, node.id, "Value"});
+        else node.defaults["Value"] = branch;
+    };
+    record(ask, "No");
+    record(ask, "Cancelled");
+    record(file, "Selected", "Path");
+    record(file, "Cancelled");
+    record(file, "Failed", "Error");
+    auto program = runtime.compile(script);
+    check(program->ok(), "failed to compile modal graph");
+    FormBindings bindings;
+    FormBindings::Answer answer;
+    std::function<void(glw::platform::FileDialogResult)> choose;
+    bindings.message = [&](auto, auto, bool question, auto callback) {
+        check(question, "wrong modal dialog");
+        answer = std::move(callback);
+    };
+    bindings.chooseFile = [&](auto request, auto callback) {
+        check(request.kind == glw::platform::FileDialogKind::Folder, "wrong dialog kind");
+        choose = std::move(callback);
+    };
+    const auto run = [&](std::optional<std::size_t> button, glw::platform::FileDialogResult files, const char* expected) {
+        fg::Instance instance(program);
+        instance.setUserData(&bindings);
+        choose = {};
+        auto task = instance.callEvent("Form.Opened").task;
+        check(task && !task->done() && answer && !choose, "dialog must suspend before following any links");
+        answer(button, {});
+        instance.tick(0.02);
+        if (button == 0) {
+            check(!task->done() && choose, "yes should open a directory picker");
+            choose(std::move(files));
+            instance.tick(0.02);
+        }
+        check(task->done() && instance.getVariable("Result").toString() == expected, "incorrect modal result");
+    };
+    run({}, {}, "Cancelled");
+    run(1, {}, "No");
+    run(2, {}, "Cancelled");
+    run(0, {.files = {"test folder"}}, "test folder");
+    run(0, {}, "Cancelled");
+    run(0, {.error = "Unavailable"}, "Unavailable");
+}
+
+void checkPanelAndTheme() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.colors = glw::ColorScheme::Midnight;
+    form.style = glw::ThemeStyle::Fluid;
+    FormLayout body{.kind = LayoutKind::Vertical, .panelExpanded = false};
+    body.items.push_back({.id = "Field", .content = Control{"LineEdit", fg::Json::parse(R"({"echoMode":1})")}});
+    form.root.items.push_back({.id = "Panel", .title = "Sign in", .content = std::move(body)});
+    auto& graph = form.logic.addEventGraph();
+    auto open = graph.addNode("event:Form.Opened").id;
+    auto target = graph.addNode("hostvar:Panel").id;
+    auto& expand = graph.addNode("m:FormCollapsiblePanel.Set Expanded");
+    expand.defaults["Expanded"] = true;
+    graph.connections = {{open, "Then", expand.id, "In"}, {target, "Value", expand.id, "Target"}};
+    form.save("Panel-roundtrip.flowui");
+    const auto restored = Form::load("Panel-roundtrip.flowui", standardControls());
+    check(restored.colors == form.colors && restored.style == form.style, "lost form theme");
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &worker);
+    auto& panel = dynamic_cast<glw::CollapsiblePanel&>(*view->children().front());
+    auto& field = dynamic_cast<glw::LineEdit&>(*panel.content().children().front()->children().front());
+    check(!panel.expanded() && field.echoMode() == glw::LineEdit::EchoMode::Password, "lost nested panel or echo mode");
+    auto executor = worker.lock();
+    bool unlimited = false;
+    executor->inspect([&](fg::Executor& current) {
+        const auto& limits = current.instance().limits();
+        unlimited = !limits.maxTaskSeconds && !limits.maxContainerSize;
+    });
+    check(unlimited, "unexpected form task or collection limit");
+    executor->postEvent("Form.Opened");
+    check(executor->waitIdle(2000), "expand did not finish");
+    queue.applyNext();
+    check(panel.expanded(), "the graph did not expand the panel");
 }
 
 void checkBasicControls() {
@@ -1165,6 +1265,8 @@ int main(int argc, char** argv) {
         checkExitClosesTheFormSession();
         checkSetSlice();
         checkTreeMap();
+        checkDialogs();
+        checkPanelAndTheme();
         checkBasicControls();
         checkMenusAndDocks();
         checkReusableTargets();
