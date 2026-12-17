@@ -6,6 +6,8 @@
 #include "SlotFrame.hpp"
 #include "FileIo.hpp"
 #include <FlowGraphGLEditor/Icons.hpp>
+#include <FlowGraph/Encoding.hpp>
+#include <GLWidgets/Widgets/ImageView.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Action.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
@@ -62,7 +64,7 @@ private:
     }
 };
 
-enum class Glyph { Control, Button, Label, LineEdit, CheckBox, ComboBox, SpinBox, Table, Tabs, Scroll, Panel, TextEdit, List, Tree,
+enum class Glyph { Control, Button, Label, LineEdit, CheckBox, RadioButton, ComboBox, SpinBox, ProgressBar, Slider, Image, Spacer, Separator, Table, Tabs, Scroll, Panel, TextEdit, List, Tree,
                    MenuBar, Dock, LineChart, BarChart, PieChart, TreeMap, Grid, Horizontal, Vertical };
 
 struct ChartRows {
@@ -119,6 +121,11 @@ private:
             painter.drawPolyline(check, 1.7f, accent);
             break;
         }
+        case Glyph::RadioButton:
+            painter.strokeRoundedRect({2, 4, 12, 12}, 6, 1.4f, ink);
+            painter.fillCircle({8, 10}, 3.5f, accent);
+            painter.drawLine({16, 10}, {19, 10}, 1.6f, ink);
+            break;
         case Glyph::ComboBox:
         case Glyph::SpinBox:
             painter.strokeRoundedRect({2, 5, 16, 10}, 2, 1.3f, ink);
@@ -126,6 +133,36 @@ private:
             painter.drawLine({13, 9}, {15, 11}, 1.2f, accent);
             painter.drawLine({15, 11}, {17, 9}, 1.2f, accent);
             if (glyph_ == Glyph::SpinBox) painter.drawLine({5, 10}, {9, 10}, 1.4f, accent);
+            break;
+        case Glyph::ProgressBar:
+            painter.strokeRoundedRect({1, 6, 18, 8}, 3, 1.2f, ink);
+            painter.fillRoundedRect({3, 8, 10, 4}, 1.5f, accent);
+            break;
+        case Glyph::Slider:
+            painter.drawLine({2, 10}, {18, 10}, 2, ink);
+            painter.drawLine({2, 10}, {12, 10}, 2, accent);
+            painter.fillCircle({12, 10}, 4, accent);
+            painter.fillCircle({12, 10}, 1.5f, palette.onAccent);
+            break;
+        case Glyph::Image:
+            painter.strokeRoundedRect({2, 3, 16, 14}, 2, 1.4f, ink);
+            painter.fillCircle({13, 7}, 2, accent);
+            painter.drawLine({4, 14}, {8, 9}, 1.6f, ink);
+            painter.drawLine({8, 9}, {13, 14}, 1.6f, ink);
+            break;
+        case Glyph::Spacer:
+            painter.drawLine({2, 4}, {2, 16}, 1.4f, ink);
+            painter.drawLine({18, 4}, {18, 16}, 1.4f, ink);
+            painter.drawLine({4, 10}, {16, 10}, 1.4f, accent);
+            for (float y : {7.0f, 13.0f}) {
+                painter.drawLine({4, 10}, {7, y}, 1.4f, accent);
+                painter.drawLine({16, 10}, {13, y}, 1.4f, accent);
+            }
+            break;
+        case Glyph::Separator:
+            painter.drawLine({2, 10}, {18, 10}, 2, accent);
+            painter.drawLine({5, 5}, {15, 5}, 1, ink);
+            painter.drawLine({5, 15}, {15, 15}, 1, ink);
             break;
         case Glyph::Table:
             painter.strokeRoundedRect({2, 3, 16, 14}, 1.5f, 1.3f, ink);
@@ -874,10 +911,16 @@ private:
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Line Edit"), Glyph::LineEdit);
             else if (type.type == "CheckBox")
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Check Box"), Glyph::CheckBox);
+            else if (type.type == "RadioButton")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Radio Button"), Glyph::RadioButton);
             else if (type.type == "ComboBox")
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Combo Box"), Glyph::ComboBox);
             else if (type.type == "SpinBox")
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Spin Box"), Glyph::SpinBox);
+            else if (type.type == "ProgressBar")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Progress Bar"), Glyph::ProgressBar);
+            else if (type.type == "Slider")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Slider"), Glyph::Slider);
             else if (type.type == "TableView")
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Table View"), Glyph::Table);
             else if (type.type == "TextEdit")
@@ -886,6 +929,9 @@ private:
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("List View"), Glyph::List);
             else if (type.type == "TreeView")
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Tree View"), Glyph::Tree);
+            else if (type.type == "Image")
+                addPaletteItem(controls, {paletteDrag, type.type}, tr("Image"), Glyph::Image);
+            else if (type.type == "Spacer" || type.type == "Separator") continue;
             else if (type.type == "MenuBar")
                 addPaletteItem(controls, {paletteDrag, type.type}, tr("Menu Bar"), Glyph::MenuBar);
             else
@@ -900,6 +946,8 @@ private:
         addPaletteItem(layouts, {layoutDrag, "tabs"}, tr("Tab View"), Glyph::Tabs);
         addPaletteItem(layouts, {layoutDrag, "panel"}, tr("Collapsible Panel"), Glyph::Panel);
         addPaletteItem(layouts, {layoutDrag, "scroll"}, tr("Scroll Area"), Glyph::Scroll);
+        addPaletteItem(layouts, {paletteDrag, "Spacer"}, tr("Spacer"), Glyph::Spacer);
+        addPaletteItem(layouts, {paletteDrag, "Separator"}, tr("Separator"), Glyph::Separator);
         auto scroll = std::make_unique<ToolPanelScroll>();
         scroll->setContent(std::move(palette));
         return scroll;
@@ -1346,27 +1394,32 @@ private:
                 if (save(std::move(changed))) inspector_->renameItem(*form_.find(id));
             }
         }));
-        const bool caption = control && (control->type == "Button" || control->type == "Label" || control->type == "CheckBox");
-        identity.addRow(caption ? tr("Text") : type || item->dock || page || item->layout()->panelExpanded ? tr("Title") : tr("Name"),
-                        std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
-            .text = item->title, .onChanged = [this, id, type](const std::string& title) {
-                auto changed = form_;
-                auto* edited = changed.find(id);
-                if (!edited || title == edited->title) return;
-                edited->title = title;
-                if (!save(std::move(changed))) return;
-                inspector_->renameItem(*form_.find(id));
-                if (!type) {
-                    if (form_.find(id)->dock || form_.layout(id)->panelExpanded || form_.parentLayoutKind(id) == LayoutKind::Tabs) refreshLater();
-                    return;
+        const bool caption = control && (control->type == "Button" || control->type == "Label" || control->type == "CheckBox" ||
+                                         control->type == "RadioButton");
+        const bool usesTitle = !control || (control->type != "Image" && control->type != "ProgressBar" &&
+            control->type != "Slider" && control->type != "Separator" && control->type != "Spacer");
+        if (usesTitle) {
+            identity.addRow(caption ? tr("Text") : type || item->dock || page || item->layout()->panelExpanded ? tr("Title") : tr("Name"),
+                            std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
+                .text = item->title, .onChanged = [this, id, type](const std::string& title) {
+                    auto changed = form_;
+                    auto* edited = changed.find(id);
+                    if (!edited || title == edited->title) return;
+                    edited->title = title;
+                    if (!save(std::move(changed))) return;
+                    inspector_->renameItem(*form_.find(id));
+                    if (!type) {
+                        if (form_.find(id)->dock || form_.layout(id)->panelExpanded || form_.parentLayoutKind(id) == LayoutKind::Tabs) refreshLater();
+                        return;
+                    }
+                    // Menu bars use a separate preview whose labels come from its menu entries.
+                    const auto view = items_.find(id);
+                    if (view == items_.end()) return;
+                    if (type->setTitle) type->setTitle(*view->second->children().front(), title);
+                    else refreshLater();
                 }
-                // Menu bars use a separate preview whose labels come from its menu entries.
-                const auto view = items_.find(id);
-                if (view == items_.end()) return;
-                if (type->setTitle) type->setTitle(*view->second->children().front(), title);
-                else refreshLater();
-            }
-        }));
+            }));
+        }
         if (item->dock) dockFields(*body, *item);
         else if (!page && item != form_.titleBarMenu()) slotFields(section(*body, "Slot"), *item);
         if (!page) propertySection(*body, "Behavior").addRow(tr("Initially visible"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
@@ -1585,7 +1638,8 @@ private:
                 return array;
             };
             auto editor = std::make_unique<PropertyEdit>(std::move(text), parse, std::move(apply));
-            editor->setPlaceholder(color ? glw::LocalizedText("#RRGGBB") :
+            editor->setPlaceholder(std::string_view(field.key) == "group" ? tr("This layout") :
+                color ? glw::LocalizedText("#RRGGBB") :
                 values ? glw::LocalizedText("1, 2, 3") : categories ? tr("\"First\", \"Second\"") : glw::LocalizedText{});
             if (color && chartColor)
                 editor->setToolTip(tr("Use #RRGGBB or a palette index such as theme:0. Leave empty for automatic color."));
@@ -1613,14 +1667,18 @@ private:
             eventField(propertySection(body, "Events"), item.id, "Action Triggered");
             return;
         }
+        if (type.type == "Spacer") return;
         auto& appearance = propertySection(body, "Appearance");
-        if (type.type == "Button") iconField(appearance, control.properties["icon"], [this, id = item.id](fg::Json icon) {
-            auto changed = form_;
-            if (auto* button = changed.find(id)) {
-                button->control()->properties.set("icon", std::move(icon));
-                if (save(std::move(changed))) refreshItemDetails(id);
-            }
-        });
+        if (type.type == "Button" || type.type == "Image") {
+            const auto key = type.type == "Image" ? "image" : "icon";
+            resourceField(appearance, control.properties[key], [this, id = item.id, key](fg::Json resource) {
+                auto changed = form_;
+                if (auto* edited = changed.find(id); edited && edited->control()) {
+                    edited->control()->properties.set(key, std::move(resource));
+                    if (save(std::move(changed))) refreshItemDetails(id);
+                }
+            }, type.type == "Image");
+        }
         if (type.type == "ComboBox" || type.type == "ListView") namedFields(body, item, itemRows);
         else if (type.type == "TableView") namedFields(body, item, columnRows);
         else if (type.type == "TreeView") namedFields(body, item, treeRows);
@@ -1657,9 +1715,12 @@ private:
             auto& group = field.advanced ? *advanced : axes && !decoration ? *axes : appearance;
             propertyField(group, field, control.properties[field.key], [this, id = item.id, key = field.key](fg::Json value) {
                 auto changed = form_;
-                changed.find(id)->control()->properties.set(key, std::move(value));
-                if (!save(std::move(changed))) return;
+                auto* edited = changed.find(id)->control();
+                edited->properties.set(key, std::move(value));
                 const std::string_view fieldKey = key;
+                if (edited->type == "RadioButton" && (fieldKey == "checked" || fieldKey == "group"))
+                    changed.normalizeRadioGroups(id);
+                if (!save(std::move(changed))) return;
                 if (fieldKey == "appearance" || fieldKey == "yMode" || fieldKey == "y2Mode") refreshItemDetails(id);
                 else refreshLater();
             }, key == "color");
@@ -1677,36 +1738,48 @@ private:
         return fged::gl::studioIcon(kind == "submenu" ? "open-function" : "add");
     }
 
-    void iconField(PropertyGrid& fields, const fg::Json& icon, std::function<void(fg::Json)> apply) {
+    void resourceField(PropertyGrid& fields, const fg::Json& icon, std::function<void(fg::Json)> apply, bool picture = false) {
         auto row = std::make_unique<glw::Widget>();
         stack(*row, glw::Orientation::Horizontal);
         const auto name = icon["name"].asString();
-        auto choose = std::make_shared<glw::Action>(tr("Choose SVG icon"), [this, apply] {
+        const auto title = picture ? tr("Choose image") : tr("Choose SVG icon");
+        auto choose = std::make_shared<glw::Action>(title, [this, apply, picture, title] {
+            const glw::platform::FileFilter filter = picture ? glw::platform::FileFilter{"PNG, JPEG, SVG", "png;jpg;jpeg;svg"} :
+                                                               glw::platform::FileFilter{"SVG", "svg"};
             app_.showFileDialog({.kind = glw::platform::FileDialogKind::Open,
-                .title = translate(tr("Choose SVG icon")), .filters = {{"SVG", "svg"}}},
-                [this, alive = std::weak_ptr<int>(alive_), apply](glw::platform::FileDialogResult result) {
+                .title = translate(title), .filters = {filter}},
+                [this, alive = std::weak_ptr<int>(alive_), apply, picture, title](glw::platform::FileDialogResult result) {
                     if (alive.expired()) return;
                     if (result.failed()) { error(*this, result.error); return; }
                     if (result.files.empty()) return;
                     const auto path = fg::file::path(result.files.front());
                     std::ifstream input(path, std::ios::binary | std::ios::ate);
                     const auto bytes = input.tellg();
-                    if (bytes <= 0 || bytes > 1024 * 1024) {
-                        glw::showMessage(*this, tr("Choose SVG icon"), tr("Choose a readable SVG file under 1 MiB."), {tr("Close")});
+                    if (bytes <= 0 || bytes > (picture ? 32 : 1) * 1024 * 1024) {
+                        glw::showMessage(*this, title, picture ? tr("Choose a readable image up to 32 MiB.") :
+                            tr("Choose a readable SVG file under 1 MiB."), {tr("Close")});
                         return;
                     }
-                    std::string svg(static_cast<std::size_t>(bytes), '\0');
+                    std::string data(static_cast<std::size_t>(bytes), '\0');
                     input.seekg(0);
-                    if (!input.read(svg.data(), static_cast<std::streamsize>(svg.size()))) {
+                    if (!input.read(data.data(), static_cast<std::streamsize>(data.size()))) {
                         error(*this, result.files.front());
                         return;
                     }
                     auto resource = fg::Json::object();
                     resource.set("name", fg::file::utf8(path.filename()));
-                    resource.set("svg", std::move(svg));
-                    if (resourceIcon(resource).empty()) {
-                        glw::showMessage(*this, tr("Choose SVG icon"), tr("The file is not a valid SVG icon."), {tr("Close")});
-                        return;
+                    if (picture) {
+                        if (!glw::ImageView().setImage(data)) {
+                            glw::showMessage(*this, title, tr("Cannot read this image. Choose a PNG, JPEG or SVG file."), {tr("Close")});
+                            return;
+                        }
+                        resource.set("data", fg::base64Encode(data));
+                    } else {
+                        resource.set("svg", std::move(data));
+                        if (resourceIcon(resource).empty()) {
+                            glw::showMessage(*this, title, tr("The file is not a valid SVG icon."), {tr("Close")});
+                            return;
+                        }
                     }
                     apply(std::move(resource));
                 }, root() ? dynamic_cast<glw::Window*>(root()->host()) : nullptr);
@@ -1719,11 +1792,11 @@ private:
         label->setStretch(1);
         row->add(std::move(label));
         if (!name.empty()) {
-            auto remove = std::make_shared<glw::Action>(tr("Remove icon"), [apply] { apply(fg::Json::object()); });
+            auto remove = std::make_shared<glw::Action>(picture ? tr("Remove image") : tr("Remove icon"), [apply] { apply(fg::Json::object()); });
             remove->setIcon(fged::gl::studioIcon("delete"));
             row->add(std::make_unique<glw::ToolButton>(std::move(remove)));
         }
-        fields.addRow(tr("Icon"), std::move(row));
+        fields.addRow(picture ? tr("Image") : tr("Icon"), std::move(row));
     }
 
     const fg::Json& menuRows(const FormItem& item) const {
@@ -1951,7 +2024,7 @@ private:
         field({"text", "Text", ""});
         if (kind != "menu") {
             field({"enabled", "Enabled", true});
-            iconField(fields, row["icon"], [edit](fg::Json icon) { edit("icon", std::move(icon)); });
+            resourceField(fields, row["icon"], [edit](fg::Json icon) { edit("icon", std::move(icon)); });
         }
         if (kind == "action") {
             fields.addRow(tr("Key"), std::make_unique<KeyEdit>(row["id"].asString(), [this, id](const auto& key) {

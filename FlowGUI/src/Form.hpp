@@ -201,6 +201,7 @@ struct Form {
     const FormLayout* layout(const std::string& id) const;
     std::optional<LayoutKind> parentLayoutKind(const std::string& id) const;
     void forEachControl(const std::function<void(const FormItem&)>& visitor) const;
+    void normalizeRadioGroups(const std::string& preferred = {});
     void forEachItem(const std::function<void(const FormItem&)>& visitor) const;
     const FormItem* titleBarMenu() const;
     bool canAdd(const DropLocation& to) const;

@@ -447,6 +447,7 @@ Form Form::load(const std::string& path, const ControlCatalog& catalog) {
     form.colors = readChoice(json["colors"], formColors);
     form.style = readChoice(json["style"], formStyles);
     form.root = reader.readLayout(json["layout"], 1);
+    form.normalizeRadioGroups();
     form.logic = fg::Script::fromJson(json["logic"]);
     const auto& timers = json["timers"];
     if ((!timers.isNull() && !timers.isArray()) || timers.size() > maxTimers)
@@ -565,6 +566,31 @@ std::optional<LayoutKind> Form::parentLayoutKind(const std::string& id) const {
 }
 
 void Form::forEachControl(const std::function<void(const FormItem&)>& visitor) const { visitControls(root, visitor); }
+void Form::normalizeRadioGroups(const std::string& preferred) {
+    std::map<std::string, Control*> named;
+    const auto visit = [&](auto&& self, FormLayout& layout) -> void {
+        Control* local = nullptr;
+        for (auto& item : layout.items) {
+            if (auto* nested = item.layout()) {
+                self(self, *nested);
+                continue;
+            }
+            auto& control = *item.control();
+            const auto& properties = control.properties;
+            if (control.type != "RadioButton" || !properties["checked"].asBool()) continue;
+            const auto name = properties["group"].asString();
+            auto& selected = name.empty() ? local : named[name];
+            if (selected && item.id != preferred) control.properties.set("checked", false);
+            else {
+                if (selected) selected->properties.set("checked", false);
+                selected = &control;
+            }
+        }
+        for (auto& dock : layout.docks) self(self, *dock.layout());
+    };
+    visit(visit, root);
+}
+
 void Form::forEachItem(const std::function<void(const FormItem&)>& visitor) const { visitItems(root, visitor); }
 
 const FormItem* Form::titleBarMenu() const {
@@ -668,7 +694,9 @@ bool Form::move(const std::string& id, const DropLocation& to) {
     changeStackAxis(item.placement, from.kind, target.kind);
     from.items.erase(from.items.begin() + source.index);
     // Erasing an earlier sibling can relocate the destination layout.
+    const auto radioId = item.control() && item.control()->type == "RadioButton" ? item.id : std::string{};
     insertItem(*layout(destination.container), std::move(item), destination);
+    if (!radioId.empty()) normalizeRadioGroups(radioId);
     return true;
 }
 

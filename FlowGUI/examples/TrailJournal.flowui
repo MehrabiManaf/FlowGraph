@@ -1,0 +1,248 @@
+{
+  "format": "flowgraph-form",
+  "version": 3,
+  "layout": {
+    "kind": "vertical",
+    "margins": {
+      "start": 20,
+      "end": 20,
+      "top": 20,
+      "bottom": 20
+    },
+    "spacing": 12,
+    "items": [
+      {
+        "id": "Landscape",
+        "type": "Image",
+        "properties": {
+          "image": {
+            "name": "Day.svg",
+            "data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNjAwIiBoZWlnaHQ9IjU2MCIgdmlld0JveD0iMCAwIDgwMCAyODAiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iYSIgeDI9IjAiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjNDA5QkNBIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjRkZFNkFDIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjgwMCIgaGVpZ2h0PSIyODAiIGZpbGw9InVybCgjYSkiLz48Y2lyY2xlIGN4PSI0OTgiIGN5PSI5MCIgcj0iNDUiIGZpbGw9IiNGRkYyQkUiLz48cGF0aCBkPSJNODEgNjhoMTI1YTI0IDI0IDAgMCAwLTM2LTIwIDM3IDM3IDAgMCAwLTY4IDRBMjAgMjAgMCAwIDAgODEgNjgiIGZpbGw9IiNGRkZBRUYiIG9wYWNpdHk9Ii43OCIvPjxwYXRoIGQ9Ik0wIDIzMEwxNTAgMTMxTDIyNSAxNzZMMzMwIDg5TDUwMCAyMDVMNjk1IDE0MUw4MDAgMTkxVjI4MEgwWiIgZmlsbD0iIzQ5N0E4RCIvPjxwYXRoIGQ9Ik0yNzcgMTMzTDMzMCA4OUw0MDggMTQyTDMzNiAxMTlMMzE5IDEzMkwzMTAgMTIwWiIgZmlsbD0iI0ZGRjJCRSIvPjxwYXRoIGQ9Ik0wIDE3M0wxODYgMjI3TDI5MiAxOTFMNDgzIDI0M0w4MDAgMTU4VjI4MEgwWiIgZmlsbD0iIzE5NDk2MSIvPjwvc3ZnPg=="
+          },
+          "fit": 1
+        }
+      },
+      {
+        "id": "TimeOfDay",
+        "title": "Time of day",
+        "layout": {
+          "kind": "horizontal",
+          "spacing": 16,
+          "margins": {
+            "start": 0,
+            "end": 0,
+            "top": 0,
+            "bottom": 0
+          },
+          "items": [
+            {
+              "id": "Heading",
+              "type": "Label",
+              "title": "Trail journal",
+              "properties": {
+                "fontSize": 20.0
+              }
+            },
+            {
+              "id": "Gap",
+              "type": "Spacer"
+            },
+            {
+              "id": "Day",
+              "title": "Day",
+              "type": "RadioButton",
+              "properties": {
+                "checked": true
+              }
+            },
+            {
+              "id": "Night",
+              "title": "Night",
+              "type": "RadioButton"
+            }
+          ]
+        },
+        "placement": {
+          "height": "fixed",
+          "fixedHeight": 38
+        }
+      },
+      {
+        "id": "Divider",
+        "type": "Separator"
+      },
+      {
+        "id": "Caption",
+        "title": "Distance walked on the 20 km trail",
+        "type": "Label"
+      },
+      {
+        "id": "Progress",
+        "type": "ProgressBar",
+        "properties": {
+          "value": 12,
+          "maximum": 20
+        }
+      },
+      {
+        "id": "Distance",
+        "type": "Slider",
+        "properties": {
+          "step": 0.5,
+          "value": 12,
+          "maximum": 20
+        }
+      }
+    ]
+  },
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Trail journal",
+    "variables": [],
+    "graphs": [
+      {
+        "name": "EventGraph",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Distance.Value Changed",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "hostvar:Progress",
+            "x": 0,
+            "y": 140
+          },
+          {
+            "id": 3,
+            "def": "m:FormProgressBar.Set Value",
+            "x": 360,
+            "y": 0
+          },
+          {
+            "id": 4,
+            "def": "event:Day.Selected",
+            "x": 0,
+            "y": 300
+          },
+          {
+            "id": 5,
+            "def": "hostvar:Landscape",
+            "x": 0,
+            "y": 420
+          },
+          {
+            "id": 6,
+            "def": "m:FormImage.Set Image",
+            "x": 360,
+            "y": 300,
+            "defaults": {
+              "Bytes": {
+                "$bytes": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNjAwIiBoZWlnaHQ9IjU2MCIgdmlld0JveD0iMCAwIDgwMCAyODAiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iYSIgeDI9IjAiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjNDA5QkNBIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjRkZFNkFDIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjgwMCIgaGVpZ2h0PSIyODAiIGZpbGw9InVybCgjYSkiLz48Y2lyY2xlIGN4PSI0OTgiIGN5PSI5MCIgcj0iNDUiIGZpbGw9IiNGRkYyQkUiLz48cGF0aCBkPSJNODEgNjhoMTI1YTI0IDI0IDAgMCAwLTM2LTIwIDM3IDM3IDAgMCAwLTY4IDRBMjAgMjAgMCAwIDAgODEgNjgiIGZpbGw9IiNGRkZBRUYiIG9wYWNpdHk9Ii43OCIvPjxwYXRoIGQ9Ik0wIDIzMEwxNTAgMTMxTDIyNSAxNzZMMzMwIDg5TDUwMCAyMDVMNjk1IDE0MUw4MDAgMTkxVjI4MEgwWiIgZmlsbD0iIzQ5N0E4RCIvPjxwYXRoIGQ9Ik0yNzcgMTMzTDMzMCA4OUw0MDggMTQyTDMzNiAxMTlMMzE5IDEzMkwzMTAgMTIwWiIgZmlsbD0iI0ZGRjJCRSIvPjxwYXRoIGQ9Ik0wIDE3M0wxODYgMjI3TDI5MiAxOTFMNDgzIDI0M0w4MDAgMTU4VjI4MEgwWiIgZmlsbD0iIzE5NDk2MSIvPjwvc3ZnPg=="
+              }
+            }
+          },
+          {
+            "id": 7,
+            "def": "event:Night.Selected",
+            "x": 0,
+            "y": 600
+          },
+          {
+            "id": 8,
+            "def": "hostvar:Landscape",
+            "x": 0,
+            "y": 720
+          },
+          {
+            "id": 9,
+            "def": "m:FormImage.Set Image",
+            "x": 360,
+            "y": 600,
+            "defaults": {
+              "Bytes": {
+                "$bytes": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNjAwIiBoZWlnaHQ9IjU2MCIgdmlld0JveD0iMCAwIDgwMCAyODAiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iYSIgeDI9IjAiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjMTQyMTQwIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjODQ2NDkzIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjgwMCIgaGVpZ2h0PSIyODAiIGZpbGw9InVybCgjYSkiLz48Y2lyY2xlIGN4PSI0OTgiIGN5PSI5MCIgcj0iNDUiIGZpbGw9IiNEOEU2RkEiLz48Y2lyY2xlIGN4PSI1MTYiIGN5PSI3MiIgcj0iNDEiIGZpbGw9IiMyODMwNTEiLz48Y2lyY2xlIGN4PSIxMDciIGN5PSI4MyIgcj0iMiIgZmlsbD0iI0UyRURGRiIvPjxjaXJjbGUgY3g9IjI1NyIgY3k9IjYzIiByPSIyIiBmaWxsPSIjRTJFREZGIi8+PGNpcmNsZSBjeD0iMzQ5IiBjeT0iNjkiIHI9IjMiIGZpbGw9IiNFMkVERkYiLz48Y2lyY2xlIGN4PSI0MDgiIGN5PSIyMiIgcj0iMiIgZmlsbD0iI0UyRURGRiIvPjxjaXJjbGUgY3g9IjExOSIgY3k9IjI4IiByPSIzIiBmaWxsPSIjRTJFREZGIi8+PGNpcmNsZSBjeD0iNjEzIiBjeT0iMTEwIiByPSIyIiBmaWxsPSIjRTJFREZGIi8+PGNpcmNsZSBjeD0iNDQ1IiBjeT0iODMiIHI9IjIiIGZpbGw9IiNFMkVERkYiLz48Y2lyY2xlIGN4PSI3MTgiIGN5PSI2NyIgcj0iMyIgZmlsbD0iI0UyRURGRiIvPjxjaXJjbGUgY3g9Ijc3NyIgY3k9IjExMiIgcj0iMiIgZmlsbD0iI0UyRURGRiIvPjxjaXJjbGUgY3g9IjE5NSIgY3k9IjExNyIgcj0iMyIgZmlsbD0iI0UyRURGRiIvPjxwYXRoIGQ9Ik0wIDIzMEwxNTAgMTMxTDIyNSAxNzZMMzMwIDg5TDUwMCAyMDVMNjk1IDE0MUw4MDAgMTkxVjI4MEgwWiIgZmlsbD0iIzNGNDc3NSIvPjxwYXRoIGQ9Ik0yNzcgMTMzTDMzMCA4OUw0MDggMTQyTDMzNiAxMTlMMzE5IDEzMkwzMTAgMTIwWiIgZmlsbD0iI0Q4RTZGQSIvPjxwYXRoIGQ9Ik0wIDE3M0wxODYgMjI3TDI5MiAxOTFMNDgzIDI0M0w4MDAgMTU4VjI4MEgwWiIgZmlsbD0iIzFEMjc0NSIvPjwvc3ZnPg=="
+              }
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Value"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Then"
+            ],
+            "to": [
+              6,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Value"
+            ],
+            "to": [
+              6,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              7,
+              "Then"
+            ],
+            "to": [
+              9,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              8,
+              "Value"
+            ],
+            "to": [
+              9,
+              "Target"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

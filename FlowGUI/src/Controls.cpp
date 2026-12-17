@@ -1576,8 +1576,9 @@ void registerChartBatches(fg::Registry& registry) {
 }
 
 const ControlCatalog& standardControls() {
-    static const ControlCatalog types{buttonType(), labelType(), lineEditType(), checkBoxType(), comboBoxType(), spinBoxType(),
-                                      tableViewType(), textEditType(), listViewType(), treeViewType(), menuBarType(),
+    static const ControlCatalog types{buttonType(), labelType(), lineEditType(), checkBoxType(), radioButtonType(), comboBoxType(), spinBoxType(), progressBarType(), sliderType(),
+                                      tableViewType(), textEditType(), listViewType(), treeViewType(), imageType(), menuBarType(),
+                                      spacerType(), separatorType(),
                                       lineType(), barType(), pieType(), treeMapType()};
     return types;
 }
@@ -1675,7 +1676,7 @@ void registerFormNodes(fg::Registry& reg) {
         target.update<FormDockContent>([](FormDockContent& view) { view.activate(); });
     });
     for (const auto& control : standardControls())
-        control.operations(reg, {}, nullptr, {});
+        if (control.operations) control.operations(reg, {}, nullptr, {});
     tabViewType().operations(reg, {}, nullptr, {});
     panelType().operations(reg, {}, nullptr, {});
     registerSetPartValue<FormPieChart>(reg, "m:FormPieChart.Set Slice", "Set Slice Value", "FormPieChart",

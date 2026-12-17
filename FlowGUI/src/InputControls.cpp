@@ -3,6 +3,9 @@
 #include "FormLayoutView.hpp"
 #include <GLWidgets/Widgets/ComboBox.hpp>
 #include <GLWidgets/Widgets/SpinBox.hpp>
+#include <GLWidgets/Widgets/ProgressBar.hpp>
+#include <GLWidgets/Widgets/RadioButton.hpp>
+#include <GLWidgets/Widgets/Slider.hpp>
 #include <GLWidgets/Widgets/TableView.hpp>
 #include <GLWidgets/Widgets/TextEdit.hpp>
 #include <GLWidgets/Widgets/TreeView.hpp>
@@ -435,6 +438,41 @@ private:
     bool programmatic_ = false;
 };
 
+template<class T>
+std::unique_ptr<T> rangeView(const FormItem& item) {
+    const ControlSettings props(item);
+    auto view = std::make_unique<T>();
+    configureField(*view, props);
+    view->setOrientation(props["orientation"].asInt() == 1 ? glw::Orientation::Vertical : glw::Orientation::Horizontal);
+    view->setRange(props["minimum"].asFloat(), props["maximum"].asFloat(100));
+    view->setValue(props["value"].asFloat());
+    return view;
+}
+
+template<class T>
+void rangeCommands(Commands<T>& commands) {
+    commands.add("Set Value", {"Value"}, +[](T& view, double value) { view.setValue(value); });
+    commands.add("Set Range", {"Minimum", "Maximum"}, +[](T& view, double low, double high) { view.setRange(low, high); });
+    commands.read("Get Value", {}, +[](const T& view) { return view.value(); });
+    commands.read("Get Minimum", {}, +[](const T& view) { return view.minimum(); });
+    commands.read("Get Maximum", {}, +[](const T& view) { return view.maximum(); });
+}
+
+std::vector<ControlType::Property> rangeProperties(bool slider) {
+    std::vector<ControlType::Property> fields{
+        {"value", "Initial value", slider ? 50.0 : 0.0, {}, -1e12, 1e12, false, -1},
+        {"minimum", "Minimum", 0.0, {}, -1e12, 1e12, false, -1},
+        {"maximum", "Maximum", 100.0, {}, -1e12, 1e12, false, -1}
+    };
+    if (slider) {
+        fields.push_back({"step", "Step", 1.0, {}, 0, 1e12, false, -1});
+        fields.push_back({"enabled", "Enabled", true});
+    } else fields.push_back({"percentage", "Show percentage", true});
+    fields.push_back({"orientation", "Orientation", 0, {"Horizontal", "Vertical"}});
+    fields.push_back({"tooltip", "Tooltip", ""});
+    return fields;
+}
+
 template<class View>
 void addFieldCommands(Commands<View>& commands) {
     commands.add("Set Enabled", {"Enabled"}, +[](View& view, bool value) { view.setEnabled(value); });
@@ -475,6 +513,69 @@ ControlType spinBoxType() {
             {"step", "Step", 1.0, {}, 0.000001, 1e12, false, -1}, {"decimals", "Decimals", 0, {}, 0, 6},
             {"enabled", "Enabled", true}, {"tooltip", "Tooltip", ""}},
         .targetType = "FormSpinBox", .targetLabel = "Spin Box", .target = makeTarget<TypedControlReference<FormSpinBox>>};
+}
+
+ControlType radioButtonType() {
+    using Radio = glw::RadioButton;
+    return {.type = "RadioButton", .events = {{"Selected"}},
+        .create = [](const FormItem& item, FormEvent fire) {
+            const ControlSettings settings(item);
+            auto view = std::make_unique<Radio>(Radio::Props{.text = glw::LocalizedText(item.title),
+                .checked = settings["checked"].asBool(), .onSelected = [fire] { emit(fire, "Selected"); }});
+            configureField(*view, settings);
+            return view;
+        },
+        .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
+            if (!id.empty()) return;
+            Commands<Radio> commands{reg, id, widget, dispatch, "FormRadioButton"};
+            commands.add("Set Checked", {"Checked"}, +[](Radio& view, bool checked) { view.setChecked(checked); });
+            commands.read("Is Checked", {}, +[](const Radio& view) { return view.checked(); });
+            commands.add("Set Text", {"Text"}, +[](Radio& view, std::string text) { view.setText(glw::LocalizedText(std::move(text))); });
+            addFieldCommands(commands);
+        },
+        .properties = {{"checked", "Initially checked", false}, {"group", "Group name", ""},
+                       {"enabled", "Enabled", true}, {"tooltip", "Tooltip", ""}},
+        .setTitle = [](glw::Widget& widget, const std::string& text) { static_cast<Radio&>(widget).setText(glw::LocalizedText(text)); },
+        .targetType = "FormRadioButton", .targetLabel = "Radio Button", .target = makeTarget<TypedControlReference<Radio>>};
+}
+
+ControlType progressBarType() {
+    using Bar = glw::ProgressBar;
+    return {.type = "ProgressBar",
+        .create = [](const FormItem& item, FormEvent) {
+            auto view = rangeView<Bar>(item);
+            view->setShowPercentage(ControlSettings(item)["percentage"].asBool(true));
+            return view;
+        },
+        .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
+            if (!id.empty()) return;
+            Commands<Bar> commands{reg, id, widget, dispatch, "FormProgressBar"};
+            rangeCommands(commands);
+            commands.add("Set Show Percentage", {"Show"}, +[](Bar& view, bool show) { view.setShowPercentage(show); });
+            commands.read("Get Percentage", {}, +[](const Bar& view) { return view.fraction() * 100; });
+        },
+        .properties = rangeProperties(false),
+        .targetType = "FormProgressBar", .targetLabel = "Progress Bar", .target = makeTarget<TypedControlReference<Bar>>};
+}
+
+ControlType sliderType() {
+    using Slider = glw::Slider;
+    return {.type = "Slider", .events = {{"Value Changed", {{"Value", "float"}}}},
+        .create = [](const FormItem& item, FormEvent fire) {
+            auto view = rangeView<Slider>(item);
+            view->setStep(ControlSettings(item)["step"].asFloat(1));
+            if (fire) view->setOnChanged([fire](double value) { emit(fire, "Value Changed", {value}); });
+            return view;
+        },
+        .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
+            if (!id.empty()) return;
+            Commands<Slider> commands{reg, id, widget, dispatch, "FormSlider"};
+            rangeCommands(commands);
+            commands.add("Set Step", {"Step"}, +[](Slider& view, double step) { view.setStep(step); });
+            addFieldCommands(commands);
+        },
+        .properties = rangeProperties(true),
+        .targetType = "FormSlider", .targetLabel = "Slider", .target = makeTarget<TypedControlReference<Slider>>};
 }
 
 ControlType tableViewType() {

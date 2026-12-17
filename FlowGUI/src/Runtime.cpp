@@ -7,6 +7,7 @@
 #include <GLWidgets/Widgets/Dialog.hpp>
 #include <GLWidgets/Widgets/CollapsiblePanel.hpp>
 #include <GLWidgets/Widgets/MenuBar.hpp>
+#include <GLWidgets/Widgets/RadioButton.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
 #include <chrono>
@@ -322,7 +323,19 @@ private:
 
     void buildFormLayout(glw::Widget& owner, const FormLayout& layout, const UiDispatch& dispatch,
                          const FormItem* titleMenu, bool inDock) {
-        const auto create = [&](const FormItem& item) { return createItem(item, dispatch, inDock, titleMenu); };
+        // A layout owns its default group, even when cells are wrapped in grid slots.
+        // Explicit names link buttons across layouts within this form instance.
+        std::shared_ptr<glw::RadioGroup> local;
+        const auto create = [&](const FormItem& item) {
+            auto view = createItem(item, dispatch, inDock, titleMenu);
+            if (auto* radio = dynamic_cast<glw::RadioButton*>(view.get())) {
+                const auto name = item.control()->properties["group"].asString();
+                auto& group = name.empty() ? local : radioGroups_[name];
+                if (!group) group = std::make_shared<glw::RadioGroup>();
+                radio->setGroup(group);
+            }
+            return view;
+        };
         if (layout.docks.empty() && !layout.scroll) {
             buildLayout(owner, layout, create);
             return;
@@ -356,6 +369,7 @@ private:
     std::unordered_set<std::string> events_;
     FormUpdates updates_;
     FormBindings bindings_;
+    std::map<std::string, std::shared_ptr<glw::RadioGroup>> radioGroups_;
     std::unique_ptr<glw::MenuBar> titleMenu_;
     std::vector<std::string> autoStartTimers_;
     std::shared_ptr<fg::AsyncExecutor> executor_;

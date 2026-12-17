@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-add_library(FlowGUIRuntime STATIC src/Controls.cpp src/Dialogs.cpp src/Form.cpp src/FormLayoutView.cpp src/InputControls.cpp src/Runtime.cpp)
+add_library(FlowGUIRuntime STATIC src/Controls.cpp src/DisplayControls.cpp src/Dialogs.cpp src/Form.cpp src/FormLayoutView.cpp src/InputControls.cpp src/Runtime.cpp)
 add_library(FlowGUI::Runtime ALIAS FlowGUIRuntime)
 target_link_libraries(FlowGUIRuntime PUBLIC FlowGraph::Core GLWidgets::GLWidgets)
 target_include_directories(FlowGUIRuntime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -15,7 +15,7 @@ endif()
 add_subdirectory("${PROJECT_SOURCE_DIR}/Apps/FlowGUI" "${CMAKE_CURRENT_BINARY_DIR}/runner")
 
 if(FG_BUILD_TESTS)
-    foreach(example Dashboard NestedDashboard ControlDashboard Charts Events)
+    foreach(example Dashboard NestedDashboard ControlDashboard Charts Events TrailJournal)
         add_test(NAME FlowGUI${example} COMMAND flowgui --check "${CMAKE_CURRENT_SOURCE_DIR}/examples/${example}.flowui")
     endforeach()
     if(TARGET FileSystem)

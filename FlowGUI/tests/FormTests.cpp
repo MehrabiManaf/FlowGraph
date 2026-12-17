@@ -3,6 +3,11 @@
 #include "FormLayoutView.hpp"
 #include "SlotFrame.hpp"
 #include <FlowGraph/Intellisense.hpp>
+#include <FlowGraph/Encoding.hpp>
+#include <GLWidgets/Widgets/ProgressBar.hpp>
+#include <GLWidgets/Widgets/Slider.hpp>
+#include <GLWidgets/Widgets/RadioButton.hpp>
+#include <GLWidgets/Widgets/ImageView.hpp>
 #include <GLWidgets/Charts/BarChart.hpp>
 #include <GLWidgets/Charts/LineChart.hpp>
 #include <GLWidgets/Charts/PieChart.hpp>
@@ -1312,6 +1317,79 @@ void checkEventsHistory(const std::string& path) {
     tick();
 }
 
+void checkPaletteControls() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    const std::string svg = R"(<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><circle cx="20" cy="20" r="14" fill="#EA6030"/></svg>)";
+    const std::string next = R"(<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20"><rect width="80" height="20" fill="red"/></svg>)";
+    auto picture = fg::Json::object();
+    picture.set("data", fg::base64Encode(svg));
+    auto image = fg::Json::object();
+    image.set("image", picture);
+    FormLayout row{.kind = LayoutKind::Horizontal};
+    row.items = {{.id = "A", .title = "A", .content = Control{"RadioButton", fg::Json::parse(R"({"checked":true})")}},
+                 {.id = "Gap", .content = Control{"Spacer"}},
+                 {.id = "Divider", .content = Control{"Separator"}},
+                 {.id = "B", .title = "B", .content = Control{"RadioButton", fg::Json::parse(R"({"checked":true})")}},
+                 {.id = "Other", .content = Control{"RadioButton", fg::Json::parse(R"({"group":"Theme","checked":true})")}}};
+    form.root.items = {
+        {.id = "Meter", .content = Control{"ProgressBar"}},
+        {.id = "Input", .content = Control{"Slider", fg::Json::parse(R"({"step":5,"value":25})")}},
+        {.id = "Photo", .content = Control{"Image", image}},
+        {.id = "Options", .content = std::move(row)},
+        {.id = "Third", .content = Control{"RadioButton", fg::Json::parse(R"({"group":"Theme"})")}}
+    };
+    form.normalizeRadioGroups("B");
+    auto& graph = form.logic.addEventGraph();
+    const auto moved = graph.addNode("event:Input.Value Changed").id;
+    const auto bar = graph.addNode("hostvar:Meter").id;
+    const auto update = graph.addNode("m:FormProgressBar.Set Value").id;
+    const auto selected = graph.addNode("event:A.Selected").id;
+    const auto photo = graph.addNode("hostvar:Photo").id;
+    auto& swap = graph.addNode("m:FormImage.Set Image");
+    swap.defaults["Bytes"] = fg::Bytes(next);
+    graph.connections = {{moved, "Then", update, "In"}, {moved, "Value", update, "Value"}, {bar, "Value", update, "Target"},
+                         {selected, "Then", swap.id, "In"}, {photo, "Value", swap.id, "Target"}};
+    form.save("Palette-roundtrip.flowui");
+    const auto restored = Form::load("Palette-roundtrip.flowui", standardControls());
+    UiQueue queue;
+    FormTestRoot ui;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &worker);
+    auto& meter = dynamic_cast<glw::ProgressBar&>(*view->children()[0]);
+    auto& slider = dynamic_cast<glw::Slider&>(*view->children()[1]);
+    auto& pictureView = dynamic_cast<glw::ImageView&>(*view->children()[2]);
+    const auto& options = view->children()[3]->children();
+    auto& a = dynamic_cast<glw::RadioButton&>(*options[0]);
+    auto& b = dynamic_cast<glw::RadioButton&>(*options[3]);
+    auto& other = dynamic_cast<glw::RadioButton&>(*options[4]);
+    auto& third = dynamic_cast<glw::RadioButton&>(*view->children()[4]);
+    ui.root().setSize({800, 480});
+    ui.mount(std::move(view));
+    glw::paint::DrawList list;
+    ui.root().paint(list);
+    check(pictureView.imageSize().width == 60, "embedded image must work without its source file");
+    ui.root().setSize({480, 240});
+    ui.root().layout();
+    check(pictureView.size().height < 240 && pictureView.size().height > 0 &&
+          third.bounds().bottom() <= 240, "image must fit the available space alongside the other controls");
+    check(slider.value() == 25 && slider.step() == 5 && meter.value() == 0, "range control settings");
+    check(!a.checked() && b.checked() && other.checked(), "radio groups must keep the designer's initial selection");
+    check(options[1]->size().width > 200 && options[2]->size().width == 8, "horizontal spacer and automatic separator");
+    slider.focus();
+    ui.root().dispatch(glw::platform::KeyChanged{1, glw::platform::Key::Right, {}, true, false});
+    queue.applyNext();
+    check(slider.value() == 30 && meter.value() == 30, "slider must update the progress bar through Logic");
+    slider.setValue(55);
+    a.toggle();
+    queue.applyNext();
+    check(a.checked() && !b.checked() && other.checked() && pictureView.imageSize().width == 80,
+          "a radio selection must update the picture with image bytes");
+    third.setChecked(true);
+    check(third.checked() && !other.checked() && a.checked() && worker.lock()->waitIdle(2000) && queue.empty(),
+          "named groups must work across layout boundaries without emitting programmatic events");
+}
+
 void checkInputAndDataControls() {
     using namespace flowgui;
     auto form = Form::blank();
@@ -1427,6 +1505,7 @@ int main(int argc, char** argv) {
         checkZeroIntervalChart();
         checkLiveCharts(argv[6]);
         checkEventsHistory(argv[7]);
+        checkPaletteControls();
         checkInputAndDataControls();
         auto form = Form::load(argv[5], standardControls());
         check(form.timers.empty(), "forms without timers must have no scheduled events");

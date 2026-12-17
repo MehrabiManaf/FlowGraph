@@ -154,7 +154,6 @@ template<class Widget, class Target = TypedControlReference<Widget>> struct Comm
         }, std::move(pins)).describe(doc);
     }
 
-private:
     template<class Result, class Function>
     static std::future<Result> invokeOnUi(const Target& target, Function function) {
         auto result = std::make_shared<std::promise<Result>>();
@@ -179,6 +178,12 @@ private:
 void registerDialogs(fg::Registry&);
 ControlType comboBoxType();
 ControlType spinBoxType();
+ControlType progressBarType();
+ControlType sliderType();
+ControlType radioButtonType();
+ControlType imageType();
+ControlType spacerType();
+ControlType separatorType();
 ControlType tableViewType();
 const ControlType& tabViewType();
 ControlType textEditType();
