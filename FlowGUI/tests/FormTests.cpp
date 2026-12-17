@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
 #include "FormLayoutView.hpp"
+#include "SlotFrame.hpp"
 #include <FlowGraph/Intellisense.hpp>
 #include <GLWidgets/Charts/BarChart.hpp>
 #include <GLWidgets/Charts/LineChart.hpp>
@@ -165,6 +166,7 @@ private:
 
 class FormTestRoot {
 public:
+    glw::UiRoot& root() { return root_; }
     void mount(std::unique_ptr<glw::Widget> view) { root_.setContent(std::move(view)); }
 
 private:
@@ -175,6 +177,151 @@ private:
                            .theme = glw::Theme::dark()};
     glw::UiRoot root_{context_};
 };
+
+void checkSlotSizing() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    FormLayout body{.kind = LayoutKind::Vertical, .panelExpanded = true};
+    body.items.push_back({.id = "Pie", .content = Control{"PieChart"}});
+    form.root.items.push_back({.id = "Panel", .title = "Share", .content = std::move(body)});
+    form.root.items.push_back({.id = "Apply", .title = "Apply", .content = Control{"Button"}});
+    auto& pie = form.find("Pie")->placement;
+    pie.setMode(false, LayoutKind::Vertical, SlotMode::Fixed, 310);
+    auto& button = form.find("Apply")->placement;
+    button.setMode(true, LayoutKind::Vertical, SlotMode::Fill);
+    button.heightLimits = {.minimum = 24, .maximum = 64};
+    button.setMode(false, LayoutKind::Vertical, SlotMode::Fixed, 46);
+    button.margin = {7, 4, 9, 2};
+    form.save("Slots-roundtrip.flowui");
+    const auto restored = Form::load("Slots-roundtrip.flowui", standardControls());
+    const auto& slot = restored.find("Apply")->placement;
+    check(slot.mode(false, LayoutKind::Vertical) == SlotMode::Fixed &&
+          slot.mode(true, LayoutKind::Vertical) == SlotMode::Fill && slot.heightLimits.fixed == 46 &&
+          slot.heightLimits.minimum == 24 && slot.heightLimits.maximum == 64 && slot.margin == button.margin,
+          "slot dimensions or margins did not round-trip");
+    UiQueue queue;
+    FormTestRoot ui;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher());
+    auto& panel = dynamic_cast<glw::CollapsiblePanel&>(*view->children()[0]);
+    const auto& chart = *panel.content().children().front()->children().front();
+    const auto& apply = *view->children()[1];
+    ui.mount(std::move(view));
+    const auto paint = [&](glw::Size room) {
+        ui.root().setSize(room);
+        glw::paint::DrawList list;
+        ui.root().paint(list);
+    };
+    paint({700, 600});
+    check(chart.size().height == 310 && apply.size().height == 46, "fixed heights must reach the chart and button");
+    const auto before = apply.bounds();
+    panel.setExpanded(false, false);
+    paint({700, 600});
+    check(apply.bounds().y <= before.y - 310 && apply.size().height == 46, "collapsed panel should release the chart height");
+    panel.setExpanded(true, false);
+    paint({900, 700});
+    check(chart.size().height == 310 && apply.bounds().y == before.y &&
+          apply.size().width == before.width + 200 && apply.bounds().x == form.root.margins.start + 7,
+          "Fill width should follow the form and fixed height should survive reopening");
+
+    button.setMode(false, LayoutKind::Vertical, SlotMode::Fixed, 100);
+    check(button.heightLimits.fixed == 64, "an explicit maximum must also bound a mouse resize");
+    button.setMode(false, LayoutKind::Vertical, SlotMode::Automatic);
+    check(button.heightLimits.fixed == 0 && button.heightLimits.minimum == 24 && button.margin.start == 7,
+          "automatic sizing must only clear the fixed dimension");
+    button.heightLimits.minimum = 80;
+    form.save("Slots-invalid.flowui");
+    bool rejected = false;
+    try { Form::load("Slots-invalid.flowui", standardControls()); }
+    catch (const std::runtime_error&) { rejected = true; }
+    check(rejected, "conflicting minimum and maximum dimensions were accepted");
+
+    FormLayout row{.kind = LayoutKind::Horizontal, .margins = {}, .spacing = 0};
+    row.items.resize(3);
+    for (auto& item : row.items) item.placement.setMode(true, row.kind, SlotMode::Fill, 1);
+    row.items[0].placement.widthLimits.minimum = 180;
+    row.items[1].placement.widthLimits.maximum = 60;
+    glw::Widget stack;
+    buildLayout(stack, row, [](const FormItem&) { return std::make_unique<glw::Widget>(); });
+    stack.arrange({0, 0, 390, 80});
+    check(stack.children()[0]->size().width == 180 && stack.children()[1]->size().width == 60 &&
+          stack.children()[2]->size().width == 150, "unused width must pass to the remaining Fill items");
+    stack.arrange({0, 0, 500, 80});
+    check(stack.children()[0]->size().width == 220 && stack.children()[2]->size().width == 220,
+          "a small maximum can release enough space for another item to grow beyond its minimum");
+    row.setKind(LayoutKind::Vertical);
+    const auto& turned = row.items.front().placement;
+    check(turned.mode(true, row.kind) == SlotMode::Fill && turned.mode(false, row.kind) == SlotMode::Automatic,
+          "switching stack direction must not turn a width weight into a height weight");
+
+    FormLayout grid{.rows = 1, .columns = 1, .margins = {}, .rowWeights = {1}, .columnWeights = {1}};
+    grid.items.push_back({.id = "Chart"});
+    auto& cell = grid.items.front().placement;
+    cell.horizontal = glw::Alignment::Center;
+    cell.vertical = glw::Alignment::End;
+    cell.margin = {5, 6, 5, 7};
+    cell.setMode(true, grid.kind, SlotMode::Fixed, 140);
+    cell.setMode(false, grid.kind, SlotMode::Fixed, 60);
+    glw::Widget container;
+    buildLayout(container, grid, [](const FormItem&) { return std::make_unique<glw::Widget>(); });
+    container.arrange({0, 0, 400, 250});
+    const auto& inside = *container.children()[0]->children()[0];
+    check(inside.size() == glw::Size{140, 60} && inside.bounds().x == 130 && inside.bounds().y == 183,
+          "a centered fixed item in a weighted grid cell must honor both alignment and outer margins");
+}
+
+void checkSlotDrag() {
+    using namespace flowgui;
+    namespace platform = glw::platform;
+    int commits = 0, selections = 0;
+    glw::Size last;
+    FormTestRoot ui;
+    auto stack = std::make_unique<glw::Widget>();
+    FormLayout model{.kind = LayoutKind::Vertical, .margins = {}};
+    model.items.push_back({.id = "Button"});
+    model.items[0].placement.setMode(true, model.kind, SlotMode::Fill);
+    model.items[0].placement.heightLimits.maximum = 84;
+    SlotFrame* frame = nullptr;
+    buildLayout(*stack, model, [&](const FormItem& item) {
+        auto made = std::make_unique<SlotFrame>(std::make_unique<glw::Button>("Apply"), item.placement, model.kind,
+            [&] { ++selections; frame->setSelected(true); }, glw::DragData{},
+            [&](glw::Size size, bool commit) { last = size; if (commit) ++commits; });
+        frame = made.get();
+        return made;
+    });
+    ui.root().setSize({360, 250});
+    ui.mount(std::move(stack));
+    const auto paint = [&] { glw::paint::DrawList list; ui.root().paint(list); };
+    const auto button = [&](bool down, glw::Point at) {
+        ui.root().dispatch(platform::MouseButtonChanged{1, platform::MouseButton::Left, down, 1, at});
+    };
+    const auto move = [&](glw::Point at) { ui.root().dispatch(platform::MouseMoved{1, at}); paint(); };
+    paint();
+    button(true, {80, 10});
+    button(false, {80, 10});
+    check(selections == 1, "clicking the control must select it");
+    const auto initial = frame->size();
+    const glw::Point edge{120, initial.height - 2};
+    button(true, edge);
+    move({120, 53});
+    check(last == glw::Size{0, 55} && commits == 0 && frame->size() == glw::Size{initial.width, 55},
+          "dragging the lower edge must preview only the height");
+    button(false, {120, 53});
+    check(commits == 1 && last.height == 55, "resizing must commit exactly once on release");
+    button(true, {initial.width - 2, 53});
+    move({198, 140});
+    move({initial.width - 2, 53});
+    button(false, {initial.width - 2, 53});
+    check(commits == 1 && frame->size() == glw::Size{initial.width, 55},
+          "dragging back to the origin must preserve flexible dimensions");
+    button(true, {initial.width - 2, 53});
+    move({198, 140});
+    check(last == glw::Size{200, 84} && frame->size() == last, "corner resize must clamp both axes correctly");
+    ui.root().dispatch(platform::KeyChanged{1, platform::Key::Escape, {}, true, false});
+    button(false, {198, 140});
+    paint();
+    check(commits == 1 && last == glw::Size{} && frame->size() == glw::Size{initial.width, 55},
+          "Escape must restore the previous geometry without saving");
+}
 
 void checkExitClosesTheFormSession() {
     using namespace flowgui;
@@ -1261,6 +1408,8 @@ int main(int argc, char** argv) {
     try {
         check(argc == 8, "expected the plugin directory and the form examples");
         checkTrackSizing();
+        checkSlotSizing();
+        checkSlotDrag();
         checkControlDashboard(argv[4]);
         checkExitClosesTheFormSession();
         checkSetSlice();

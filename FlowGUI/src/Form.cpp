@@ -15,6 +15,36 @@ const ControlType& findControl(const ControlCatalog& catalog, const std::string&
     return *it;
 }
 
+float SlotLimits::clamp(float value) const {
+    return std::clamp(value, std::max(1.0f, minimum), std::min(maxSize, maximum));
+}
+
+namespace {
+bool stackAxis(bool across, LayoutKind parent) {
+    return parent == (across ? LayoutKind::Horizontal : LayoutKind::Vertical);
+}
+}
+
+SlotMode Placement::mode(bool across, LayoutKind parent) const {
+    if ((across ? widthLimits : heightLimits).fixed > 0) return SlotMode::Fixed;
+    const auto policy = across ? width : height;
+    if (policy == glw::SizePolicy::Fixed || policy == glw::SizePolicy::Maximum) return SlotMode::Content;
+    if (stackAxis(across, parent) && stretch >= 0) return stretch > 0 ? SlotMode::Fill : SlotMode::Content;
+    if (policy == glw::SizePolicy::Expanding || policy == glw::SizePolicy::MinimumExpanding ||
+        policy == glw::SizePolicy::Ignored) return SlotMode::Fill;
+    return SlotMode::Automatic;
+}
+
+void Placement::setMode(bool across, LayoutKind parent, SlotMode sizing, float value) {
+    auto& policy = across ? width : height;
+    auto& limits = across ? widthLimits : heightLimits;
+    limits.fixed = sizing == SlotMode::Fixed ? limits.clamp(value) : 0;
+    policy = sizing == SlotMode::Automatic ? glw::SizePolicy::Automatic :
+             sizing == SlotMode::Fill ? glw::SizePolicy::Expanding : glw::SizePolicy::Fixed;
+    if (stackAxis(across, parent))
+        stretch = sizing == SlotMode::Fill ? std::clamp(value, 0.1f, float(maxLayoutWeight)) : automaticWeight;
+}
+
 Form Form::blank() {
     Form form;
     form.root.kind = LayoutKind::Vertical;
@@ -83,6 +113,37 @@ glw::Insets readMargins(const fg::Json& json, glw::Insets defaults) {
     return {edge("start", defaults.start), edge("top", defaults.top), edge("end", defaults.end), edge("bottom", defaults.bottom)};
 }
 
+SlotLimits readLimits(const fg::Json& placement, bool width) {
+    const auto dimension = [&](const char* key, float fallback) {
+        const auto& field = placement[key];
+        if (field.isNull()) return fallback;
+        const double size = field.asFloat(-1);
+        if (!(size >= 1 && size <= SlotLimits::maxSize)) throw std::runtime_error("Invalid slot dimension: " + std::string(key));
+        return static_cast<float>(size);
+    };
+    SlotLimits limits{dimension(width ? "fixedWidth" : "fixedHeight", 0),
+                      dimension(width ? "minWidth" : "minHeight", 0),
+                      dimension(width ? "maxWidth" : "maxHeight", glw::unbounded)};
+    if (limits.minimum > limits.maximum || (limits.fixed && limits.clamp(limits.fixed) != limits.fixed))
+        throw std::runtime_error("Conflicting slot size limits.");
+    return limits;
+}
+
+void writeLimits(fg::Json& placement, bool width, SlotLimits limits) {
+    if (limits.fixed > 0) placement.set(width ? "fixedWidth" : "fixedHeight", double(limits.fixed));
+    if (limits.minimum > 0) placement.set(width ? "minWidth" : "minHeight", double(limits.minimum));
+    if (std::isfinite(limits.maximum)) placement.set(width ? "maxWidth" : "maxHeight", double(limits.maximum));
+}
+
+fg::Json writeMargins(glw::Insets insets) {
+    auto result = fg::Json::object();
+    result.set("start", double(insets.start));
+    result.set("top", double(insets.top));
+    result.set("end", double(insets.end));
+    result.set("bottom", double(insets.bottom));
+    return result;
+}
+
 struct FormReader {
     const ControlCatalog& catalog;
     std::set<std::string> ids;
@@ -119,6 +180,9 @@ struct FormReader {
             item.placement = {readChoice(placement["horizontal"], alignmentChoices), readChoice(placement["vertical"], alignmentChoices),
                               readChoice(placement["width"], sizeChoices), readChoice(placement["height"], sizeChoices),
                               readWeight(placement["stretch"]), placement["visible"].asBool(true)};
+            item.placement.widthLimits = readLimits(placement, true);
+            item.placement.heightLimits = readLimits(placement, false);
+            item.placement.margin = readMargins(placement["margin"], {});
             if (!docks && layout.kind == LayoutKind::Grid) {
                 const auto span = [&](const char* field) {
                     const auto& value = placement[field];
@@ -223,12 +287,7 @@ fg::Json writeLayout(const FormLayout& layout) {
     }
     if (layout.spacing != FormLayout::defaultSpacing) json.set("spacing", double(layout.spacing));
     if (layout.kind != LayoutKind::Grid) writeChoice(json, "stackAlignment", layout.stackAlignment, stackAlignments);
-    auto margins = fg::Json::object();
-    margins.set("start", double(layout.margins.start));
-    margins.set("top", double(layout.margins.top));
-    margins.set("end", double(layout.margins.end));
-    margins.set("bottom", double(layout.margins.bottom));
-    json.set("margins", std::move(margins));
+    json.set("margins", writeMargins(layout.margins));
     auto items = fg::Json::array();
     for (const auto& item : layout.items) {
         auto entry = fg::Json::object();
@@ -244,6 +303,10 @@ fg::Json writeLayout(const FormLayout& layout) {
         writeChoice(placement, "vertical", item.placement.vertical, alignmentChoices);
         writeChoice(placement, "width", item.placement.width, sizeChoices);
         writeChoice(placement, "height", item.placement.height, sizeChoices);
+        writeLimits(placement, true, item.placement.widthLimits);
+        writeLimits(placement, false, item.placement.heightLimits);
+        const auto margin = item.placement.margin;
+        if (margin.horizontal() || margin.vertical()) placement.set("margin", writeMargins(margin));
         if (item.placement.stretch != automaticWeight) placement.set("stretch", double(item.placement.stretch));
         if (!item.placement.visible) placement.set("visible", false);
         if (layout.kind == LayoutKind::Grid) {
@@ -347,6 +410,15 @@ void visitItems(const FormLayout& layout, const std::function<void(const FormIte
 
 bool validDestination(const FormLayout& layout, const DropLocation& to) {
     return layout.kind == LayoutKind::Grid ? layout.contains(to.cell) : to.index <= layout.items.size();
+}
+
+// A stack weight belongs to its direction. Keep explicit width and height
+// modes when changing parents, without turning Fill width into Fill height.
+void changeStackAxis(Placement& slot, LayoutKind from, LayoutKind to) {
+    if (from == to) return;
+    if ((from == LayoutKind::Horizontal && slot.width == glw::SizePolicy::Expanding) ||
+        (from == LayoutKind::Vertical && slot.height == glw::SizePolicy::Expanding))
+        slot.stretch = automaticWeight;
 }
 
 void insertItem(FormLayout& layout, FormItem item, const DropLocation& to) {
@@ -471,6 +543,7 @@ void FormLayout::setKind(LayoutKind next) {
         rows = std::max(rows, (count + columns - 1) / columns);
         for (int i = 0; i < count; ++i) items[i].cell = {i / columns, i % columns};
     }
+    for (auto& item : items) changeStackAxis(item.placement, kind, next);
     kind = next;
 }
 
@@ -592,6 +665,7 @@ bool Form::move(const std::string& id, const DropLocation& to) {
     auto destination = to;
     if (&from == &target && source.index < destination.index) --destination.index;
     auto item = std::move(current);
+    changeStackAxis(item.placement, from.kind, target.kind);
     from.items.erase(from.items.begin() + source.index);
     // Erasing an earlier sibling can relocate the destination layout.
     insertItem(*layout(destination.container), std::move(item), destination);

@@ -35,12 +35,24 @@ std::unique_ptr<glw::Widget> placedItem(const FormItem& item, LayoutKind parent,
     // Content-sized controls start at the top of their grid row.
     const auto vertical = parent == LayoutKind::Grid && view->stretch() == 0 ?
         glw::Alignment::Start : view->verticalAlignment();
-    view->setAlignment(place.horizontal.value_or(view->horizontalAlignment()), place.vertical.value_or(vertical));
+    const auto alignment = [](glw::SizePolicy policy, const auto& overrideAxis, glw::Alignment normal) {
+        return policy == glw::SizePolicy::Expanding ? glw::Alignment::Stretch : overrideAxis.value_or(normal);
+    };
+    view->setAlignment(alignment(place.width, place.horizontal, view->horizontalAlignment()),
+                       alignment(place.height, place.vertical, vertical));
     view->setSizePolicy(place.width == glw::SizePolicy::Automatic ? view->horizontalSizePolicy() : place.width,
                         place.height == glw::SizePolicy::Automatic ? view->verticalSizePolicy() : place.height);
     if ((parent == LayoutKind::Horizontal && place.width != glw::SizePolicy::Automatic) ||
         (parent == LayoutKind::Vertical && place.height != glw::SizePolicy::Automatic)) view->setStretch(0);
     if (parent != LayoutKind::Grid && place.stretch != automaticWeight) view->setStretch(place.stretch);
+    const auto margin = view->margin();
+    view->setMargin({margin.start + place.margin.start, margin.top + place.margin.top,
+                     margin.end + place.margin.end, margin.bottom + place.margin.bottom});
+    const auto minimum = view->minimumSize(), maximum = view->maximumSize();
+    view->setMinimumSize({std::max(minimum.width, place.widthLimits.minimum), std::max(minimum.height, place.heightLimits.minimum)});
+    view->setMaximumSize({std::min(maximum.width, place.widthLimits.maximum), std::min(maximum.height, place.heightLimits.maximum)});
+    if (place.widthLimits.fixed) view->setFixedWidth(place.widthLimits.fixed);
+    if (place.heightLimits.fixed) view->setFixedHeight(place.heightLimits.fixed);
     return view;
 }
 
@@ -48,6 +60,7 @@ struct Track {
     float minimum = 0;
     float preferred = 0;
     float weight = 0;
+    float maximum = glw::unbounded;
     bool occupied = false;
     bool growing = false;
 };
@@ -80,20 +93,26 @@ std::vector<float> lengths(const std::vector<Track>& tracks, float room, float g
     if (!std::isfinite(room)) return sizes;
     const float extra = room - total(sizes, gap);
     if (extra > 0 && weight > 0) {
-        // Give each weighted track its share of the available space. Clamp tracks
-        // whose minimum exceeds that share before redistributing among the rest.
-        std::ranges::sort(flexible, [&](std::size_t a, std::size_t b) {
-            return double(tracks[a].minimum) * tracks[b].weight > double(tracks[b].minimum) * tracks[a].weight;
-        });
-        auto first = flexible.begin();
-        for (; first != flexible.end(); ++first) {
-            const auto& track = tracks[*first];
-            if (track.minimum <= available * track.weight / weight) break;
-            available -= track.minimum;
-            weight -= track.weight;
+        // Freeze only the bounds that cannot be released by redistributing
+        // the difference. A large minimum and a small maximum can coexist.
+        while (!flexible.empty() && weight > 0) {
+            const double unit = available / weight;
+            double used = 0;
+            for (const auto i : flexible) {
+                const auto& track = tracks[i];
+                sizes[i] = std::clamp(static_cast<float>(unit * track.weight), track.minimum, track.maximum);
+                used += sizes[i];
+            }
+            const bool shortOfRoom = used > available;
+            const auto frozen = std::erase_if(flexible, [&](std::size_t i) {
+                const auto& track = tracks[i];
+                if (sizes[i] != (shortOfRoom ? track.minimum : track.maximum)) return false;
+                available -= sizes[i];
+                weight -= track.weight;
+                return true;
+            });
+            if (!frozen) break;
         }
-        for (; first != flexible.end(); ++first)
-            sizes[*first] = static_cast<float>(available * tracks[*first].weight / weight);
     } else if (extra < 0) {
         float capacity = 0;
         for (std::size_t i = 0; i < tracks.size(); ++i) capacity += sizes[i] - tracks[i].minimum;
@@ -264,8 +283,9 @@ public:
             const auto margin = view.margin();
             const float inset = vertical ? margin.vertical() : margin.horizontal();
             const float minimum = along(view.minimumLayoutSize()) + inset;
-            tracks.push_back({.minimum = minimum, .preferred = std::max(minimum, along(view.sizeHint()) + inset),
-                              .weight = weight(view, weights_[i], vertical)});
+            const float maximum = std::max(minimum, along(view.maximumLayoutSize(content.size())) + inset);
+            tracks.push_back({.minimum = minimum, .preferred = std::clamp(along(view.sizeHint()) + inset, minimum, maximum),
+                              .weight = weight(view, weights_[i], vertical), .maximum = maximum});
             children.push_back(&view);
         }
         if (children.empty()) return;

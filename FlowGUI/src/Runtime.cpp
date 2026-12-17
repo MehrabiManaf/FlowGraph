@@ -302,6 +302,7 @@ private:
                     .title = glw::LocalizedText(item.title), .expanded = *layout->panelExpanded,
                     .onToggled = [fireEvent](bool expanded) { fireEvent("Toggled", {expanded}); }});
                 auto body = std::make_unique<glw::Widget>();
+                body->setStretch(1);
                 buildFormLayout(*body, *layout, dispatch, titleMenu, inDock);
                 panel->addContent(std::move(body));
                 view = std::move(panel);

@@ -65,6 +65,15 @@ struct FormLayout {
     void setKind(LayoutKind kind);
 };
 
+enum class SlotMode { Automatic, Content, Fixed, Fill };
+struct SlotLimits {
+    static constexpr float maxSize = 32768;
+    float fixed = 0; // zero uses the widget's own measurement
+    float minimum = 0;
+    float maximum = glw::unbounded;
+    float clamp(float value) const;
+};
+
 struct Placement {
     std::optional<glw::Alignment> horizontal;
     std::optional<glw::Alignment> vertical;
@@ -73,6 +82,11 @@ struct Placement {
     float stretch = automaticWeight;
     bool visible = true;
     int rowSpan = 1, columnSpan = 1;
+    SlotLimits widthLimits, heightLimits;
+    glw::Insets margin{};
+
+    SlotMode mode(bool across, LayoutKind parent) const;
+    void setMode(bool across, LayoutKind parent, SlotMode mode, float value = 1);
 };
 
 struct FormItem {

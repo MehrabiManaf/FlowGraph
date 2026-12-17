@@ -31,11 +31,26 @@ Select **Root Layout** and open **Details → Form theme** to choose **Colors** 
 
 Open `examples/NestedDashboard.flowui` for a dashboard that uses Grid, Horizontal, and Vertical layouts. Drag a layout from the **Layouts** section onto the canvas, then drop controls or other layouts inside it. Layout names appear in **Inspector**. Drag an empty area of a nested layout to move it on the canvas. A line in horizontal and vertical layouts marks the insertion point.
 
-In **Details**, edit the layout type, grid dimensions, and content margins, or set an item's alignment and size policy on each axis. Margins are measured in logical pixels and apply inside the layout, around its children. Start and End follow the form's writing direction. **Form → Preview** (F5) and `flowgui` use the same layout rules.
+In **Details**, edit the layout type, grid dimensions, and content margins. Layout margins apply inside the layout, around its children. Start and End follow the form's writing direction. **Form → Preview** (F5) and `flowgui` use the same layout rules.
 
 The **Palette** groups draggable items into **Layouts**, **Controls**, and **Charts**. Each group can collapse. **Details** groups related properties, including alignment and sizing under **Slot** and graph entry points under **Events**.
 
-The **Grid Rows** and **Grid Columns** sections show each track's sizing and weight side by side. **Automatic** fits tracks whose items stay at their content size and grows tracks with expanding content. **Fit to Content** reserves the preferred content size when room permits. **Weighted** divides the space left after reserving content-sized tracks and gaps. Weights 1 and 3 produce one quarter and three quarters of that space when both tracks can meet their minimum sizes. A track that hits its minimum is held there and the other weighted tracks share the remaining space. Items in a stack use the same modes under **Slot → Stack sizing**. A fixed-size item in a stack retains its size.
+### Size a control or nested layout
+
+Select an item on the canvas or in **Inspector**. Drag a side grip to change one dimension, or the corner grip to change both. The canvas and **Details → Slot** preview the new size in logical pixels. Release to apply it or press **Esc** to cancel. Dragging the body still moves the control.
+
+**Width** and **Height** work independently. For example, place a Pie Chart inside a Collapsible Panel and drag its bottom grip to 320 px. Leave Width on **Automatic** so it follows the panel. To make a button 40 px tall, choose **Fixed** for Height and enter 40.
+
+| Mode | Behavior |
+| --- | --- |
+| Automatic | Keeps the control's default sizing. Buttons normally fit their text and charts use available space. |
+| Fit to Content | Uses the preferred size of the content. |
+| Fixed | Starts at the current size. Enter a dimension or drag a grip to change it. |
+| Fill | Uses available space. In a horizontal layout, **Weight** distributes width. In a vertical layout it distributes height. |
+
+Choose **Automatic** to release a single dimension. **Reset size** restores both defaults and clears size limits. It preserves alignment, outer margins and grid spans. Expand **Size limits** to enable individual minimum or maximum dimensions. **Outer margins** add space around just this item.
+
+The **Grid Rows** and **Grid Columns** sections show each track's sizing and weight side by side. **Automatic** fits tracks whose items stay at their content size and grows tracks with expanding content. **Fit to Content** reserves the preferred content size when room permits. **Weighted** divides the space left after reserving content-sized tracks and gaps. Weights 1 and 3 produce one quarter and three quarters of that space when both tracks can meet their minimum sizes. A track that hits its minimum is held there and the other weighted tracks share the remaining space. For a grid, set weights on rows and columns. A fixed track can limit the visible size of its contents.
 
 Select a button and choose **Edit Logic** on the **Clicked** row under **Events** to open its event graph. **File → Save** saves the form and its graph together. Press **F5** in either workspace to open or raise the current document's single Preview window. Designer attaches its debugger to Preview automatically. Set a breakpoint with **F9**, trigger the event in Preview, and use **F5** to continue or the **Debug** menu to step. Closing Preview or changing the form or graph ends the debug session. The standalone `flowgui` runner executes the form independently. Press **Refresh** twice in the dashboard to alternate the example chart data.
 

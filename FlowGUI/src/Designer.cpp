@@ -3,6 +3,7 @@
 #include "FormChoices.hpp"
 #include "FormLayoutView.hpp"
 #include "Inspector.hpp"
+#include "SlotFrame.hpp"
 #include "FileIo.hpp"
 #include <FlowGraphGLEditor/Icons.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
@@ -219,28 +220,23 @@ private:
     Glyph glyph_;
 };
 
-class DesignItem final : public glw::Widget {
+class DragHandle final : public glw::Widget {
 public:
-    DesignItem(glw::DragData data, std::function<void()> selected, bool handle = true)
-        : data_(std::move(data)), selected_(std::move(selected)), handle_(handle) {}
-    void setSelected(bool selected) {
-        selectedState_ = selected;
-        invalidatePaint();
-    }
+    DragHandle(glw::DragData data, std::function<void()> selected)
+        : data_(std::move(data)), selected_(std::move(selected)) {}
     glw::Size leastSize() const override {
         const auto& child = *children().front();
         auto least = child.leastSize();
-        if (handle_) least.width = std::max(least.width, child.desiredSize().width);
+        least.width = std::max(least.width, child.desiredSize().width);
         return {least.width + padding().horizontal(), least.height + padding().vertical()};
     }
 private:
     void paint(glw::PaintContext& context) override {
-        if (!handle_) return;
         const glw::Rect rect{0, 0, size().width, size().height};
         const auto& palette = context.ui.theme.palette;
         if (hovered() || press_) context.painter.fillRoundedRect(rect, 4, press_ ? palette.pressed : palette.hover);
     }
-    void onHoverChanged(bool) override { if (handle_) invalidatePaint(); }
+    void onHoverChanged(bool) override { invalidatePaint(); }
     std::optional<glw::platform::Cursor> cursorAt(glw::Point) const override {
         return glw::platform::Cursor::Move;
     }
@@ -248,29 +244,24 @@ private:
         if (event.type != glw::MouseEventType::Press || event.button != glw::platform::MouseButton::Left) return;
         event.handled = true;
         press_ = event.position;
-        if (handle_) invalidatePaint();
+        invalidatePaint();
         if (selected_) selected_();
     }
     void onMouse(glw::MouseEvent& event) override {
         if (event.type == glw::MouseEventType::Release) {
             press_.reset();
-            if (handle_) invalidatePaint();
+            invalidatePaint();
         }
         if (event.type == glw::MouseEventType::Move && press_ &&
             std::hypot(event.position.x - press_->x, event.position.y - press_->y) > 5.0f && root()) {
             press_.reset();
-            if (handle_) invalidatePaint();
+            invalidatePaint();
             event.handled = root()->startDrag({.data = data_});
         }
-    }
-    void paintOver(glw::PaintContext& context) override {
-        if (selectedState_) context.painter.strokeRoundedRect({0, 0, size().width, size().height}, 4, 2, context.ui.theme.palette.accent);
     }
     glw::DragData data_;
     std::function<void()> selected_;
     std::optional<glw::Point> press_;
-    bool selectedState_ = false;
-    bool handle_;
 };
 
 class LayoutSurface final : public glw::Widget {
@@ -720,6 +711,88 @@ private:
     }
 };
 
+// Both numeric edits and drag previews use the same mode and range. Programmatic
+// changes to the controls do not call the user's change handler.
+class SlotAxisEditor final : public glw::Widget {
+public:
+    using Apply = std::function<void(SlotMode, std::optional<float>)>;
+    SlotAxisEditor(bool across, LayoutKind parent, Apply apply) : across_(across), parent_(parent) {
+        stack(*this);
+        mode_ = &add(std::make_unique<glw::ComboBox>(glw::ComboBox::Props{
+            .items = {tr("Automatic"), tr("Fit to Content"), tr("Fixed"), tr("Fill")},
+            .onChanged = [apply](std::size_t index) { apply(static_cast<SlotMode>(index), {}); }
+        }));
+        number_ = &add(std::make_unique<glw::Widget>());
+        stack(*number_, glw::Orientation::Horizontal);
+        amount_ = &number_->add(std::make_unique<glw::SpinBox>());
+        amount_->setStretch(1);
+        amount_->setOnChanged([this, apply](double value) {
+            apply(static_cast<SlotMode>(mode_->current()), static_cast<float>(value));
+        });
+        unit_ = &number_->add(std::make_unique<glw::Label>());
+        unit_->setAlignment(glw::Alignment::Start, glw::Alignment::Center);
+    }
+
+    using SetBound = std::function<void(bool, std::optional<float>)>;
+    void addLimits(PropertyGrid& grid, const SetBound& apply) {
+        minimum_.addTo(grid, across_ ? tr("Minimum width") : tr("Minimum height"), true, apply);
+        maximum_.addTo(grid, across_ ? tr("Maximum width") : tr("Maximum height"), false, apply);
+    }
+
+    void sync(const Placement& slot) {
+        const auto& limits = across_ ? slot.widthLimits : slot.heightLimits;
+        minimum_.sync(limits.minimum, 1, limits.clamp(SlotLimits::maxSize));
+        maximum_.sync(limits.maximum, limits.clamp(1), SlotLimits::maxSize);
+        const auto mode = slot.mode(across_, parent_);
+        mode_->setCurrent(static_cast<std::size_t>(mode));
+        const bool fixed = mode == SlotMode::Fixed;
+        const bool weighted = mode == SlotMode::Fill &&
+            parent_ == (across_ ? LayoutKind::Horizontal : LayoutKind::Vertical);
+        number_->setVisible(fixed || weighted);
+        if (!fixed && !weighted) return;
+        amount_->setDecimals(fixed ? 0 : 1);
+        amount_->setStep(fixed ? 1 : 0.1);
+        amount_->setRange(fixed ? limits.clamp(1) : 0.1, fixed ? limits.clamp(SlotLimits::maxSize) : maxLayoutWeight);
+        amount_->setValue(fixed ? limits.fixed : slot.stretch > 0 ? slot.stretch : 1);
+        unit_->setText(fixed ? glw::LocalizedText("px") : tr("Weight"));
+    }
+
+private:
+    struct Bound {
+        glw::CheckBox* toggle;
+        glw::SpinBox* number;
+
+        void addTo(PropertyGrid& grid, glw::LocalizedText name, bool lower, const SetBound& apply) {
+            auto row = std::make_unique<glw::Widget>();
+            stack(*row, glw::Orientation::Horizontal);
+            toggle = &row->add(std::make_unique<glw::CheckBox>());
+            number = &row->add(std::make_unique<glw::SpinBox>());
+            number->setStretch(1);
+            toggle->setOnToggled([lower, apply](bool checked) {
+                if (checked) apply(lower, {});
+                else apply(lower, lower ? 0.0f : glw::unbounded);
+            });
+            number->setOnChanged([lower, apply](double value) { apply(lower, static_cast<float>(value)); });
+            grid.addRow(std::move(name), std::move(row));
+        }
+
+        void sync(float value, float low, float high) const {
+            const bool enabled = value > 0 && value < glw::unbounded;
+            toggle->setChecked(enabled);
+            number->setVisible(enabled);
+            number->setRange(low, high);
+            if (enabled) number->setValue(value);
+        }
+    };
+    Bound minimum_, maximum_;
+    bool across_;
+    LayoutKind parent_;
+    glw::ComboBox* mode_;
+    glw::Widget* number_;
+    glw::SpinBox* amount_;
+    glw::Label* unit_;
+};
+
 class ToolPanelScroll final : public glw::ScrollArea {
 public:
     glw::Size leastSize() const override {
@@ -833,7 +906,7 @@ private:
     }
 
     static void addPaletteItem(EditorSection& palette, glw::DragData data, glw::LocalizedText label, Glyph glyph) {
-        auto item = std::make_unique<DesignItem>(std::move(data), nullptr);
+        auto item = std::make_unique<DragHandle>(std::move(data), nullptr);
         item->setPadding({6, 3, 6, 3});
         auto row = std::make_unique<glw::Widget>();
         stack(*row, glw::Orientation::Horizontal);
@@ -878,6 +951,7 @@ private:
         for (const auto& [key, surface] : surfaces_) surface->setSelected(key == selection_);
         deleteAction_->setEnabled(!selection_.empty());
         inspector_->selectItem(selection_);
+        widthEditor_ = heightEditor_ = nullptr;
         details_->setContent(details(selection_));
     }
 
@@ -1148,13 +1222,14 @@ private:
         section(body, rows ? "Grid Rows" : "Grid Columns").addContent(std::move(table));
     }
 
-    void marginFields(PropertyGrid& body, const std::string& id, const glw::Insets& margins) {
+    void marginFields(PropertyGrid& body, const std::string& id, const glw::Insets& margins, bool outer = false) {
         const auto edge = [&](glw::LocalizedText label, float glw::Insets::*side) {
             body.addRow(std::move(label), std::make_unique<glw::SpinBox>(glw::SpinBox::Props{
                 .value = margins.*side, .minimum = 0, .maximum = FormLayout::maxMargin, .decimals = 1,
-                .onChanged = [this, id, side](double value) {
+                .onChanged = [this, id, side, outer](double value) {
                     auto changed = form_;
-                    changed.layout(id)->margins.*side = static_cast<float>(value);
+                    auto& insets = outer ? changed.find(id)->placement.margin : changed.layout(id)->margins;
+                    insets.*side = static_cast<float>(value);
                     if (save(std::move(changed))) refreshLater();
                 }
             }));
@@ -1293,7 +1368,7 @@ private:
             }
         }));
         if (item->dock) dockFields(*body, *item);
-        else if (!page) slotFields(section(*body, "Slot", false).addContent(std::make_unique<PropertyGrid>()), *item);
+        else if (!page && item != form_.titleBarMenu()) slotFields(section(*body, "Slot"), *item);
         if (!page) propertySection(*body, "Behavior").addRow(tr("Initially visible"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
             .checked = item->placement.visible, .onToggled = [this, id](bool value) {
                 auto changed = form_;
@@ -1350,22 +1425,78 @@ private:
         if (save(std::move(changed))) refreshItemDetails(id);
     }
 
-    void slotFields(PropertyGrid& body, const FormItem& item) {
-        placementField(body, item, tr("Horizontal alignment"), &Placement::horizontal, alignmentChoices);
-        placementField(body, item, tr("Vertical alignment"), &Placement::vertical, alignmentChoices);
-        placementField(body, item, tr("Width policy"), &Placement::width, sizeChoices);
-        placementField(body, item, tr("Height policy"), &Placement::height, sizeChoices);
-        if (const auto parentKind = form_.parentLayoutKind(item.id); parentKind == LayoutKind::Grid) {
-            spanFields(body, item);
-            return;
-        }
-        auto editor = sizingEditor(item.placement.stretch, [this, id = item.id](float value) {
-            auto changed = form_;
-            changed.find(id)->placement.stretch = value;
-            if (save(std::move(changed))) refreshLater();
+    void syncSlot(const Placement& slot) {
+        if (widthEditor_) widthEditor_->sync(slot);
+        if (heightEditor_) heightEditor_->sync(slot);
+    }
+
+    void applySlot(const std::string& id, const Placement& slot) {
+        auto changed = form_;
+        changed.find(id)->placement = slot;
+        save(std::move(changed));
+        syncSlot(form_.find(id)->placement);
+        // Also discard any pending canvas preview if persistence failed.
+        refreshLater();
+    }
+
+    void resizeSlot(const std::string& id, glw::Size size, bool commit) {
+        if (selection_ != id || !items_.contains(id)) return;
+        const auto* item = form_.find(id);
+        if (!item) return;
+        auto slot = item->placement;
+        const auto parent = *form_.parentLayoutKind(id);
+        if (size.width > 0) slot.setMode(true, parent, SlotMode::Fixed, size.width);
+        if (size.height > 0) slot.setMode(false, parent, SlotMode::Fixed, size.height);
+        if (commit) applySlot(id, slot);
+        else syncSlot(slot);
+    }
+
+    float currentDimension(const std::string& id, bool across) const {
+        const auto* frame = items_.at(id);
+        const auto size = frame->size();
+        return std::max(1.0f, std::round(across ? size.width : size.height));
+    }
+
+    void slotAxis(PropertyGrid& grid, PropertyGrid& limits, const FormItem& item, LayoutKind parent, bool across) {
+        auto editor = std::make_unique<SlotAxisEditor>(across, parent,
+            [this, id = item.id, across, parent](SlotMode mode, std::optional<float> value) {
+                auto slot = form_.find(id)->placement;
+                const float amount = value ? *value : mode == SlotMode::Fixed ? currentDimension(id, across) : 1.0f;
+                slot.setMode(across, parent, mode, amount);
+                applySlot(id, slot);
+            });
+        editor->addLimits(limits, [this, id = item.id, across](bool lower, std::optional<float> value) {
+            auto slot = form_.find(id)->placement;
+            auto& bounds = across ? slot.widthLimits : slot.heightLimits;
+            // Enabling a bound starts at the measured size, without moving the control.
+            (lower ? bounds.minimum : bounds.maximum) = value ? *value : bounds.clamp(currentDimension(id, across));
+            if (bounds.fixed) bounds.fixed = bounds.clamp(bounds.fixed);
+            applySlot(id, slot);
         });
-        body.addRow(tr("Stack sizing"), std::move(editor.mode));
-        body.addRow(tr("Weight"), std::move(editor.weight));
+        editor->sync(item.placement);
+        (across ? widthEditor_ : heightEditor_) = editor.get();
+        grid.addRow(across ? tr("Width") : tr("Height"), std::move(editor));
+    }
+
+    void slotFields(EditorSection& panel, const FormItem& item) {
+        const auto parent = *form_.parentLayoutKind(item.id);
+        auto& body = panel.addContent(std::make_unique<PropertyGrid>());
+        auto& align = section(panel.content(), "Alignment", false).addContent(std::make_unique<PropertyGrid>());
+        placementField(align, item, tr("Horizontal alignment"), &Placement::horizontal, alignmentChoices);
+        placementField(align, item, tr("Vertical alignment"), &Placement::vertical, alignmentChoices);
+        auto& limits = section(panel.content(), "Size limits", false).addContent(std::make_unique<PropertyGrid>());
+        slotAxis(body, limits, item, parent, true);
+        slotAxis(body, limits, item, parent, false);
+        if (parent == LayoutKind::Grid) spanFields(body, item);
+        auto& outer = section(panel.content(), "Outer margins", false).addContent(std::make_unique<PropertyGrid>());
+        marginFields(outer, item.id, item.placement.margin, true);
+        panel.addContent(std::make_unique<glw::Button>(tr("Reset size"), [this, id = item.id, parent] {
+            auto slot = form_.find(id)->placement;
+            slot.widthLimits = slot.heightLimits = {};
+            slot.setMode(true, parent, SlotMode::Automatic);
+            slot.setMode(false, parent, SlotMode::Automatic);
+            applySlot(id, slot);
+        }));
     }
 
     void eventField(PropertyGrid& body, std::string id, const char* event) {
@@ -1753,7 +1884,7 @@ private:
         bar->setMenus(std::move(menus));
         bar->setAlignment(glw::Alignment::Start, glw::Alignment::Center);
         if (!titleBar) {
-            auto handle = std::make_unique<DesignItem>(glw::DragData{formItemDrag, item.id},
+            auto handle = std::make_unique<DragHandle>(glw::DragData{formItemDrag, item.id},
                 [this, id = item.id] { canvasSelect(id); });
             handle->setAlignment(glw::Alignment::Start, glw::Alignment::Center);
             handle->setToolTip(tr("Drag to the layout"));
@@ -2048,12 +2179,25 @@ private:
         });
     }
 
-    std::unique_ptr<glw::Widget> itemView(const FormItem& item, const FormItem* titleMenu, bool inDock) {
+    std::unique_ptr<glw::Widget> itemView(const FormItem& item, const FormItem* titleMenu, bool inDock, LayoutKind parent) {
         if (&item == titleMenu) {
             auto placeholder = std::make_unique<glw::Widget>();
             placeholder->setVisible(false);
             return placeholder;
         }
+        std::function<void()> selectItem;
+        if (item.control() && item.control()->type != "MenuBar")
+            selectItem = [this, id = item.id] { canvasSelect(id); };
+        auto frame = std::make_unique<SlotFrame>(itemBody(item, titleMenu, inDock), item.placement, parent,
+            std::move(selectItem), glw::DragData{formItemDrag, item.id},
+            [this, id = item.id](glw::Size size, bool commit) { resizeSlot(id, size, commit); });
+        frame->setSelected(item.id == selection_);
+        items_[item.id] = frame.get();
+        canvasItems_[item.id] = frame.get();
+        return frame;
+    }
+
+    std::unique_ptr<glw::Widget> itemBody(const FormItem& item, const FormItem* titleMenu, bool inDock) {
         if (const auto* layout = item.layout()) {
             auto body = layoutView(item.id, *layout, titleMenu, inDock);
             if (!layout->panelExpanded) return body;
@@ -2064,23 +2208,8 @@ private:
             panel->addContent(std::move(body));
             return panel;
         }
-        if (item.control()->type == "MenuBar") {
-            auto menu = designMenuView(item, false);
-            canvasItems_[item.id] = menu.get();
-            return menu;
-        }
-        auto handle = std::make_unique<DesignItem>(glw::DragData{formItemDrag, item.id},
-            [this, id = item.id] { canvasSelect(id); }, false);
-        handle->setSelected(item.id == selection_);
-        items_.emplace(item.id, handle.get());
-        canvasItems_[item.id] = handle.get();
-        auto widget = findControl(catalog_, item.control()->type).create(item, {});
-        handle->setAlignment(widget->horizontalAlignment(), widget->verticalAlignment());
-        handle->setSizePolicy(widget->horizontalSizePolicy(), widget->verticalSizePolicy());
-        handle->setStretch(widget->stretch());
-        widget->setAlignment(glw::Alignment::Stretch, glw::Alignment::Stretch);
-        handle->add(std::move(widget));
-        return handle;
+        if (item.control()->type == "MenuBar") return designMenuView(item, false);
+        return findControl(catalog_, item.control()->type).create(item, {});
     }
 
     std::unique_ptr<glw::Widget> layoutView(const std::string& id, const FormLayout& layout,
@@ -2101,8 +2230,8 @@ private:
         auto surface = makeSurface(id);
         surface->setStretch(1);
         if (id.empty()) canvas_ = surface.get();
-        buildLayout(*surface, layout, [this, titleMenu, inDock](const FormItem& item) {
-            return itemView(item, titleMenu, inDock);
+        buildLayout(*surface, layout, [this, titleMenu, inDock, parent = layout.kind](const FormItem& item) {
+            return itemView(item, titleMenu, inDock, parent);
         });
         if (layout.kind != LayoutKind::Grid && layout.items.empty())
             surface->setMinimumSize({layout.margins.horizontal() + 58, layout.margins.vertical() + 38});
@@ -2262,7 +2391,6 @@ private:
             } else if (data.content == "panel") {
                 prefix = "CollapsiblePanel";
                 added.content = FormLayout{.kind = LayoutKind::Vertical, .panelExpanded = true};
-                added.placement.height = glw::SizePolicy::Preferred;
             } else if (data.content == "scroll") {
                 prefix = "ScrollArea";
                 added.content = FormLayout{.kind = LayoutKind::Vertical, .scroll = ScrollSettings{}};
@@ -2306,7 +2434,8 @@ private:
     LayoutSurface* canvas_ = nullptr;
     glw::ScrollArea* details_ = nullptr;
     Inspector* inspector_ = nullptr;
-    std::map<std::string, DesignItem*> items_;
+    std::map<std::string, SlotFrame*> items_;
+    SlotAxisEditor *widthEditor_ = nullptr, *heightEditor_ = nullptr;
     std::map<std::string, DesignMenuBar*> menus_;
     std::map<std::string, LayoutSurface*> surfaces_;
     std::map<std::string, glw::Widget*> canvasItems_;
