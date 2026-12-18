@@ -1029,6 +1029,7 @@ void registerContainers(Registry& r) {
 
 void registerTimeNodes(Registry& reg);     // BuiltinsTime.cpp
 void registerBytesNodes(Registry& reg);    // BuiltinsBytes.cpp
+void registerDrawingNodes(Registry& reg);  // Drawing.cpp
 void registerStructNodes(Registry& reg);   // BuiltinsStructs.cpp
 
 void registerBuiltins(Registry& reg) {
@@ -1040,6 +1041,7 @@ void registerBuiltins(Registry& reg) {
     registerContainers(reg);
     registerTimeNodes(reg);
     registerBytesNodes(reg);
+    registerDrawingNodes(reg);
     registerStructNodes(reg);
     reg.endSource();
 }

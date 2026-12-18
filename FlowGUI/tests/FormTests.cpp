@@ -1344,6 +1344,49 @@ void checkEventsHistory(const std::string& path) {
     tick();
 }
 
+void checkCanvasDrawing() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {{.id = "Board", .content = Control{"Canvas"}}, {.id = "Preview", .content = Control{"Image"}}};
+    auto& g = form.logic.addEventGraph();
+    auto ev = g.addNode("event:Form.Opened").id;
+    auto board = g.addNode("hostvar:Board").id;
+    auto preview = g.addNode("hostvar:Preview").id;
+    auto create = g.addNode("new:Drawing").id;
+    auto line = g.addNode("m:Drawing.Draw Line").id;
+    g.nodes.back().defaults = {{"Key", "path"}, {"X2", 74.0}, {"Y2", 49.0}, {"Color", "#11BBAA"}};
+    auto set = g.addNode("m:FormCanvas.Set Drawing").id;
+    auto clear = g.addNode("m:Drawing.Clear").id;
+    auto stamp = g.addNode("fn:Image.From Bytes").id;
+    g.nodes.back().defaults["Bytes"] = fg::Bytes("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><circle cx='4' cy='4' r='3' fill='red'/></svg>");
+    auto add = g.addNode("m:FormCanvas.Draw Image").id;
+    g.nodes.back().defaults = {{"Key", "stamp"}, {"Width", 8.0}, {"Height", 8.0}};
+    auto get = g.addNode("m:FormCanvas.Get Drawing").id;
+    auto toImage = g.addNode("m:Drawing.To Image").id;
+    auto display = g.addNode("m:FormImage.Set Image").id;
+    g.connections = {
+        {ev, "Then", create, "In"}, {create, "Then", line, "In"}, {line, "Then", set, "In"},
+        {create, "Object", line, "Target"}, {create, "Object", set, "Drawing"}, {board, "Value", set, "Target"},
+        {set, "Then", clear, "In"}, {create, "Object", clear, "Target"}, {clear, "Then", add, "In"},
+        {board, "Value", add, "Target"}, {stamp, "Image", add, "Image"}, {add, "Then", get, "In"},
+        {board, "Value", get, "Target"}, {get, "Result", toImage, "Target"}, {get, "Then", display, "In"},
+        {preview, "Value", display, "Target"}, {toImage, "Result", display, "Image"}
+    };
+    UiQueue queue;
+    FormTestRoot ui;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(form, {}, {}, queue.dispatcher(), &worker);
+    auto& output = dynamic_cast<glw::ImageView&>(*view->children()[1]);
+    worker.lock()->postEvent("Form.Opened");
+    for (int i = 0; i < 4; ++i) queue.applyNext();
+    check(worker.lock()->waitIdle(3000) && output.imageSize().width == 75 && output.imageSize().height == 50,
+          "the canvas must keep the submitted drawing after the script clears the original");
+    ui.root().setSize({500, 300});
+    ui.mount(std::move(view));
+    glw::paint::DrawList list;
+    ui.root().paint(list);
+}
+
 void checkApplicationLogic() {
     using namespace flowgui;
     auto model = FormProject::blank();
@@ -1897,6 +1940,7 @@ int main(int argc, char** argv) {
         checkPaletteControls();
         checkDesktopControls();
         checkDashboardControls();
+        checkCanvasDrawing();
         checkApplicationLogic();
         checkFormComposition(argv[1]);
         checkInputAndDataControls();

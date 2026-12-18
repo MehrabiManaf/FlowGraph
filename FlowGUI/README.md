@@ -186,7 +186,19 @@ Open [Workspace](examples/Components/Workspace.flowui) and press **F5**. Click t
 4. Choose a form on the **Form** input of **Open Form** or **Show Custom Dialog**. Child windows send messages to **Form → Message** in the parent. A dialog waits for **Accepted** or **Cancelled**. The dialog graph can call **Exit** with code zero to accept and any other code to cancel.
 5. **Save** writes a single application script and the form layouts into one `.flowui` file. Export includes the shared script and the forms required by that script or the selected layout. Import remaps form references and renames conflicting variables, functions and types. External plugins and any files opened explicitly by scripts still need to be deployed. Run `flowgui --check MyProject.flowui` to validate the application and catch circular embedding.
 
-**Canvas** provides a zoomable drawing surface. **Pressed** and **Context Requested** give coordinates in canvas space. Use **Draw Line**, **Draw Rectangle** and **Draw Circle** with a key and a color such as `#21B49F`. Reusing a key updates the existing shape. **Remove Shape** deletes one key, **Clear** removes all shapes and **Reset View** restores the original zoom and position.
+## Draw on a Canvas or create an Image
+
+Try [Signal Board](examples/SignalBoard.flowui) in FlowStudio. Click in the left pane to move the beacon. The right pane shows a snapshot made by **Get Drawing → To Image → Set Image**. Pan or zoom the canvas to see which parts of the view are separate from the drawing.
+
+[Draw Badge](examples/DrawBadge.flow) runs without a window or plugins. Run `flow --no-plugins FlowGUI/examples/DrawBadge.flow` to print an SVG. To save the image from a graph, connect **To Image → Get Bytes** to **Write Bytes** on a file opened for writing by the FileSystem plugin.
+
+1. Create a **New Drawing** in Flow Script or Form Logic. Connect its **Object** pin to the **Target** of **Draw Line**, **Draw Rectangle**, **Draw Circle** or **Draw Image**. These nodes also work directly on a Canvas.
+2. Give each item a key. Reuse a key to replace an item in its current layer. An empty key means `Shape`. Use **Remove Shape** for one item and **Clear** for all. The origin is at the top left, with Y increasing downwards. Circles use center coordinates.
+3. To annotate an existing image, use **Draw Image** first with an Image, its position and positive width and height. Then draw marks on top. The original image stays unchanged. PNG, JPEG and SVG data are embedded in the exported SVG.
+4. **Set Drawing** replaces the canvas contents with a snapshot. You can then edit the original drawing independently. **Get Drawing** captures the shapes in canvas coordinates. The grid, pan and zoom belong to the view. **Pressed** and **Context Requested** provide canvas coordinates, and **Reset View** restores the original zoom and position.
+5. **To Image** creates an SVG with a transparent background. Specify **Width** and **Height** to choose the output bounds. A zero dimension extends from the origin to the furthest shape along that axis. To keep a specific color across themes, enter a value such as `#21B49F`. Empty colors use the canvas accent, or `#2385D9` when exporting a new drawing directly from Core.
+
+For live updates, submit the drawing once or edit individual keys on the Canvas. Generate an Image when you need a snapshot. Canvas draws the geometry directly and reuses the decoded pictures.
 
 ### Distribute controls with a plugin
 

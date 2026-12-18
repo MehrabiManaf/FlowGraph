@@ -15,7 +15,7 @@ endif()
 add_subdirectory("${PROJECT_SOURCE_DIR}/Apps/FlowGUI" "${CMAKE_CURRENT_BINARY_DIR}/runner")
 
 if(FG_BUILD_TESTS)
-    foreach(example Dashboard NestedDashboard ControlDashboard Charts Events TrailJournal SignalDesk TicketDesks)
+    foreach(example Dashboard NestedDashboard ControlDashboard Charts Events TrailJournal SignalDesk TicketDesks SignalBoard)
         add_test(NAME FlowGUI${example} COMMAND flowgui --check "${CMAKE_CURRENT_SOURCE_DIR}/examples/${example}.flowui")
     endforeach()
     add_test(NAME FlowGUIComponents COMMAND flowgui --check "${CMAKE_CURRENT_SOURCE_DIR}/examples/Components/Workspace.flowui")

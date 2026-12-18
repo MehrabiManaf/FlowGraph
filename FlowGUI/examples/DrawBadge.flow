@@ -1,0 +1,144 @@
+{
+  "format": "flowgraph",
+  "version": 1,
+  "name": "Draw Badge",
+  "doc": "Print a self-contained SVG image without opening a window.",
+  "variables": [],
+  "graphs": [
+    {
+      "name": "DrawBadge",
+      "kind": "event",
+      "nodes": [
+        {
+          "id": 1,
+          "def": "event:Main",
+          "x": 0,
+          "y": 0,
+          "props": {
+            "sig": "(Args: array<string>)"
+          }
+        },
+        {
+          "id": 2,
+          "def": "new:Drawing",
+          "x": 260,
+          "y": 0
+        },
+        {
+          "id": 3,
+          "def": "m:Drawing.Draw Rectangle",
+          "x": 520,
+          "y": 0,
+          "defaults": {
+            "Key": "Card",
+            "X": 0.0,
+            "Y": 0.0,
+            "Width": 160.0,
+            "Height": 100.0,
+            "Color": "#102339"
+          }
+        },
+        {
+          "id": 4,
+          "def": "m:Drawing.Draw Circle",
+          "x": 840,
+          "y": 0,
+          "defaults": {
+            "Key": "Light",
+            "X": 80.0,
+            "Y": 50.0,
+            "Radius": 32.0,
+            "Color": "#47DEC2"
+          }
+        },
+        {
+          "id": 5,
+          "def": "m:Drawing.Draw Circle",
+          "x": 1140,
+          "y": 0,
+          "defaults": {
+            "Key": "Center",
+            "X": 80.0,
+            "Y": 50.0,
+            "Radius": 14.0,
+            "Color": "#102339"
+          }
+        },
+        {
+          "id": 6,
+          "def": "m:Drawing.To Image",
+          "x": 1180,
+          "y": 320
+        },
+        {
+          "id": 7,
+          "def": "m:Image.Get Bytes",
+          "x": 1450,
+          "y": 320
+        },
+        {
+          "id": 8,
+          "def": "bytes.totext",
+          "x": 1710,
+          "y": 315
+        },
+        {
+          "id": 9,
+          "def": "util.print",
+          "x": 1970,
+          "y": 0
+        }
+      ],
+      "connections": [
+        {
+          "from": [1, "Then"],
+          "to": [2, "In"]
+        },
+        {
+          "from": [2, "Then"],
+          "to": [3, "In"]
+        },
+        {
+          "from": [3, "Then"],
+          "to": [4, "In"]
+        },
+        {
+          "from": [4, "Then"],
+          "to": [5, "In"]
+        },
+        {
+          "from": [5, "Then"],
+          "to": [9, "In"]
+        },
+        {
+          "from": [2, "Object"],
+          "to": [3, "Target"]
+        },
+        {
+          "from": [2, "Object"],
+          "to": [4, "Target"]
+        },
+        {
+          "from": [2, "Object"],
+          "to": [5, "Target"]
+        },
+        {
+          "from": [2, "Object"],
+          "to": [6, "Target"]
+        },
+        {
+          "from": [6, "Result"],
+          "to": [7, "Target"]
+        },
+        {
+          "from": [7, "Result"],
+          "to": [8, "Bytes"]
+        },
+        {
+          "from": [8, "Text"],
+          "to": [9, "String"]
+        }
+      ]
+    }
+  ]
+}

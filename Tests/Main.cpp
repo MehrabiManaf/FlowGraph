@@ -3,6 +3,7 @@
 // Minimal test runner: TEST(name) { CHECK(cond); }
 #include <FlowGraph/Encoding.hpp>
 #include <FlowGraph/Image.hpp>
+#include <FlowGraph/Drawing.hpp>
 #include <FlowGraph/Runtime.hpp>
 #include <FlowGraphEditorCore/GraphEdits.hpp>
 #include <FlowGraphEditorCore/Launches.hpp>
@@ -5376,6 +5377,64 @@ std::vector<Value> pureOutputs(Runtime& rt, const std::string& def, std::map<std
 }
 Value bytesOf(const std::string& s) { return Value(Bytes(s)); }
 } // namespace
+
+TEST(drawings_keep_their_order_and_export_independent_snapshots) {
+    using Shape = Drawing::Shape;
+    Drawing drawing;
+    const auto shape = Shape::rectangle(5, 5, 40, 30, "#775599");
+    CHECK(drawing.set("panel", shape));
+    CHECK(!drawing.set("panel", shape));
+    drawing.set("dot", Shape::circle(60, 15, 7, "43cdba"));
+    drawing.set("line", Shape::line(10, 10, 40, 39, "#111111"));
+    Drawing snapshot = drawing;
+    drawing.set("panel", Shape::rectangle(1, 2, 8, 9, "#FEED00"));
+    CHECK(drawing.entries()[0].key == "panel");
+    CHECK(drawing.remove("dot") && !drawing.remove("dot"));
+    CHECK(drawing.set("line", Shape::line(1, 3, 5, 8, "")));
+    CHECK(drawing.count() == 2 && snapshot.count() == 3 && !drawing.sharesStorageWith(snapshot));
+    drawing.setExportAccent("#56CC88");
+    CHECK(drawing.toImage(40, 40)->bytes().view().find("#56CC88") != std::string_view::npos);
+    const auto picture = snapshot.toImage(0, 0);
+    const auto svg = picture->bytes().view();
+    CHECK(picture->format() == "SVG" && svg.find("viewBox='0 0 67 40'") != svg.npos);
+    CHECK(svg.find("#775599") < svg.find("#43CDBA") && svg.find("#43CDBA") < svg.find("<line"));
+    drawing.clear();
+    drawing.set("icon", Shape::picture(0, 0, 67, 40, picture));
+    CHECK(drawing.toImage(67, 40)->bytes().view().find("data:image/svg+xml;base64,") != svg.npos);
+    bool bad = false;
+    try { drawing.set("test", Shape::circle(0, 0, 1, "'/><script>")); } catch (const ScriptError&) { bad = true; }
+    CHECK(bad && drawing.count() == 1);
+    bad = false;
+    try { drawing.toImage(-1, 1); } catch (const ScriptError&) { bad = true; }
+    CHECK(bad);
+}
+
+TEST(drawing_nodes_produce_an_image_without_a_form) {
+    TestRuntime rt;
+    Script s;
+    s.variables.push_back({"Picture", "Image", {}, "", ""});
+    auto& g = s.addEventGraph();
+    auto ev = g.addNode("event:Go").id;
+    auto create = g.addNode("new:Drawing").id;
+    auto circle = g.addNode("m:Drawing.Draw Circle").id;
+    g.nodes.back().defaults = {{"Key", "spot"}, {"X", 5.0}, {"Y", 7.0}, {"Radius", 3.0}, {"Color", "#EF4321"}};
+    auto image = g.addNode("m:Drawing.To Image").id;
+    auto save = g.addNode("var.set").id;
+    g.nodes.back().props = {{"name", "Picture"}, {"scope", "global"}};
+    link(g, ev, "Then", create, "In");
+    link(g, create, "Then", circle, "In");
+    link(g, create, "Object", circle, "Target");
+    link(g, create, "Object", image, "Target");
+    link(g, circle, "Then", save, "In");
+    link(g, image, "Result", save, "Value");
+    auto program = build(rt, s);
+    CHECK(program->ok());
+    if (!program->ok()) return;
+    Instance instance(program);
+    CHECK(instance.callEvent("Go").ok);
+    auto result = rt.registry().unwrap<Image>(instance.getVariable("Picture"));
+    CHECK(result && result->bytes().view().find("#EF4321") != std::string_view::npos);
+}
 
 TEST(bytes_nodes) {
     TestRuntime rt;
