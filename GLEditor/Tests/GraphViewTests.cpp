@@ -546,6 +546,41 @@ TEST(aColorPinStillAcceptsTextAndOpensThePickerBesideTheLiteral) {
     CHECK(!e.node(id).defaults.contains("Color"));
 }
 
+TEST(aModalColorPinLeavesTheGraphReadyToPanAndSelect) {
+    for (const auto key : {Key::Enter, Key::Escape}) {
+        Edited e;
+        fg::Script script;
+        auto& graph = script.addEventGraph();
+        const auto first = graph.addNode("new:Drawing", 0, 0).id;
+        const auto circle = graph.addNode("m:Drawing.Draw Circle", 340, 0).id;
+        e.doc->setScript(script, "Drawing");
+        e.root.layout();
+        auto* node = e.view->nodeView(circle);
+        CHECK(node && node->valueRect("Color"));
+        if (!node || !node->valueRect("Color")) return;
+        const auto rect = *node->valueRect("Color");
+        // The modal consumes the release. The original window never loses focus.
+        e.press(e.view->itemPosition(*node) + Point{rect.right() + 10, rect.center().y});
+        CHECK(e.host.open().size() == 1);
+        if (e.host.open().empty()) return;
+        auto& dialog = e.host.open().front()->root;
+        dialog.dispatch(glw::platform::KeyChanged{1, Key::A, glw::platform::shortcutModifier, true, false});
+        e.type("#BAE012", &dialog);
+        Edited::key(dialog, key);
+        CHECK(e.host.open().empty());
+        CHECK(e.node(circle).defaults.contains("Color") == (key == Key::Enter));
+        e.root.layout();
+        const Point start{920, 530}, delta{45, 28};
+        const auto before = e.view->origin();
+        e.root.dispatch(glw::platform::MouseButtonChanged{1, MouseButton::Right, true, 1, start});
+        e.root.dispatch(glw::platform::MouseMoved{1, start + delta});
+        e.root.dispatch(glw::platform::MouseButtonChanged{1, MouseButton::Right, false, 1, start + delta});
+        CHECK(e.view->origin() == before + delta);
+        e.click(e.header(first));
+        CHECK(e.view->selectedNodes() == std::set<fg::NodeId>{first});
+    }
+}
+
 TEST(theBoxAndItsNodeFollowWhatIsTypedAndASpaceIsTyped) {
     Edited e;
     const fged::gl::NodeView& node = *e.view->nodeView(e.a);
