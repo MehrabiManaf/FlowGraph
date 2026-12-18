@@ -299,7 +299,7 @@ FormProject FormProject::load(const std::string& path, const ControlCatalog& cat
             throw std::runtime_error("Unrecognized FlowGUI project version.");
         project.startup = json["startup"].asString();
         project.nextId_ = std::max<std::int64_t>(1, json["nextId"].asInt(1));
-        if (version == 2) project.logic = fg::Script::fromJson(json["logic"]);
+        if (version == 2) project.logic = readFormLogic(json["logic"]);
         const auto storage = version == 2 ? Form::Storage::Project : Form::Storage::Standalone;
         for (const auto& entry : json["forms"].items()) {
             const auto id = entry["id"].asString();

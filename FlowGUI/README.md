@@ -127,8 +127,12 @@ Open [Charts.flowui](examples/Charts.flowui) in FlowStudio and press **F5**, or 
 | --- | --- | --- |
 | **Line Chart** | `Add Point` appends one X/Y sample. `Set Series Values` uses sequential X values starting at zero. | `Points From Columns` builds points for `Set Points` and `Append Points`. |
 | **Bar Chart** | `Append Bar` adds one value to a new category. `Append Category` adds a category with values for several series at once. `Set Bar Value` updates a bar at a zero-based category index. | `Set Categories` names categories in order. `Set Series Values` replaces a series and adds numbered categories for extra values. |
-| **Pie Chart** | `Set Slice Value` adds or updates a slice. | `Make Slice` or `Slices From Columns` builds data for `Set Slices`. |
-| **TreeMap** | `Set Tile Value` adds or updates a tile. | `Make Tile` or `Tiles From Columns` builds data for `Set Tiles`. |
+| **Pie Chart** | `Set Slice Value` adds or updates a slice. | `Set Slices` accepts an array of `ChartItem` values. |
+| **TreeMap** | `Set Tile Value` adds or updates a tile. | `Set Tiles` accepts the same array. |
+
+Open [SharedCharts.flowui](examples/SharedCharts.flowui) and drag the slider to see the same storage data in both charts. The graph connects **Get Slices → Set Tiles** when the form opens and after each change. **Get Tiles → Set Slices** works in the other direction. Each read takes an independent snapshot of all items, including branches outside the current view and items grouped under **Others**.
+
+To build the data in Logic, use **Make Chart Item** with **Make Array**, or **Chart Items From Columns** for a batch. Each item has a unique key, a label, a value, a color and a parent key. Leave the parent empty for root items. A blank label uses the key. Older forms upgrade their slice and tile types and connections when opened. Searching for **Make Slice** or **Make Tile** finds the shared builder.
 
 Leave **Series** empty in data operations to use the first series. Setting data on a new series key creates it. Numeric arrays can contain integer or floating-point values. **Set Named Series**, **Set Named Slices** and **Set Named Tiles** accept custom inputs under the node's **Details → Inputs**. Use the item key as the pin name. Each Line series accepts an array of numbers or `ChartPoint` values. Existing labels, colors and parent relationships are preserved in named updates.
 

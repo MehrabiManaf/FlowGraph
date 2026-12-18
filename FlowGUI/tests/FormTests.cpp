@@ -582,6 +582,12 @@ void checkTreeMap() {
     check(slice != palette.end() && slice->title == "Set Slice Value" &&
           std::ranges::find(palette, "m:FormPieChart.Set Slice Value", &fg::NodeTemplate::defId) == palette.end(),
           "the renamed Pie node must keep its ID, with the older key-only node hidden");
+    for (const auto* query : {"Make Slice", "Make Tile", "Slices From Columns", "Tiles From Columns"}) {
+        const auto matches = fg::searchPaletteIndices(palette, query);
+        const auto* expected = std::string_view(query).starts_with("Make") ? "fn:Charts.Make Chart Item" : "fn:Charts.Chart Items From Columns";
+        check(std::ranges::any_of(matches, [&](auto i) { return palette[i].defId == expected; }),
+              "search for the old chart builders must locate the shared builder");
+    }
     const auto bar = std::ranges::find(palette, "m:FormBarChart.Add Category", &fg::NodeTemplate::defId);
     check(bar != palette.end() && bar->title == "Append Bar",
           "Append Bar must be discoverable and retain the original Add Category ID");
@@ -592,6 +598,65 @@ void checkTreeMap() {
     check(registry.findNode("form.chart.set-named-series")->customInputType == "array<any>" &&
           registry.canConnect(registry.findType("array<ChartPoint>"), registry.findType("array<any>")),
           "the default pin of Set Named Series must accept point arrays");
+}
+
+void checkSharedChartItems() {
+    using namespace flowgui;
+    auto project = FormProject::blank();
+    project.forms.at(project.startup).root.items = {
+        {.id = "Pie", .content = Control{"PieChart"}},
+        {.id = "Map", .content = Control{"TreeMap"}}
+    };
+    // Load a project that used both legacy types, including explicit generic arguments.
+    project.logic.variables.push_back({"Saved", "array<TreeMapTile>"});
+    auto& g = project.logic.addEventGraph();
+    const auto opened = g.addNode("event:Form.Opened").id;
+    const auto pie = g.addNode("hostvar:Pie").id;
+    const auto map = g.addNode("hostvar:Map").id;
+    auto& group = g.addNode("fn:Charts.Make Slice");
+    group.defaults = {{"Key", "group"}, {"Label", "Albums"}};
+    const auto parent = group.id;
+    auto& child = g.addNode("fn:Charts.Make Tile");
+    child.defaults = {{"Key", "leaf"}, {"Label", "Live"}, {"Parent", "group"}, {"Value", 42.0}, {"Color", "theme:1"}};
+    const auto leaf = child.id;
+    auto& array = g.addNode("array.make");
+    array.props["count"] = "2";
+    array.typeArgs["T"] = "PieSlice";
+    const auto items = array.id;
+    const auto fill = g.addNode("m:FormPieChart.Set Slices").id;
+    const auto slices = g.addNode("m:FormPieChart.Get Slices").id;
+    const auto copy = g.addNode("m:FormTreeMap.Set Tiles").id;
+    const auto clear = g.addNode("m:FormPieChart.Clear Slices").id;
+    const auto tiles = g.addNode("m:FormTreeMap.Get Tiles").id;
+    const auto restore = g.addNode("m:FormPieChart.Set Slices").id;
+    g.connections = {{opened, "Then", fill, "In"}, {pie, "Value", fill, "Target"},
+        {parent, "Slice", items, "[0]"}, {leaf, "Tile", items, "[1]"}, {items, "Array", fill, "Slices"},
+        {fill, "Then", slices, "In"}, {pie, "Value", slices, "Target"},
+        {slices, "Then", copy, "In"}, {map, "Value", copy, "Target"}, {slices, "Result", copy, "Tiles"},
+        {copy, "Then", clear, "In"}, {pie, "Value", clear, "Target"},
+        {clear, "Then", tiles, "In"}, {map, "Value", tiles, "Target"},
+        {tiles, "Then", restore, "In"}, {pie, "Value", restore, "Target"}, {tiles, "Result", restore, "Slices"}};
+    project.save("SharedItems.flowui");
+    const auto loaded = std::make_shared<FormProject>(FormProject::load("SharedItems.flowui", standardControls()));
+    check(loaded->logic.variables.front().type == "array<ChartItem>" &&
+          loaded->logic.graphs.front().findNode(items)->typeArgs.at("T") == "ChartItem",
+          "project logic must migrate container declarations and explicit pin types");
+    checkProject(*loaded, {}, {});
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeProjectView(loaded, {}, {}, queue.dispatcher(), &worker);
+    worker.lock()->postEvent("Form.Opened");
+    for (int i = 0; i < 6; ++i) queue.applyNext();
+    const auto& chart = dynamic_cast<const glw::PieChart&>(*view->children()[0]);
+    const auto& tree = dynamic_cast<const glw::TreeMap&>(*view->children()[1]);
+    const auto& roots = tree.root().children;
+    check(roots.size() == 1 && roots[0].label.source == "Albums" && roots[0].children.size() == 1 &&
+          roots[0].children[0].value == 42 && roots[0].children[0].color == tree.style().series[1],
+          "Get Slices must feed Set Tiles and retain the nested data after clearing the original pie");
+    check(chart.sliceCount() == 1 && chart.slice(0).id == "group" && chart.slice(0).children.size() == 1 &&
+          chart.slice(0).children[0].id == "leaf" && chart.slice(0).children[0].label.source == "Live" &&
+          chart.slice(0).children[0].value == 42 && chart.slice(0).children[0].themeColorIndex == 1,
+          "Get Tiles must restore pie keys, labels, hierarchy, values and theme color references");
 }
 
 void checkDialogs() {
@@ -1924,6 +1989,7 @@ int main(int argc, char** argv) {
         checkExitClosesTheFormSession();
         checkSetSlice();
         checkTreeMap();
+        checkSharedChartItems();
         checkDialogs();
         checkPanelAndTheme();
         checkBasicControls();

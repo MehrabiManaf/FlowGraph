@@ -203,6 +203,7 @@ bool validColor(std::string_view text, bool chartColor);
 std::optional<glw::Color> propertyColor(std::string_view text, const glw::UiContext& ui);
 glw::Icon resourceIcon(const fg::Json& resource);
 void registerFormNodes(fg::Registry&, bool standalone = true);
+fg::Script readFormLogic(const fg::Json& json);
 void bindItem(fg::Registry&, const FormItem&, glw::Widget* widget = nullptr, const UiDispatch& dispatch = {}, FormBindings* bindings = nullptr);
 void attachItem(fg::Registry&, const FormItem&, glw::Widget&, const UiDispatch&, FormBindings&, const std::string& key);
 void attachAction(fg::Registry&, const std::string& key, std::shared_ptr<glw::Action>, const UiDispatch&, FormBindings&);

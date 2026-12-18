@@ -33,14 +33,12 @@ namespace {
 
 using Points = std::vector<std::shared_ptr<const glw::ChartPoint>>;
 
-struct Slice {
+struct ChartItem {
     std::string id, label;
     double value = 0;
     std::string color, parent;
 };
-using Slices = std::vector<std::shared_ptr<const Slice>>;
-struct Tile : Slice {};
-using Tiles = std::vector<std::shared_ptr<const Tile>>;
+using ChartItems = std::vector<std::shared_ptr<ChartItem>>;
 
 class BindingSource {
 public:
@@ -150,9 +148,9 @@ std::vector<glw::ChartPoint> chartPoints(const Points& values) {
 }
 
 template<class Part, class Make>
-std::vector<Part> buildChartTree(const std::vector<Slice>& slices, Make make) {
+std::vector<Part> buildChartTree(const std::vector<ChartItem>& slices, Make make) {
     std::set<std::string> ids;
-    std::map<std::string, std::vector<const Slice*>> groups;
+    std::map<std::string, std::vector<const ChartItem*>> groups;
     for (const auto& slice : slices) {
         if (slice.id.empty() || slice.id.find_first_of("\x1d\x1e\x1f") != std::string::npos || !ids.insert(slice.id).second)
             throw fg::ScriptError("Each chart item needs a unique, nonempty key.");
@@ -176,8 +174,8 @@ std::vector<Part> buildChartTree(const std::vector<Slice>& slices, Make make) {
     return result;
 }
 
-std::vector<glw::PieSlice> pieTree(const std::vector<Slice>& slices) {
-    return buildChartTree<glw::PieSlice>(slices, [](const Slice& slice, std::vector<glw::PieSlice> children) {
+std::vector<glw::PieSlice> pieTree(const std::vector<ChartItem>& slices) {
+    return buildChartTree<glw::PieSlice>(slices, [](const ChartItem& slice, std::vector<glw::PieSlice> children) {
         const auto color = parseChartColor(slice.color);
         return glw::PieSlice{.label = glw::LocalizedText(slice.label), .value = finite(slice.value),
                              .color = color.fixed, .children = std::move(children), .id = slice.id,
@@ -186,8 +184,8 @@ std::vector<glw::PieSlice> pieTree(const std::vector<Slice>& slices) {
 }
 
 template<class PaletteColor>
-std::vector<glw::TreeMapNode> tileTree(const std::vector<Slice>& parts, PaletteColor paletteColor) {
-    return buildChartTree<glw::TreeMapNode>(parts, [paletteColor](const Slice& part, std::vector<glw::TreeMapNode> children) {
+std::vector<glw::TreeMapNode> tileTree(const std::vector<ChartItem>& parts, PaletteColor paletteColor) {
+    return buildChartTree<glw::TreeMapNode>(parts, [paletteColor](const ChartItem& part, std::vector<glw::TreeMapNode> children) {
         const auto color = parseChartColor(part.color);
         return glw::TreeMapNode{.label = glw::LocalizedText(part.label), .value = finite(part.value),
                                 .color = color.themeIndex ? paletteColor(*color.themeIndex) : color.fixed,
@@ -197,10 +195,10 @@ std::vector<glw::TreeMapNode> tileTree(const std::vector<Slice>& parts, PaletteC
 
 using NamedValues = std::vector<std::pair<std::string, double>>;
 
-bool applyNamedValues(std::vector<Slice>& parts, const NamedValues& values) {
+bool applyNamedValues(std::vector<ChartItem>& parts, const NamedValues& values) {
     bool changed = false;
     for (const auto& [key, value] : values) {
-        const auto found = std::ranges::find(parts, key, &Slice::id);
+        const auto found = std::ranges::find(parts, key, &ChartItem::id);
         if (found == parts.end()) parts.push_back({key, key, value, {}, {}});
         else if (found->value != value) found->value = value;
         else continue;
@@ -209,34 +207,53 @@ bool applyNamedValues(std::vector<Slice>& parts, const NamedValues& values) {
     return changed;
 }
 
-std::vector<Slice> chartParts(const fg::Json& rows) {
-    std::vector<Slice> parts;
+std::vector<ChartItem> chartParts(const fg::Json& rows) {
+    std::vector<ChartItem> parts;
     for (const auto& row : rows.items())
         parts.push_back({row["id"].asString(), row["label"].asString(row["id"].asString()), row["value"].asFloat(1),
                          row["color"].asString(), row["parent"].asString()});
     return parts;
 }
 
-Slice makePart(std::string key, std::string label, double value, std::string color, std::string parent) {
+std::shared_ptr<ChartItem> makeChartItem(std::string key, std::string label, double value, std::string color, std::string parent) {
     parseChartColor(color);
     if (label.empty()) label = key;
-    return {checkedLevelName(std::move(key)), std::move(label), finite(value), std::move(color), std::move(parent)};
+    return std::make_shared<ChartItem>(checkedLevelName(std::move(key)), std::move(label), finite(value),
+                                       std::move(color), std::move(parent));
 }
 
-std::vector<Slice> partsFromColumns(std::vector<std::string> keys, std::vector<fg::Value> values,
-                                    std::vector<std::string> labels, std::vector<std::string> parents) {
+ChartItems chartItemsFromColumns(std::vector<std::string> keys, std::vector<fg::Value> values,
+                                 std::vector<std::string> labels, std::vector<std::string> parents) {
     const auto count = keys.size();
     if (values.size() != count || (!labels.empty() && labels.size() != count) || (!parents.empty() && parents.size() != count))
         throw fg::ScriptError("Supply one key and value per item. Labels and parents can be empty or have the same length.");
-    std::vector<Slice> result;
+    ChartItems result;
     result.reserve(count);
     for (std::size_t i = 0; i < count; ++i)
-        result.push_back(makePart(std::move(keys[i]), labels.empty() ? std::string{} : std::move(labels[i]), chartNumber(values[i]), {},
-                                  parents.empty() ? std::string{} : std::move(parents[i])));
+        result.push_back(makeChartItem(std::move(keys[i]), labels.empty() ? std::string{} : std::move(labels[i]),
+                                       chartNumber(values[i]), {}, parents.empty() ? std::string{} : std::move(parents[i])));
     return result;
 }
 
-const Slice* chartPartAt(const std::vector<Slice>& parts, std::string_view parent, std::size_t index) {
+// Script objects are mutable. Copy at the UI boundary so changes cannot leak into a live chart.
+ChartItems chartSnapshot(const std::vector<ChartItem>& values) {
+    ChartItems items;
+    items.reserve(values.size());
+    for (const auto& value : values) items.push_back(std::make_shared<ChartItem>(value));
+    return items;
+}
+
+std::vector<ChartItem> unpackChartItems(const ChartItems& items) {
+    std::vector<ChartItem> values;
+    values.reserve(items.size());
+    for (const auto& item : items) {
+        if (!item) throw fg::ScriptError("A chart item is missing.");
+        values.push_back(*item);
+    }
+    return values;
+}
+
+const ChartItem* chartPartAt(const std::vector<ChartItem>& parts, std::string_view parent, std::size_t index) {
     for (const auto& part : parts) {
         if (part.parent != parent) continue;
         if (index == 0) return &part;
@@ -245,7 +262,7 @@ const Slice* chartPartAt(const std::vector<Slice>& parts, std::string_view paren
     return nullptr;
 }
 
-std::vector<std::string> chartFocusKeys(const std::vector<Slice>& parts, std::span<const std::size_t> path) {
+std::vector<std::string> chartFocusKeys(const std::vector<ChartItem>& parts, std::span<const std::size_t> path) {
     std::vector<std::string> keys;
     keys.reserve(path.size());
     for (const auto index : path) {
@@ -256,12 +273,12 @@ std::vector<std::string> chartFocusKeys(const std::vector<Slice>& parts, std::sp
     return keys;
 }
 
-std::optional<std::vector<std::size_t>> chartPartPath(const std::vector<Slice>& parts, std::string_view key) {
+std::optional<std::vector<std::size_t>> chartPartPath(const std::vector<ChartItem>& parts, std::string_view key) {
     std::vector<std::size_t> path;
     while (!key.empty()) {
-        const auto found = std::ranges::find(parts, key, &Slice::id);
+        const auto found = std::ranges::find(parts, key, &ChartItem::id);
         if (found == parts.end()) return {};
-        const auto sibling = [&](const Slice& part) { return part.parent == found->parent; };
+        const auto sibling = [&](const ChartItem& part) { return part.parent == found->parent; };
         path.push_back(static_cast<std::size_t>(std::count_if(parts.begin(), found, sibling)));
         key = found->parent;
     }
@@ -269,8 +286,8 @@ std::optional<std::vector<std::size_t>> chartPartPath(const std::vector<Slice>& 
     return path;
 }
 
-bool removeChartBranch(std::vector<Slice>& parts, const std::string& key) {
-    if (std::ranges::find(parts, key, &Slice::id) == parts.end()) return false;
+bool removeChartBranch(std::vector<ChartItem>& parts, const std::string& key) {
+    if (std::ranges::find(parts, key, &ChartItem::id) == parts.end()) return false;
     std::map<std::string_view, std::vector<std::string_view>> children;
     for (const auto& part : parts) children[part.parent].push_back(part.id);
     std::set<std::string> removed;
@@ -280,29 +297,29 @@ bool removeChartBranch(std::vector<Slice>& parts, const std::string& key) {
             for (const auto child : group->second) self(self, child);
     };
     collect(collect, key);
-    std::erase_if(parts, [&](const Slice& part) { return removed.contains(part.id); });
+    std::erase_if(parts, [&](const ChartItem& part) { return removed.contains(part.id); });
     return true;
 }
 
-bool setChartPartColor(std::vector<Slice>& parts, std::string_view key, std::string color) {
-    const auto part = std::ranges::find(parts, key, &Slice::id);
+bool setChartPartColor(std::vector<ChartItem>& parts, std::string_view key, std::string color) {
+    const auto part = std::ranges::find(parts, key, &ChartItem::id);
     if (part == parts.end() || part->color == color) return false;
     part->color = std::move(color);
     return true;
 }
 
-Slice& ensureChartPath(std::vector<Slice>& parts, std::span<const std::string> path) {
+ChartItem& ensureChartPath(std::vector<ChartItem>& parts, std::span<const std::string> path) {
     std::string parent;
-    Slice* part = nullptr;
+    ChartItem* part = nullptr;
     for (const auto& name : path) {
         const auto matches = [&](auto member) {
-            return std::ranges::find_if(parts, [&](const Slice& slice) { return slice.parent == parent && slice.*member == name; });
+            return std::ranges::find_if(parts, [&](const ChartItem& slice) { return slice.parent == parent && slice.*member == name; });
         };
-        auto found = matches(&Slice::id);
-        if (found == parts.end()) found = matches(&Slice::label);
+        auto found = matches(&ChartItem::id);
+        if (found == parts.end()) found = matches(&ChartItem::label);
         if (found == parts.end()) {
             std::string id = name;
-            for (int suffix = 2; std::ranges::find(parts, id, &Slice::id) != parts.end(); ++suffix)
+            for (int suffix = 2; std::ranges::find(parts, id, &ChartItem::id) != parts.end(); ++suffix)
                 id = name + "#" + std::to_string(suffix);
             parts.push_back({std::move(id), name, 0, {}, parent});
             found = std::prev(parts.end());
@@ -313,7 +330,7 @@ Slice& ensureChartPath(std::vector<Slice>& parts, std::span<const std::string> p
     return *part;
 }
 
-bool applyPartValues(std::vector<Slice>& parts, const PartUpdate::Values& changes) {
+bool applyPartValues(std::vector<ChartItem>& parts, const PartUpdate::Values& changes) {
     const auto count = parts.size();
     bool changed = false;
     // First appearance determines insertion order. A label and a key can
@@ -554,13 +571,13 @@ std::size_t chartIndex(std::int64_t index, std::size_t count, const char* messag
     return static_cast<std::size_t>(index);
 }
 
-double partValue(const std::vector<Slice>& parts, const std::string& id) {
-    const auto item = std::ranges::find(parts, id, &Slice::id);
+double partValue(const std::vector<ChartItem>& parts, const std::string& id) {
+    const auto item = std::ranges::find(parts, id, &ChartItem::id);
     if (item == parts.end()) throw fg::ScriptError("Chart item not found: " + id);
     return item->value;
 }
 
-std::vector<std::string> partKeys(const std::vector<Slice>& parts) {
+std::vector<std::string> partKeys(const std::vector<ChartItem>& parts) {
     std::vector<std::string> keys;
     keys.reserve(parts.size());
     for (const auto& part : parts) keys.push_back(part.id);
@@ -801,12 +818,12 @@ public:
             });
         }
     }
-    void replace(std::vector<Slice> values, std::vector<glw::PieSlice> tree) {
+    void replace(std::vector<ChartItem> values, std::vector<glw::PieSlice> tree) {
         values_ = std::move(values);
         setSlices(std::move(tree));
     }
     void changeValue(const std::string& id, double value) {
-        const auto found = std::ranges::find(values_, id, &Slice::id);
+        const auto found = std::ranges::find(values_, id, &ChartItem::id);
         if (found == values_.end()) {
             values_.push_back({id, id, value, {}, {}});
             setSlices(pieTree(values_));
@@ -850,7 +867,7 @@ public:
         return total;
     }
     std::vector<std::string> focusKeys() const { return chartFocusKeys(values_, focus()); }
-    const std::vector<Slice>& parts() const { return values_; }
+    const std::vector<ChartItem>& parts() const { return values_; }
 private:
     static Props chartProps(const FormItem& item) {
         const ControlSettings p(item);
@@ -868,7 +885,7 @@ private:
         }
         return part;
     }
-    std::vector<Slice> values_;
+    std::vector<ChartItem> values_;
 };
 
 class FormTreeMap final : public glw::TreeMap {
@@ -882,7 +899,7 @@ public:
         values_ = chartParts(props["tiles"]);
         updateTree();
         if (fire) setOnLeafClicked([this, fire](std::span<const std::size_t> path) {
-            const Slice* selected = nullptr;
+            const ChartItem* selected = nullptr;
             auto keys = std::make_shared<fg::ArrayData>();
             for (auto index : path) {
                 selected = chartPartAt(values_, selected ? std::string_view(selected->id) : std::string_view{}, index);
@@ -896,13 +913,13 @@ public:
     void setPartValues(const PartUpdate::Values& changes) {
         if (applyPartValues(values_, changes)) updateTree();
     }
-    const std::vector<Slice>& parts() const { return values_; }
+    const std::vector<ChartItem>& parts() const { return values_; }
 
     void changeValues(const NamedValues& values) {
         if (applyNamedValues(values_, values)) updateTree();
     }
 
-    void replace(std::vector<Slice> values, std::vector<glw::TreeMapNode> tree) {
+    void replace(std::vector<ChartItem> values, std::vector<glw::TreeMapNode> tree) {
         const auto keys = focusKeys();
         values_ = std::move(values);
         if (usesPaletteColors()) updateTree();
@@ -922,7 +939,7 @@ public:
     }
 
     bool focusOn(std::string key) {
-        if (!key.empty() && std::ranges::none_of(values_, [&](const Slice& part) { return part.parent == key; })) return false;
+        if (!key.empty() && std::ranges::none_of(values_, [&](const ChartItem& part) { return part.parent == key; })) return false;
         auto path = chartPartPath(values_, key);
         if (!path) return false;
         setFocus(std::move(*path));
@@ -981,10 +998,10 @@ private:
         if (usesPaletteColors()) updateTree();
     }
     bool usesPaletteColors() const {
-        return std::ranges::any_of(values_, [](const Slice& part) { return part.color.starts_with(themeColorPrefix); });
+        return std::ranges::any_of(values_, [](const ChartItem& part) { return part.color.starts_with(themeColorPrefix); });
     }
 
-    std::vector<Slice> values_;
+    std::vector<ChartItem> values_;
     FormEvent fire_;
 };
 
@@ -1255,7 +1272,7 @@ ControlType barType() {
 }
 
 ControlType pieType() {
-    using Data = std::pair<std::vector<Slice>, std::vector<glw::PieSlice>>;
+    using Data = std::pair<std::vector<ChartItem>, std::vector<glw::PieSlice>>;
     const auto replace = +[](FormPieChart& chart, Data data) { chart.replace(std::move(data.first), std::move(data.second)); };
     return {.type = "PieChart", .events = {{"Slice Clicked", {{"Key", "string"}, {"Label", "string"}, {"Value", "float"},
                                                              {"Path", "array<string>"}}},
@@ -1269,18 +1286,15 @@ ControlType pieType() {
                     chart.setTop(std::size_t(std::max(0, count)));
                 });
             }
-            commands.validated("Set Slices", {"Slices"}, +[](Slices slices) {
-                std::vector<Slice> values;
-                values.reserve(slices.size());
-                for (const auto& slice : slices) {
-                    if (!slice) throw fg::ScriptError("A pie slice is missing.");
-                    values.push_back(*slice);
-                }
+            commands.read("Get Slices", {}, +[](const FormPieChart& chart) { return chartSnapshot(chart.parts()); },
+                "Returns a copy of all items, including nested items, for Set Slices or Set Tiles.");
+            commands.validated("Set Slices", {"Slices"}, +[](ChartItems items) {
+                auto values = unpackChartItems(items);
                 auto tree = pieTree(values);
                 return Data{std::move(values), std::move(tree)};
             }, replace);
             if (!id.empty()) commands.validated("SetSeries", {"Values"}, +[](std::vector<double> numbers) {
-                std::vector<Slice> values;
+                std::vector<ChartItem> values;
                 for (double value : numbers) {
                     auto label = std::to_string(values.size() + 1);
                     values.push_back({label, label, value, {}, {}});
@@ -1324,7 +1338,7 @@ ControlType pieType() {
 }
 
 ControlType treeMapType() {
-    using Data = std::pair<std::vector<Slice>, std::vector<glw::TreeMapNode>>;
+    using Data = std::pair<std::vector<ChartItem>, std::vector<glw::TreeMapNode>>;
     return {.type = "TreeMap", .events = {{"Tile Clicked", {{"Key", "string"}, {"Label", "string"}, {"Value", "float"},
                                                          {"Path", "array<string>"}}},
                                          {"Drill Changed", {{"Key", "string"}, {"Depth", "int"}, {"Path", "array<string>"}}, true}},
@@ -1338,13 +1352,10 @@ ControlType treeMapType() {
             commands.add("Set Top Tiles", {"Count"}, +[](FormTreeMap& chart, int count) {
                 chart.setTop(std::size_t(std::max(0, count)));
             });
-            commands.validated("Set Tiles", {"Tiles"}, +[](Tiles tiles) {
-                std::vector<Slice> values;
-                values.reserve(tiles.size());
-                for (const auto& tile : tiles) {
-                    if (!tile) throw fg::ScriptError("A TreeMap tile is missing.");
-                    values.push_back(*tile);
-                }
+            commands.read("Get Tiles", {}, +[](const FormTreeMap& chart) { return chartSnapshot(chart.parts()); },
+                "Returns a copy of all items, including nested items, for Set Slices or Set Tiles.");
+            commands.validated("Set Tiles", {"Tiles"}, +[](ChartItems items) {
+                auto values = unpackChartItems(items);
                 auto tree = tileTree(values, [](std::size_t) -> std::optional<glw::Color> { return {}; });
                 return Data{std::move(values), std::move(tree)};
             }, +[](FormTreeMap& chart, Data data) { chart.replace(std::move(data.first), std::move(data.second)); });
@@ -1590,10 +1601,8 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
     registerActions(reg);
     fg::standard::registerExitNode(reg);
     reg.registerClass<glw::ChartPoint>("ChartPoint", "Charts").property("X", &glw::ChartPoint::x).property("Y", &glw::ChartPoint::y);
-    reg.registerClass<Slice>("PieSlice", "Charts").property("Key", &Slice::id).property("Label", &Slice::label)
-        .property("Value", &Slice::value).property("Color", &Slice::color).property("Parent", &Slice::parent);
-    reg.registerClass<Tile>("TreeMapTile", "Charts").property("Key", &Slice::id).property("Label", &Slice::label)
-        .property("Value", &Slice::value).property("Color", &Slice::color).property("Parent", &Slice::parent);
+    reg.registerClass<ChartItem>("ChartItem", "Charts").property("Key", &ChartItem::id).property("Label", &ChartItem::label)
+        .property("Value", &ChartItem::value).property("Color", &ChartItem::color).property("Parent", &ChartItem::parent);
     reg.registerClass<ControlReference>("FormControl", "UI")
         .toString([](const ControlReference& target) { return target.label(); })
         .method("Set Visible", [](ControlReference& target, bool visible) {
@@ -1637,28 +1646,12 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
         for (std::size_t i = 0; i < x.size(); ++i) points.push_back(std::make_shared<glw::ChartPoint>(chartNumber(x[i]), chartNumber(y[i])));
         return points;
     }, {"X", "Y"}).makePure().withCategory("Charts|Data").withResultName("Points");
-    reg.addFunction("Charts.Make Slice", [](std::string key, std::string label, double value, std::string color, std::string parent) {
-        return std::make_shared<Slice>(makePart(std::move(key), std::move(label), value, std::move(color), std::move(parent)));
-    }, {"Key", "Label", "Value", "Color", "Parent"}).makePure().withCategory("Charts|Data").withResultName("Slice");
-    reg.addFunction("Charts.Make Tile", [](std::string key, std::string label, double value, std::string color, std::string parent) {
-        return std::make_shared<Tile>(makePart(std::move(key), std::move(label), value, std::move(color), std::move(parent)));
-    }, {"Key", "Label", "Value", "Color", "Parent"}).makePure().withCategory("Charts|Data").withResultName("Tile");
-    reg.addFunction("Charts.Tiles From Columns", [](std::vector<std::string> keys, std::vector<fg::Value> values,
-                                                  std::vector<std::string> labels, std::vector<std::string> parents) {
-        auto parts = partsFromColumns(std::move(keys), std::move(values), std::move(labels), std::move(parents));
-        std::vector<std::shared_ptr<Tile>> tiles;
-        tiles.reserve(parts.size());
-        for (auto& part : parts) tiles.push_back(std::make_shared<Tile>(std::move(part)));
-        return tiles;
-    }, {"Keys", "Values", "Labels", "Parents"}).makePure().withCategory("Charts|Data").withResultName("Tiles");
-    reg.addFunction("Charts.Slices From Columns", [](std::vector<std::string> keys, std::vector<fg::Value> values,
-                                                   std::vector<std::string> labels, std::vector<std::string> parents) {
-        auto parts = partsFromColumns(std::move(keys), std::move(values), std::move(labels), std::move(parents));
-        std::vector<std::shared_ptr<Slice>> slices;
-        slices.reserve(parts.size());
-        for (auto& part : parts) slices.push_back(std::make_shared<Slice>(std::move(part)));
-        return slices;
-    }, {"Keys", "Values", "Labels", "Parents"}).makePure().withCategory("Charts|Data").withResultName("Slices");
+    reg.addFunction("Charts.Make Chart Item", makeChartItem, {"Key", "Label", "Value", "Color", "Parent"})
+        .makePure().withCategory("Charts|Data").withResultName("Item").withKeywords("pie slice treemap tile")
+        .withDoc("Builds a pie slice or TreeMap tile. Use a unique key. Leave Parent empty for a root item.");
+    reg.addFunction("Charts.Chart Items From Columns", chartItemsFromColumns, {"Keys", "Values", "Labels", "Parents"})
+        .makePure().withCategory("Charts|Data").withResultName("Items").withKeywords("pie slices treemap tiles")
+        .withDoc("Builds data for Set Slices and Set Tiles. Labels and parent keys are optional.");
 }
 
 }

@@ -1,0 +1,70 @@
+{
+  "format": "flowgraph-project",
+  "version": 2,
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Studio Storage",
+    "variables": [],
+    "graphs": [{
+      "name": "SyncCharts",
+      "kind": "event",
+      "nodes": [
+        {"id": 1, "def": "event:Form.Opened", "x": 370, "y": 0},
+        {"id": 2, "def": "event:Footage.Value Changed", "x": 0, "y": 190},
+        {"id": 3, "def": "hostvar:Usage", "x": 40, "y": 390},
+        {"id": 4, "def": "m:FormPieChart.Set Slice", "x": 370, "y": 190,
+         "props": {"levels": "2"}, "defaults": {"Level 1": "video", "Level 2": "footage"}},
+        {"id": 5, "def": "m:FormPieChart.Get Slices", "x": 720, "y": 120},
+        {"id": 6, "def": "hostvar:Storage", "x": 735, "y": 360},
+        {"id": 7, "def": "m:FormTreeMap.Set Tiles", "x": 1050, "y": 120}
+      ],
+      "connections": [
+        {"from": [1, "Then"], "to": [5, "In"]},
+        {"from": [2, "Then"], "to": [4, "In"]},
+        {"from": [2, "Value"], "to": [4, "Value"]},
+        {"from": [3, "Value"], "to": [4, "Target"]},
+        {"from": [4, "Then"], "to": [5, "In"]},
+        {"from": [3, "Value"], "to": [5, "Target"]},
+        {"from": [5, "Then"], "to": [7, "In"]},
+        {"from": [5, "Result"], "to": [7, "Tiles"]},
+        {"from": [6, "Value"], "to": [7, "Target"]}
+      ]
+    }]
+  },
+  "startup": "F1",
+  "nextId": 2,
+  "forms": [{
+    "format": "flowgraph-form",
+    "version": 3,
+    "name": "Studio Storage",
+    "id": "F1",
+    "layout": {
+      "kind": "vertical",
+      "margins": {"start": 16, "end": 16, "top": 16, "bottom": 16},
+      "spacing": 12,
+      "items": [
+        {"id": "Hint", "type": "Label", "title": "Drag the slider to change the size of the raw footage in both charts."},
+        {"id": "Footage", "type": "Slider", "title": "Raw footage",
+         "properties": {"minimum": 10, "maximum": 200, "value": 80, "step": 5}},
+        {"id": "Views", "layout": {
+          "kind": "horizontal",
+          "spacing": 16,
+          "items": [
+            {"id": "Usage", "type": "PieChart", "title": "Storage by type (GB)",
+             "properties": {"hole": 38, "legendLocation": 1, "slices": [
+               {"id": "video", "label": "Video", "value": 0, "color": "theme:0"},
+               {"id": "footage", "label": "Raw footage", "value": 80, "color": "theme:0", "parent": "video"},
+               {"id": "edits", "label": "Edits", "value": 32, "color": "theme:1", "parent": "video"},
+               {"id": "sound", "label": "Audio", "value": 0, "color": "theme:2"},
+               {"id": "music", "label": "Music", "value": 24, "color": "theme:2", "parent": "sound"},
+               {"id": "voice", "label": "Voice", "value": 16, "color": "theme:3", "parent": "sound"},
+               {"id": "photos", "label": "Photos", "value": 48, "color": "theme:4"}
+             ]}},
+            {"id": "Storage", "type": "TreeMap", "title": "Storage by folder (GB)"}
+          ]
+        }}
+      ]
+    }
+  }]
+}

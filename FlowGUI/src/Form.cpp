@@ -480,23 +480,30 @@ Form Form::load(const std::string& path, const ControlCatalog& catalog) {
     return fromJson(fg::Json::parse(bytes.str()), catalog);
 }
 
-Form Form::fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage storage) {
-    if (json["format"].asString() != "flowgraph-form" || !json["version"].isInt() || json["version"].asInt() != formVersion)
-        throw std::runtime_error("Unrecognized form format or version.");
+fg::Script readFormLogic(const fg::Json& json) {
+    auto script = fg::Script::fromJson(json);
+    // Preserve a user-defined struct that predates the built-in ChartItem type.
+    if (script.findStruct("ChartItem")) script.renameStruct("ChartItem", script.uniqueStructName("ChartItem"));
+    for (const auto* type : {"PieSlice", "TreeMapTile"})
+        if (!script.findStruct(type)) script.renameStruct(type, "ChartItem");
 
-    Form form;
-    FormReader reader{catalog};
-    form.colors = readChoice(json["colors"], formColors);
-    form.style = readChoice(json["style"], formStyles);
-    form.root = reader.readLayout(json["layout"], 1);
-    form.normalizeRadioGroups();
-    if (storage == Storage::Project) {
-        if (json.has("logic")) throw std::runtime_error("Project forms must use the application script.");
-        form.logic.name = json["name"].asString();
-    } else form.logic = fg::Script::fromJson(json["logic"]);
     // Upgrade the old controls and byte input without losing existing graph connections.
-    for (auto& graph : form.logic.graphs) {
+    for (auto& graph : script.graphs) {
+        std::map<fg::NodeId, std::pair<std::string_view, std::string_view>> outputs;
         for (auto& node : graph.nodes) {
+            if (node.def == "fn:Charts.Make Slice" || node.def == "fn:Charts.Make Tile") {
+                outputs[node.id] = {node.def.ends_with("Slice") ? "Slice" : "Tile", "Item"};
+                node.def = "fn:Charts.Make Chart Item";
+            } else if (node.def == "fn:Charts.Slices From Columns" || node.def == "fn:Charts.Tiles From Columns") {
+                outputs[node.id] = {node.def.starts_with("fn:Charts.Slices") ? "Slices" : "Tiles", "Items"};
+                node.def = "fn:Charts.Chart Items From Columns";
+            } else if (node.def == "cast:PieSlice" || node.def == "cast:TreeMapTile") {
+                outputs[node.id] = {node.def == "cast:PieSlice" ? "As PieSlice" : "As TreeMapTile", "As ChartItem"};
+                node.def = "cast:ChartItem";
+            } else if (node.def.starts_with("get:PieSlice.") || node.def.starts_with("set:PieSlice.") ||
+                       node.def.starts_with("get:TreeMapTile.") || node.def.starts_with("set:TreeMapTile.")) {
+                node.def.replace(4, node.def.find('.') - 4, "ChartItem");
+            }
             if (node.def == "form.open" || node.def == "form.dialog.custom") {
                 if (auto old = node.defaults.extract("Path"); !old.empty()) {
                     old.key() = "Form";
@@ -515,7 +522,30 @@ Form Form::fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage
             if (node.def == "m:FormStackedWidget.Get Active Page") node.def = "m:FormTabView.Get Active Tab";
             if (node.def == "m:FormStackedWidget.Get Page Count") node.def = "m:FormTabView.Get Tab Count";
         }
+        if (!outputs.empty()) {
+            for (auto& link : graph.connections) {
+                const auto it = outputs.find(link.fromNode);
+                if (it != outputs.end() && link.fromPin == it->second.first) link.fromPin = it->second.second;
+            }
+        }
     }
+    return script;
+}
+
+Form Form::fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage storage) {
+    if (json["format"].asString() != "flowgraph-form" || !json["version"].isInt() || json["version"].asInt() != formVersion)
+        throw std::runtime_error("Unrecognized form format or version.");
+
+    Form form;
+    FormReader reader{catalog};
+    form.colors = readChoice(json["colors"], formColors);
+    form.style = readChoice(json["style"], formStyles);
+    form.root = reader.readLayout(json["layout"], 1);
+    form.normalizeRadioGroups();
+    if (storage == Storage::Project) {
+        if (json.has("logic")) throw std::runtime_error("Project forms must use the application script.");
+        form.logic.name = json["name"].asString();
+    } else form.logic = readFormLogic(json["logic"]);
     const auto& actions = json["actions"];
     if ((!actions.isNull() && !actions.isArray()) || actions.size() > maxItems)
         throw std::runtime_error("Invalid form action list.");
