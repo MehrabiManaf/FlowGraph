@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
+#include <unordered_set>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -34,9 +35,12 @@ Executor::Handle Executor::add(std::shared_ptr<Task> t, const std::string& name,
     return entries_.back().handle;
 }
 
-Executor::Handle Executor::postEvent(const std::string& name, std::vector<Value> args, std::string* error, Handle forced) {
+Executor::Handle Executor::postEvent(const std::string& name, std::vector<Value> args, std::string* error, Handle forced, std::shared_ptr<void> context) {
     auto t = inst_->startEvent(name, std::move(args), error);
-    return t ? add(std::move(t), name, forced) : 0;
+    if (!t) return 0;
+    const auto handle = add(std::move(t), name, forced);
+    entries_.back().context = std::move(context);
+    return handle;
 }
 
 Executor::Handle Executor::postFunction(const std::string& name, std::vector<Value> args, std::string* error, Handle forced) {
@@ -44,13 +48,49 @@ Executor::Handle Executor::postFunction(const std::string& name, std::vector<Val
     return t ? add(std::move(t), name, forced) : 0;
 }
 
-bool Executor::hasRunnable() const {
-    if (serial_) {                                   // only the oldest task can run (or end, when it was aborted); the others wait for it
-        if (entries_.empty()) return false;
-        const Entry& e = entries_.front();
-        const TaskState s = e.task->state();
-        return s == TaskState::Ready || (s == TaskState::Paused && e.resume) || e.task->done();
+size_t Executor::serialIndex() const {
+    if (entries_.empty()) return 0;
+    // The normal serial queue (one source) only needs to inspect its head.
+    if (!entries_.front().context) {
+        const auto& e = entries_.front();
+        return e.task->state() == TaskState::Ready || e.resume || e.task->done() ? 0 : entries_.size();
     }
+    // A breakpoint in any window freezes the entire queue, including tasks
+    // whose wait expires while another window is paused.
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        const auto& e = entries_[i];
+        if (e.task->state() == TaskState::Paused) return e.resume ? i : entries_.size();
+        if (e.task->done()) return i;
+    }
+    if (entries_.front().task->state() == TaskState::Ready) return 0;
+    if (entries_.size() == 1) return entries_.size();
+
+    // A dialog can service events while its owner is waiting for an answer.
+    // Preserve FIFO order within each source even if it posted many events.
+    std::unordered_set<const void*> waiting;
+    for (size_t i = 0; i < entries_.size(); ++i) {
+        const auto& e = entries_[i];
+        if (e.task->state() == TaskState::Waiting) waiting.insert(e.context.get());
+        else if (e.task->state() == TaskState::Ready && !waiting.contains(e.context.get())) return i;
+    }
+    return entries_.size();
+}
+
+void Executor::runEntry(Entry& entry, uint64_t limit) {
+    entry.resume = false;
+    auto task = entry.task;
+    if (!entry.context) { task->run(limit); return; }
+    struct Restore {
+        Instance& instance;
+        void* previous;
+        ~Restore() { instance.setUserData(previous); }
+    } restore{*inst_, inst_->userData()};
+    inst_->setUserData(entry.context.get());
+    task->run(limit);
+}
+
+bool Executor::hasRunnable() const {
+    if (serial_) return serialIndex() < entries_.size();
     for (auto& e : entries_) {
         TaskState s = e.task->state();
         if (s == TaskState::Ready || (s == TaskState::Paused && e.resume)) return true;
@@ -63,22 +103,22 @@ void Executor::finish(size_t index) {
     c.handle = entries_[index].handle;
     c.name = entries_[index].name;
     c.result = entries_[index].task->result();
+    c.context = entries_[index].context;
     entries_.erase(entries_.begin() + static_cast<std::ptrdiff_t>(index));
     if (completion_) completion_(c);
 }
 
-// Serial mode: the oldest task runs, the others have not started. A task that has ended makes room for the next one in the same call (so
+// Serial mode: run the oldest eligible task. A task that has ended makes room for the next one in the same call (so
 // tasks that end at once, or were aborted, do not cost a call each), up to a limit that keeps the thread responsive.
 void Executor::pumpSerial(PumpStats& st, uint64_t nodesPerTask) {
     constexpr int kBatch = 64;
     for (int i = 0; i < kBatch && !entries_.empty(); ++i) {
-        Entry& front = entries_.front();
+        const auto index = serialIndex();
+        if (index == entries_.size()) break;
+        auto& front = entries_[index];
         const Handle h = front.handle;
-        const TaskState s = front.task->state();
-        if (s == TaskState::Ready || (s == TaskState::Paused && front.resume)) {
-            front.resume = false;
-            std::shared_ptr<Task> task = front.task;
-            task->run(nodesPerTask);
+        if (!front.task->done()) {
+            runEntry(front, nodesPerTask);
             ++st.ran;
         }
         auto it = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& e) { return e.handle == h; });
@@ -101,9 +141,7 @@ Executor::PumpStats Executor::pump(double dt, uint64_t nodesPerTask) {
         if (it == entries_.end()) continue;
         TaskState s = it->task->state();
         if (s == TaskState::Ready || (s == TaskState::Paused && it->resume)) {
-            it->resume = false;
-            std::shared_ptr<Task> task = it->task;
-            task->run(nodesPerTask);
+            runEntry(*it, nodesPerTask);
             ++st.ran;
         }
         it = std::find_if(entries_.begin(), entries_.end(), [&](const Entry& e) { return e.handle == h; });
@@ -142,6 +180,10 @@ void Executor::abort(Handle h) {
     for (auto& e : entries_)
         if (e.handle == h) e.task->abort();
     // aborted tasks are reported by the next pump()
+}
+
+void Executor::abortContext(const std::shared_ptr<void>& context) {
+    for (auto& e : entries_) if (e.context == context) e.task->abort();
 }
 
 void Executor::abortAll() {
@@ -215,7 +257,7 @@ AsyncExecutor::AsyncExecutor(std::shared_ptr<const Program> program, Callbacks c
         if (cb_.taskState) cb_.taskState(exec_.handleOf(&t), t.state());
     };
     exec_.setCompletionHandler([this](const Executor::Completion& c) {
-        if (const auto found = eventTimers_.find(c.name); found != eventTimers_.end() && found->second.pending == c.handle) {
+        if (const auto found = eventTimers_.find({c.name, c.context}); found != eventTimers_.end() && found->second.pending == c.handle) {
             auto& timer = found->second;
             timer.pending = 0;
             if (c.result.state == TaskState::Failed) timer.deadline.reset();
@@ -255,20 +297,21 @@ void AsyncExecutor::notifyWorker() {
     cv_.notify_all();
 }
 
-AsyncExecutor::Handle AsyncExecutor::postEvent(const std::string& name, std::vector<Value> args) {
+AsyncExecutor::Handle AsyncExecutor::postEvent(const std::string& name, std::vector<Value> args, std::shared_ptr<void> context) {
     Handle h = nextHandle_++;
-    post([this, h, name, args = std::move(args)]() mutable {
-        queueEvent(name, std::move(args), h);
+    post([this, h, name, args = std::move(args), context = std::move(context)]() mutable {
+        queueEvent(name, std::move(args), h, context);
     });
     return h;
 }
 
-bool AsyncExecutor::queueEvent(const std::string& name, std::vector<Value> args, Handle handle) {
+bool AsyncExecutor::queueEvent(const std::string& name, std::vector<Value> args, Handle handle, const std::shared_ptr<void>& context) {
     std::string error;
-    if (exec_.postEvent(name, std::move(args), &error, handle)) return true;
+    if (exec_.postEvent(name, std::move(args), &error, handle, context)) return true;
     if (cb_.completed) {
         Executor::Completion completion;
         completion.handle = handle;
+        completion.context = context;
         completion.name = name;
         completion.result.state = TaskState::Failed;
         completion.result.error = std::move(error);
@@ -277,28 +320,36 @@ bool AsyncExecutor::queueEvent(const std::string& name, std::vector<Value> args,
     return false;
 }
 
-void AsyncExecutor::configureEventTimer(const std::string& name, Clock::duration interval, bool repeat) {
+void AsyncExecutor::removeContext(std::shared_ptr<void> context) {
+    if (!context) return;
+    post([this, context = std::move(context)] {
+        std::erase_if(eventTimers_, [&](const auto& item) { return item.first.second == context; });
+        exec_.abortContext(context);
+    });
+}
+
+void AsyncExecutor::configureEventTimer(const std::string& name, Clock::duration interval, bool repeat, std::shared_ptr<void> context) {
     if (interval < Clock::duration::zero()) throw std::invalid_argument("Event timer interval cannot be negative.");
-    post([this, name, interval, repeat] {
-        auto& timer = eventTimers_[name];
+    post([this, name, interval, repeat, context] {
+        auto& timer = eventTimers_[{name, context}];
         timer.interval = interval;
         timer.repeat = repeat;
         if (timer.deadline) timer.deadline = Clock::now() + interval;
     });
 }
 
-void AsyncExecutor::startEventTimer(const std::string& name, bool restart) {
-    post([this, name, restart] {
-        const auto found = eventTimers_.find(name);
+void AsyncExecutor::startEventTimer(const std::string& name, bool restart, std::shared_ptr<void> context) {
+    post([this, name, restart, context] {
+        const auto found = eventTimers_.find({name, context});
         if (found == eventTimers_.end()) return;
         auto& timer = found->second;
         if (restart || !timer.deadline) timer.deadline = Clock::now() + timer.interval;
     });
 }
 
-void AsyncExecutor::stopEventTimer(const std::string& name) {
-    post([this, name] {
-        if (const auto found = eventTimers_.find(name); found != eventTimers_.end()) found->second.deadline.reset();
+void AsyncExecutor::stopEventTimer(const std::string& name, std::shared_ptr<void> context) {
+    post([this, name, context] {
+        if (const auto found = eventTimers_.find({name, context}); found != eventTimers_.end()) found->second.deadline.reset();
     });
 }
 
@@ -331,7 +382,7 @@ void AsyncExecutor::dispatchEventTimers(Clock::time_point now) {
         }
         idle_ = false;
         timer.pending = nextHandle_++;
-        if (!queueEvent(name, {}, timer.pending)) {
+        if (!queueEvent(name.first, {}, timer.pending, name.second)) {
             timer.pending = 0;
             timer.deadline.reset();
         }

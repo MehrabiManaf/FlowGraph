@@ -49,6 +49,9 @@ public:
     // What its graph is (an event graph, a function's), as it was when last shown.
     fg::GraphKind kindOfGraph() const { return kind_; }
     const fg::Registry& registry() const { return doc_.registry(); }
+    const core::Document::Choices* literalChoices(const std::string& type, const std::string& pin) const {
+        return doc_.literalChoices ? doc_.literalChoices(type, pin) : nullptr;
+    }
 
     // The node a paused run is at (0: none), shown so; a node with a breakpoint.
     fg::NodeId debugNode() const { return debugNode_; }
@@ -181,6 +184,7 @@ private:
     std::string graph_;
     fg::GraphKind kind_ = fg::GraphKind::Event;
     core::GraphEdits edits_;
+    std::shared_ptr<int> pickerLifetime_ = std::make_shared<int>();
     std::unordered_map<fg::NodeId, NodeView*> nodes_;
     glw::Animation entrance_{[this] { invalidatePaint(); }};
     void finishEntrance();

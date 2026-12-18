@@ -1,0 +1,474 @@
+{
+  "format": "flowgraph-project",
+  "version": 2,
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Component workspace",
+    "variables": [],
+    "graphs": [
+      {
+        "name": "EventGraph",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Clear.Clicked",
+            "x": 0,
+            "y": 0,
+            "defaults": {}
+          },
+          {
+            "id": 2,
+            "def": "hostvar:Embedded",
+            "x": 40,
+            "y": 150,
+            "defaults": {}
+          },
+          {
+            "id": 3,
+            "def": "m:FormUserControl.Send Message",
+            "x": 410,
+            "y": 0,
+            "defaults": {
+              "Message": "clear"
+            }
+          },
+          {
+            "id": 4,
+            "def": "event:Dialog.Clicked",
+            "x": 0,
+            "y": 340,
+            "defaults": {}
+          },
+          {
+            "id": 5,
+            "def": "form.dialog.custom",
+            "x": 410,
+            "y": 340,
+            "defaults": {
+              "Form": "form:F2"
+            }
+          },
+          {
+            "id": 6,
+            "def": "event:Window.Clicked",
+            "x": 0,
+            "y": 600,
+            "defaults": {}
+          },
+          {
+            "id": 7,
+            "def": "form.open",
+            "x": 410,
+            "y": 600,
+            "defaults": {
+              "Form": "form:F2"
+            }
+          },
+          {
+            "id": 8,
+            "def": "event:Embedded.Message",
+            "x": 0,
+            "y": 880,
+            "defaults": {}
+          },
+          {
+            "id": 9,
+            "def": "hostvar:Report",
+            "x": 50,
+            "y": 1050,
+            "defaults": {}
+          },
+          {
+            "id": 10,
+            "def": "m:FormStatusBar.Show Message",
+            "x": 410,
+            "y": 880,
+            "defaults": {
+              "Milliseconds": 2000
+            }
+          },
+          {
+            "id": 11,
+            "def": "event:Form.Message",
+            "x": 0,
+            "y": 1250,
+            "defaults": {}
+          },
+          {
+            "id": 12,
+            "def": "form.notification",
+            "x": 410,
+            "y": 1250,
+            "defaults": {
+              "Milliseconds": 2000
+            }
+          },
+          {
+            "id": 13,
+            "def": "form.notification",
+            "x": 780,
+            "y": 340,
+            "defaults": {
+              "Message": "Accepted",
+              "Milliseconds": 1400
+            }
+          },
+          {
+            "id": 14,
+            "def": "form.notification",
+            "x": 780,
+            "y": 490,
+            "defaults": {
+              "Message": "Cancelled",
+              "Milliseconds": 1400
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Then"
+            ],
+            "to": [
+              5,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              6,
+              "Then"
+            ],
+            "to": [
+              7,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              8,
+              "Then"
+            ],
+            "to": [
+              10,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              8,
+              "Message"
+            ],
+            "to": [
+              10,
+              "Text"
+            ]
+          },
+          {
+            "from": [
+              9,
+              "Value"
+            ],
+            "to": [
+              10,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              11,
+              "Then"
+            ],
+            "to": [
+              12,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              11,
+              "Message"
+            ],
+            "to": [
+              12,
+              "Message"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Accepted"
+            ],
+            "to": [
+              13,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Cancelled"
+            ],
+            "to": [
+              14,
+              "In"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "EventGraph_2",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:F2/Board.Pressed",
+            "x": 0,
+            "y": 0,
+            "defaults": {}
+          },
+          {
+            "id": 2,
+            "def": "hostvar:F2/Board",
+            "x": 80,
+            "y": 180,
+            "defaults": {}
+          },
+          {
+            "id": 3,
+            "def": "m:FormCanvas.Draw Circle",
+            "x": 420,
+            "y": 0,
+            "defaults": {
+              "Key": "Selection",
+              "Radius": 10.0,
+              "Color": "#20BB9E"
+            }
+          },
+          {
+            "id": 4,
+            "def": "event:F2/Report.Clicked",
+            "x": 0,
+            "y": 370,
+            "defaults": {}
+          },
+          {
+            "id": 5,
+            "def": "form.send-to-parent",
+            "x": 420,
+            "y": 370,
+            "defaults": {
+              "Message": "Selection received"
+            }
+          },
+          {
+            "id": 6,
+            "def": "event:F2/Form.Message",
+            "x": 0,
+            "y": 580,
+            "defaults": {}
+          },
+          {
+            "id": 7,
+            "def": "m:FormCanvas.Clear",
+            "x": 420,
+            "y": 580,
+            "defaults": {}
+          },
+          {
+            "id": 8,
+            "def": "hostvar:F2/Board",
+            "x": 80,
+            "y": 730,
+            "defaults": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "X"
+            ],
+            "to": [
+              3,
+              "X"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "Y"
+            ],
+            "to": [
+              3,
+              "Y"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Then"
+            ],
+            "to": [
+              5,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              6,
+              "Then"
+            ],
+            "to": [
+              7,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              8,
+              "Value"
+            ],
+            "to": [
+              7,
+              "Target"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "startup": "F1",
+  "nextId": 3,
+  "forms": [
+    {
+      "format": "flowgraph-form",
+      "version": 3,
+      "layout": {
+        "kind": "vertical",
+        "items": [
+          {
+            "id": "Tools",
+            "title": "Tools",
+            "layout": {
+              "kind": "horizontal",
+              "items": [
+                {
+                  "id": "Clear",
+                  "type": "Button",
+                  "title": "Clear point",
+                  "properties": {}
+                },
+                {
+                  "id": "Dialog",
+                  "type": "Button",
+                  "title": "Open dialog",
+                  "properties": {}
+                },
+                {
+                  "id": "Window",
+                  "type": "Button",
+                  "title": "Open window",
+                  "properties": {}
+                }
+              ]
+            },
+            "placement": {
+              "height": "preferred"
+            }
+          },
+          {
+            "id": "Embedded",
+            "type": "UserControl",
+            "title": "Point selector",
+            "properties": {
+              "source": "form:F2"
+            }
+          },
+          {
+            "id": "Report",
+            "type": "StatusBar",
+            "title": "Click a point in the embedded canvas",
+            "properties": {}
+          }
+        ],
+        "spacing": 10
+      },
+      "id": "F1",
+      "name": "Component workspace"
+    },
+    {
+      "format": "flowgraph-form",
+      "version": 3,
+      "layout": {
+        "kind": "vertical",
+        "items": [
+          {
+            "id": "Prompt",
+            "type": "Label",
+            "title": "Click to place a point. Use the wheel to zoom.",
+            "properties": {}
+          },
+          {
+            "id": "Board",
+            "type": "Canvas",
+            "title": "Map",
+            "properties": {}
+          },
+          {
+            "id": "Report",
+            "type": "Button",
+            "title": "Send selection",
+            "properties": {}
+          }
+        ],
+        "spacing": 10
+      },
+      "id": "F2",
+      "name": "Mark a point"
+    }
+  ]
+}

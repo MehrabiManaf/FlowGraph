@@ -42,7 +42,7 @@ int run(const std::vector<std::string>& args, const std::string& plugins) {
         return 0;
     }
     if (args.size() == 2 && args[0] == "--check") {
-        flowgui::checkForm(flowgui::Form::load(args[1], flowgui::standardControls()), args[1], plugins);
+        flowgui::checkProject(flowgui::FormProject::load(args[1], flowgui::standardControls()), args[1], plugins);
         return 0;
     }
     int frames = -1;

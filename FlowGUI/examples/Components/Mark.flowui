@@ -1,0 +1,176 @@
+{
+  "format": "flowgraph-form",
+  "version": 3,
+  "layout": {
+    "kind": "vertical",
+    "items": [
+      {
+        "id": "Prompt",
+        "type": "Label",
+        "title": "Click to place a point. Use the wheel to zoom.",
+        "properties": {}
+      },
+      {
+        "id": "Board",
+        "type": "Canvas",
+        "title": "Map",
+        "properties": {}
+      },
+      {
+        "id": "Report",
+        "type": "Button",
+        "title": "Send selection",
+        "properties": {}
+      }
+    ],
+    "spacing": 10
+  },
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Mark a point",
+    "variables": [],
+    "graphs": [
+      {
+        "name": "EventGraph",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Board.Pressed",
+            "x": 0,
+            "y": 0,
+            "defaults": {}
+          },
+          {
+            "id": 2,
+            "def": "hostvar:Board",
+            "x": 80,
+            "y": 180,
+            "defaults": {}
+          },
+          {
+            "id": 3,
+            "def": "m:FormCanvas.Draw Circle",
+            "x": 420,
+            "y": 0,
+            "defaults": {
+              "Key": "Selection",
+              "Radius": 10.0,
+              "Color": "#20BB9E"
+            }
+          },
+          {
+            "id": 4,
+            "def": "event:Report.Clicked",
+            "x": 0,
+            "y": 370,
+            "defaults": {}
+          },
+          {
+            "id": 5,
+            "def": "form.send-to-parent",
+            "x": 420,
+            "y": 370,
+            "defaults": {
+              "Message": "Selection received"
+            }
+          },
+          {
+            "id": 6,
+            "def": "event:Form.Message",
+            "x": 0,
+            "y": 580,
+            "defaults": {}
+          },
+          {
+            "id": 7,
+            "def": "m:FormCanvas.Clear",
+            "x": 420,
+            "y": 580,
+            "defaults": {}
+          },
+          {
+            "id": 8,
+            "def": "hostvar:Board",
+            "x": 80,
+            "y": 730,
+            "defaults": {}
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "X"
+            ],
+            "to": [
+              3,
+              "X"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "Y"
+            ],
+            "to": [
+              3,
+              "Y"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Then"
+            ],
+            "to": [
+              5,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              6,
+              "Then"
+            ],
+            "to": [
+              7,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              8,
+              "Value"
+            ],
+            "to": [
+              7,
+              "Target"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

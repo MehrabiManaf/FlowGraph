@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "Form.hpp"
+#include <unordered_set>
 #include <GLWidgets/Widgets/TreeView.hpp>
 
 namespace flowgui {
@@ -15,7 +16,7 @@ public:
 
     Inspector(std::function<void(const std::string&)> selected, std::function<void()> remove,
               Destination destination, Drop drop);
-    void refresh(const Form& form, const std::string& selected);
+    void refresh(const Form& form, const std::string& selected, const std::string& filter = {});
     void selectItem(const std::string& id);
     void renameItem(const FormItem& item);
     glw::Size leastSize() const override;
@@ -42,6 +43,8 @@ private:
     Destination destination_;
     Drop drop_;
     std::optional<DropTarget> dropHighlight_;
+    std::unordered_set<std::string> collapsed_;
+    bool filtering_ = false;
     bool updating_ = false;
 };
 }

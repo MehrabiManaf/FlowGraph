@@ -3,7 +3,7 @@
 FlowGUI designs GLWidgets interfaces and runs their event handlers as FlowGraph scripts.
 
 - Open a **FlowGUI Form** in FlowStudio's Project Browser. **Form Designer** edits the form, and **Logic** hosts the FlowGraph graph editor. Drag either tab out of the title bar to float it. Drag the tab back or close its separate window to rejoin the two tabs.
-- **flowgui** runs a saved `.flowui` form. It shares its form loader, control catalog and execution engine with Designer Preview.
+- **flowgui** opens the startup form of a saved `.flowui` project. It shares its form loader, control catalog and execution engine with Designer Preview.
 
 ## Build
 
@@ -23,7 +23,7 @@ build/bin/flowstudio FlowGUI/examples/Dashboard.flowui
 build/bin/flowgui FlowGUI/examples/Dashboard.flowui
 ```
 
-Choose **FlowGUI Form** in the Project Browser or **File → New Form** in the Designer to start with an empty Vertical Layout. Drag a control or layout from **Palette** onto the canvas or into **Inspector**. To move an existing item, drag it from either view. In Inspector, aim at the middle of a layout row to place the item inside, or at a row edge to place it before or after that row. Dropping into a grid uses the first available cell that fits the item. Drop on another item in the same grid to swap compatible cells. Select an item in **Inspector** or on the canvas to edit its **Property** and **Value** columns in **Details**.
+Choose **FlowGUI Form** in the Project Browser or **File → New Project** in the Designer to start with an empty Vertical Layout. Drag a control or layout from **Palette** onto the canvas or into **Inspector**. To move an existing item, drag it from either view. In Inspector, aim at the middle of a layout row to place the item inside, or at a row edge to place it before or after that row. Dropping into a grid uses the first available cell that fits the item. Drop on another item in the same grid to swap compatible cells. Select an item in **Inspector** or on the canvas to edit its **Property** and **Value** columns in **Details**.
 
 Select **Root Layout** and open **Details → Form theme** to choose **Colors** and **Style** independently. **Inherit** uses the host setting when the window opens. Preview and the standalone runner apply the saved appearance to the form. The design canvas keeps FlowStudio's theme.
 
@@ -52,7 +52,7 @@ Choose **Automatic** to release a single dimension. **Reset size** restores both
 
 The **Grid Rows** and **Grid Columns** sections show each track's sizing and weight side by side. **Automatic** fits tracks whose items stay at their content size and grows tracks with expanding content. **Fit to Content** reserves the preferred content size when room permits. **Weighted** divides the space left after reserving content-sized tracks and gaps. Weights 1 and 3 produce one quarter and three quarters of that space when both tracks can meet their minimum sizes. A track that hits its minimum is held there and the other weighted tracks share the remaining space. For a grid, set weights on rows and columns. A fixed track can limit the visible size of its contents.
 
-Select a button and choose **Edit Logic** on the **Clicked** row under **Events** to open its event graph. **File → Save** saves the form and its graph together. Press **F5** in either workspace to open or raise the current document's single Preview window. Designer attaches its debugger to Preview automatically. Set a breakpoint with **F9**, trigger the event in Preview, and use **F5** to continue or the **Debug** menu to step. Closing Preview or changing the form or graph ends the debug session. The standalone `flowgui` runner executes the form independently. Press **Refresh** twice in the dashboard to alternate the example chart data.
+Select a button and choose **Edit Logic** on the **Clicked** row under **Events**. All forms share one **Logic** workspace. Create a variable or function once and use it from any form's event. Switching Designer tabs keeps the graph, watches and breakpoints open. **File → Save** stores the application and all its forms together. Press **F5** to launch the startup form with the debugger attached. Use **Form → Preview Current Form** to start from a different form. Set a breakpoint with **F9**, trigger the event in Preview, and use **F5** to continue or the **Debug** menu to step. The same debugger follows events in embedded forms, dialogs and other project windows. The standalone `flowgui` runner executes the application independently.
 
 The Designer toolbar has commands to create, open, save, and preview a form, select the root layout, and delete the selected item. Select the root layout and use **Details → Timers → +** to add a named timer. Set its interval in milliseconds, choose **Repeat** for periodic work, and select **Start on open** to start automatically. Use **Timeout → Edit Logic** to add its event handler.
 
@@ -75,11 +75,19 @@ Find the following nodes under **UI → Dialogs** in Logic. The calling graph wa
 
 For example, connect a button's **Clicked** event to **Ask Question**, connect **Yes** to **Select Folder Dialog**, then connect **Selected** to a label's **Set Text** using **Path** as its text.
 
+## Find a control or property
+
+Each search field filters its own panel. Clear the field with Escape or the × button.
+
+- **Palette** groups controls by purpose. Find a control by its English or translated name, or search for a whole category such as **Indicators**. The old names **Search Field** and **Stacked Widget** lead to **Line Edit** and **Tab View**.
+- **Inspector** matches names, IDs, titles and types and keeps the ancestors of matching items visible. Clear the filter to return to the previous tree.
+- **Details** matches property and event names. Matching sections open temporarily, even when nested or under **Advanced**. The filter stays active when selecting another control.
+
 ## Configure controls and handle events
 
-Drag **Collapsible Panel** from **Palette → Layouts** and place controls in its content layout. Set **Title** and **Initially expanded** in Details. In Logic, use **Set Title**, **Is Expanded**, **Set Expanded** or the **Toggled** event.
+Drag **Collapsible Panel** from **Palette → Containers** and place controls in its content layout. Set **Title** and **Initially expanded** in Details. In Logic, use **Set Title**, **Is Expanded**, **Set Expanded** or the **Toggled** event.
 
-Drag **Scroll Area** from **Palette → Layouts** onto the canvas or into Inspector. Its content starts with a vertical layout and can hold controls and nested layouts. In Details, change its layout, spacing and margins. Under **Scrollbars**, set each axis to **As needed**, **Always** or **Never**. Vertical scrolling is on by default when the content exceeds the viewport.
+Drag **Scroll Area** from **Palette → Containers** onto the canvas or into Inspector. Its content starts with a vertical layout and can hold controls and nested layouts. In Details, change its layout, spacing and margins. Under **Scrollbars**, set each axis to **As needed**, **Always** or **Never**. Vertical scrolling is on by default when the content exceeds the viewport.
 
 Try [Trail Journal](examples/TrailJournal.flowui) to see these controls together. Press **F5**, drag the distance slider and switch between **Day** and **Night**. In Logic, follow the slider's **Value Changed** event to **Set Value** on the progress bar. Each radio button supplies its own image bytes. The example runs without external files.
 
@@ -93,19 +101,23 @@ Open `examples/ControlDashboard.flowui` in Designer. It uses a fixed toolbar row
 - **Spin Box** accepts numbers with an initial value, range, step size and decimal precision. Logic can use `Get Value` and `Set Value`. `Value Changed` fires on user input.
 - **Progress Bar** shows a value between Minimum and Maximum. Use **Show percentage** to toggle its label. Logic can change the range or value, read the endpoints, or get the percentage from 0 to 100.
 - **Slider** supports horizontal and vertical input. Set **Step** to zero for continuous dragging. Arrow keys move one step, Page Up and Page Down move ten, and Home and End jump to the limits. The wheel adjusts a focused slider. Only user changes fire **Value Changed**.
-- **Image** stores the selected PNG, JPEG or SVG in the form. **Fit** keeps the whole picture visible, **Cover** crops it to fill the available area, **Stretch** scales both axes independently and **Original size** uses the source dimensions. **Advanced** controls how the image is aligned in the available space. Use **Load Image** for a path on the running computer or **Set Image** for encoded file bytes. Both return whether the change succeeded and preserve the previous image on failure. **Clear Image**, **Has Image**, **Get Image Width** and **Get Image Height** operate on the current picture. The input limit is 32 MiB, with at most 8192 pixels per dimension and 33,554,432 pixels total.
+- **Image View** stores the selected PNG, JPEG or SVG in the form. **Fit** keeps the whole picture visible, **Cover** crops it to fill the available area, **Stretch** scales both axes independently and **Original size** uses the source dimensions. **Advanced** controls how the image is aligned in the available space. Use **Load Image** for a path on the running computer, **Set Image** for an Image, or **Set Image Bytes** for encoded file bytes. These return whether the change succeeded and preserve the previous image on failure. **Clear Image**, **Has Image**, **Get Image Width** and **Get Image Height** operate on the current picture. Use **Get Image** to pass the current encoded source to another control. The display input limit is 32 MiB, with at most 8192 pixels per dimension and 33,554,432 pixels total.
 - **Radio Button** selects one option at a time. With an empty **Group name**, options in the same layout share one choice, including across cells in a grid. Use a shared name to link options across layouts within the same form. Selecting a different option fires **Selected** on that option. Logic can use **Is Checked**, **Set Checked**, **Set Text** and **Set Enabled**.
 - Under **Layouts**, **Spacer** takes spare room between controls. Give it a fixed size in **Slot** for a precise gap. Its guide appears only in Designer. **Separator** draws a line across the layout. Set **Orientation** to override the automatic direction or change **Thickness**.
 - **Table View** has keyed columns defined in Details. Use `Add Row` or `Set Rows` with text values in column order. Short rows display empty cells. `Get Cell` and `Set Cell` take a zero-based row number and a column key. Enable **Editable cells** in Details to receive `Cell Edited` events.
-- **Tab View** is in **Palette → Layouts**. Use **+** in Details → Pages to add pages, then drop controls and layouts onto each page or its Inspector entry. Click a tab to switch pages while designing. Choose **Initial tab** for runtime and use `Get Active Tab` or `Set Active Tab` with the page's ID in Logic.
+- **Tab View** is in **Palette → Containers**. Use **+** in Details → Pages to add pages, then drop controls and layouts onto each page or its Inspector entry. Click a tab to switch pages while designing. Choose **Initial tab** for runtime and use `Get Active Tab` or `Set Active Tab` with the page's ID in Logic.
 - **Text Edit** accepts multiple lines and supports read-only mode and line numbers. Use `Append Line` for a log, or `Get Text` and `Set Text` for editable content.
 - **List View** displays keyed items. Define initial items in Details or populate the list with `Set Items` and `Add Item`. Selection and activation report the item's key and text.
 - **Tree View** displays keyed nodes with optional parents. Set the initial tree in Details or use `Add Node` in Logic. Supply an existing parent key for a child or leave it empty for a root. `Remove Node` removes the branch. Logic can expand a node or select it by key.
 - **Menu Bar** is available in **Palette → Controls**. Use the menu bar's **+** button on the canvas to add a menu. Open a menu to add actions, submenus and separators, or click an item to edit its text. **Details → Menus** also exposes action keys and their enabled and checked states. **Details → Appearance → Show in title bar** moves the selected menu bar to the title bar in Preview and in the standalone form. **Action Triggered** reports the unique action key and checked state. Logic can use **Set Action Enabled** and **Set Action Checked**.
 - **Layouts** have adjustable spacing. In Grid, **Fixed** reserves an exact track size in logical pixels, and **Row span** and **Column span** join vacant cells. Stack layouts can align their children as a group when there is unused space. An item or nested layout can be shown or hidden from Logic.
-- **Dock Widget** is available in **Palette → Layouts**. Drop it on any of the four highlighted sides of a layout. Drag its tab or its Inspector entry to move it, or drop a dock inside an existing one to create a nested dock. Set its title, initial side, share, visibility and whether it can be closed in Details. Dock panels can float and re-dock during Preview and in the standalone form. Logic can show or hide the panel with **Set Visible**, select it with **Activate**, and change its title with **Set Title**.
+- **Dock Widget** is available in **Palette → Containers**. Drop it on any of the four highlighted sides of a layout. Drag its tab or its Inspector entry to move it, or drop a dock inside an existing one to create a nested dock. Set its title, initial side, share, visibility and whether it can be closed in Details. Dock panels can float and re-dock during Preview and in the standalone form. Logic can show or hide the panel with **Set Visible**, select it with **Activate**, and change its title with **Set Title**.
 
 In Logic, drag a typed reference from **My Script → Form Controls** onto the graph or directly onto a compatible **Target** pin. Drag a wire from the reference to find operations for that type. References are provided by the form and cannot be assigned to. Pass them to a script function to reuse the same logic with different controls. Changing a control's display name preserves its connections. Existing form files containing per-control calls continue to run.
+
+### Share an image between Logic, plugins and forms
+
+In either Flow Script or Form Logic, connect a file’s **Read Bytes** output to **Image → From Bytes**. The result is an immutable **Image** whose encoded data can be shared by multiple nodes. **Get Format** reports a hint from the file header, **Get Byte Count** gives the encoded size, and **Get Bytes** returns the original bytes. C++ plugins can use `std::shared_ptr<fg::Image>` from `<FlowGraph/Image.hpp>` without linking a GUI toolkit. A format hint does not validate the file. **Image View → Set Image** performs decoding and reports success.
 
 ## Work with charts
 
@@ -132,6 +144,8 @@ Pie and TreeMap both support color changes, branch removal, and clearing their d
 
 In a chart's **Details → Appearance**, set the title above or below the plot and align it to Start, Center or End. The legend can appear above, below or beside the plot. On a side legend, Start and End align the list to the top and bottom.
 
+In Details, click the swatch beside a color field to pick a color. You can still type a hex code, clear the field for automatic color, or enter a palette reference such as `theme:0` where supported. In Logic, click the swatch beside an unconnected string input named `Color`. To recolor a comment, right-click its header and choose **Comment Color...**.
+
 **Theme Color** and **Random Theme Color** return an RGB value as `#RRGGBB`, ready to connect to any Color input that accepts that format. Theme Color takes a zero-based index and wraps at the end of the active palette. Random Theme Color chooses a palette entry each time it is evaluated. A returned RGB value is fixed. Evaluate the node again after a theme change to get a color from the new palette.
 
 For Bar Chart, enter quoted category names separated by commas in Details. Bar layout can be grouped, stacked or percent, with horizontal or vertical bars. Line Chart offers numeric or time X values, fitted or manual Y ranges, a live view window, and a second axis. Configure its rendering mode, markers and initial values under **Series**.
@@ -139,6 +153,44 @@ For Bar Chart, enter quoted category names separated by commas in Details. Bar l
 Use the **Icon** picker in Details to give a Button, menu action, or submenu an SVG icon. The selected SVG is included in the form file. Use the **+** in a menu's Details heading to add an action, separator, or submenu.
 
 Press Enter to commit a changed series or slice key. Keep keys stable when changing labels or updating data from Logic.
+
+## Build a desktop dashboard
+
+Open [Signal Desk](examples/SignalDesk.flowui) and press **F5**. Drag the slider to change the gauge and append samples. Use **View → History**, the **History** toolbar button or the search field’s context menu to switch pages. All three invoke the same action.
+
+- Enable **Search mode** on **Line Edit** for a magnifier and a clear button. The control raises **Text Changed** while typing or clearing, and **Submitted** on Enter. Use **Get Text**, **Set Text**, **Clear** and **Focus** from Logic. Programmatic changes are silent.
+- **Splitter** starts with two independent panes. Add more with **+** under **Panes**. Drag a divider in Designer to save the proportions, or specify relative weights. Double-click to split the adjacent pair equally. In Logic, **Set Pane Share** takes a zero-based pane index and a percentage. **Resized** fires when the user finishes changing the split.
+- **Group Box** frames a nested layout. Turn off **Show title** for a plain frame. **Overlay** puts its children in the same area in Inspector order. The last child appears on top. Adjust each child’s Slot alignment, margins and size to position it.
+- Turn off **Show tabs** on **Tab View** for a stacked widget. Designer keeps its tabs for editing. Select an initial page and use **Set Active Tab** with a page ID to switch at runtime. The other pages keep their state.
+- **Root Layout → Actions → +** defines a shared action with text, an embedded SVG icon, enabled and checked state, and a **Triggered** event. Choose it in the **Action** list of a menu or toolbar entry. Local entries still send **Action Triggered** to their own bar. Shared entries run the shared handler once.
+- **Toolbar** accepts actions and separators. Use **Vertical** and **Show text** to control presentation. After creating shared actions, select a control and enable any of them under **Context Menu** to open them on right-click.
+- **Status Bar** shows its **Idle text** between temporary messages. **Show Message** uses milliseconds, with zero keeping the message until **Clear Message**. The **Show Notification** node displays a nonblocking message over the form. A new message replaces the previous one and an empty message clears it.
+
+## Edit values and plot samples
+
+- **Date Edit** and **Time Edit** use year/month/day and 24-hour hour/minute/second fields. Changing the year or month adjusts the last valid day, including leap years. **Set Date** and **Set Time** reject invalid values. The user events return each part as an integer. Disable **Show seconds** to display hours and minutes only.
+- **Color Picker** opens a color wheel with RGB, HSV, hex entry and theme swatches. Click the original color to restore it, **Apply** to save your choice or **Cancel** to discard. Turn off **Show hex code** to display just the swatch. Its **Color Changed** event and **Get Color** return `#RRGGBB`, the same format used by **Set Color** and **Theme Color**.
+- **Gauge** displays a value with configurable limits, sweep, thickness, unit and needle. Under **Advanced**, disable **Automatic start angle** to set the starting angle in clockwise degrees from the right. Multiple value writes before the UI catches up are combined, and a read observes preceding writes. **Sparkline** keeps a compact line or column history. **Append Value** respects its point limit. Zero keeps the entire history.
+- **Scatter Chart** and **Histogram** use keyed series. Leave the key blank for the first series. Appending to a new key adds a series. Scatter’s initial values use sequential X coordinates starting at zero. Use **Set Points**, **Append Point** or **Append Bubble** for explicit coordinates. Histograms support automatic bins, percentages, cumulative counts, mean and quantile queries.
+- **Heat Map** accepts row names and values ordered one column at a time. **Append Column** adds a sample across the rows. **Set Cell** changes a single existing cell. When history is capped, column indices still count from the first column ever added. Use **Get First Column** to find the oldest one still available.
+
+## Compose forms
+
+Open [Ticket Desks](examples/TicketDesks.flowui) and press **F5**. Issue a ticket, open another desk and issue one there. The desks show their own last ticket, while the numbers follow one sequence. Set a breakpoint in **NextTicket** and watch **Count** as you switch between windows.
+
+Open [Workspace](examples/Components/Workspace.flowui) and press **F5**. Click the grid to place a point, then click **Send selection** to update the parent's status bar. **Clear point** sends a message back to the embedded form. Open the same form as a dialog or a second window with the other two buttons.
+
+1. In **Project → Forms**, use **+** to create a form, or choose **File → Import Form**. Click a row to open a Designer tab. Right-click it to rename, duplicate, export, delete or choose the startup form. The star marks the form opened by **F5** and `flowgui`.
+2. Drag a form from Project onto a layout or the Inspector. Designer renders its controls without starting scripts or timers. Select the embedded form and use **Details → Form** to change the definition it uses. Each running copy has its own controls and timers. All copies share application variables. An event addresses controls in its own copy first. For another form, it addresses the most recently opened live copy.
+3. Handle **Form → Message** in the child to receive text from **Send Message** on the embedded target. **Send to Parent** triggers the target's **Message** event. **Exit** stops that instance and reports its code through **Exited**.
+4. Choose a form on the **Form** input of **Open Form** or **Show Custom Dialog**. Child windows send messages to **Form → Message** in the parent. A dialog waits for **Accepted** or **Cancelled**. The dialog graph can call **Exit** with code zero to accept and any other code to cancel.
+5. **Save** writes a single application script and the form layouts into one `.flowui` file. Export includes the shared script and the forms required by that script or the selected layout. Import remaps form references and renames conflicting variables, functions and types. External plugins and any files opened explicitly by scripts still need to be deployed. Run `flowgui --check MyProject.flowui` to validate the application and catch circular embedding.
+
+**Canvas** provides a zoomable drawing surface. **Pressed** and **Context Requested** give coordinates in canvas space. Use **Draw Line**, **Draw Rectangle** and **Draw Circle** with a key and a color such as `#21B49F`. Reusing a key updates the existing shape. **Remove Shape** deletes one key, **Clear** removes all shapes and **Reset View** restores the original zoom and position.
+
+### Distribute controls with a plugin
+
+Put reusable forms in a sibling folder with the plugin's file stem and the suffix `.controls`. For example, put `FileSystem.controls/Picker.flowui` next to `FileSystem.dll`. Once FlowGraph loads the plugin, the **Plugin controls** section of the Palette lists these forms. Dropping one records a link such as `plugin:FileSystem/Picker.flowui`. Install the plugin and its controls folder together on the target machine. These controls use the same form layout and message interface as other user controls and can call plugin nodes from Logic.
 
 ## Read a file with a FlowGraph plugin
 

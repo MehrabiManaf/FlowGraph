@@ -6,10 +6,20 @@
 #include <FlowGraph/Encoding.hpp>
 #include <GLWidgets/Widgets/ProgressBar.hpp>
 #include <GLWidgets/Widgets/Slider.hpp>
+#include <GLWidgets/Widgets/ColorPicker.hpp>
+#include <GLWidgets/Widgets/Dialog.hpp>
+#include <GLWidgets/Widgets/SearchField.hpp>
+#include <GLWidgets/Widgets/ToolBar.hpp>
+#include <GLWidgets/Widgets/StatusBar.hpp>
 #include <GLWidgets/Widgets/RadioButton.hpp>
 #include <GLWidgets/Widgets/ImageView.hpp>
 #include <GLWidgets/Charts/BarChart.hpp>
 #include <GLWidgets/Charts/LineChart.hpp>
+#include <GLWidgets/Charts/Gauge.hpp>
+#include <GLWidgets/Charts/Sparkline.hpp>
+#include <GLWidgets/Charts/HeatMap.hpp>
+#include <GLWidgets/Charts/HistogramChart.hpp>
+#include <GLWidgets/Charts/ScatterChart.hpp>
 #include <GLWidgets/Charts/PieChart.hpp>
 #include <GLWidgets/Charts/TreeMap.hpp>
 #include <GLWidgets/Text/Font.hpp>
@@ -33,6 +43,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <deque>
+#include <filesystem>
 #include <iostream>
 #include <mutex>
 
@@ -169,8 +180,24 @@ private:
     std::deque<std::function<void()>> updates_;
 };
 
-class FormTestRoot {
+class FormTestRoot : public glw::UiHost {
 public:
+    glw::platform::WindowState windowState() const override { return glw::platform::WindowState::Normal; }
+    void minimizeWindow() override {}
+    void toggleMaximizeWindow() override {}
+    void closeWindow() override {}
+    void startTextInput() override {}
+    void stopTextInput() override {}
+    void setTextInputArea(const glw::Rect&) override {}
+    std::string clipboardText() const override { return {}; }
+    void setClipboardText(const std::string&) override {}
+    glw::UiRoot* openPopup(glw::PopupRequest request) override {
+        popup_.setContent(std::move(request.content));
+        popup_.setSize(popup_.content()->measure({glw::unbounded, glw::unbounded}));
+        popup_.layout();
+        return &popup_;
+    }
+    glw::UiRoot& popup() { return popup_; }
     glw::UiRoot& root() { return root_; }
     void mount(std::unique_ptr<glw::Widget> view) { root_.setContent(std::move(view)); }
 
@@ -180,7 +207,7 @@ private:
     glw::Translator translator_;
     glw::UiContext context_{.fonts = fonts_, .atlas = atlas_, .translator = translator_,
                            .theme = glw::Theme::dark()};
-    glw::UiRoot root_{context_};
+    glw::UiRoot root_{context_, this}, popup_{context_};
 };
 
 void checkSlotSizing() {
@@ -1317,6 +1344,367 @@ void checkEventsHistory(const std::string& path) {
     tick();
 }
 
+void checkApplicationLogic() {
+    using namespace flowgui;
+    auto model = FormProject::blank();
+    auto part = Form::blank();
+    part.logic.name = "Part";
+    part.root.items = {{.id = "Tap", .title = "Tap", .content = Control{"Button"}}};
+    const auto child = model.add(part);
+    auto& main = model.forms.at(model.startup);
+    main.root.items = {
+        {.id = "Tap", .title = "Main", .content = Control{"Button"}},
+        {.id = "First", .content = Control{"UserControl", fg::Json::object()}},
+        {.id = "Second", .content = Control{"UserControl", fg::Json::object()}}
+    };
+    for (const auto* key : {"First", "Second"}) main.find(key)->control()->properties.set("source", "form:" + child);
+    model.logic.variables.push_back({"Count", "int", 0});
+    auto& fn = model.logic.addFunction("Increase");
+    const auto entry = fn.nodes.front().id;
+    const auto step = fn.addNode("math.increment").id;
+    auto& count = fn.addNode("var.get");
+    count.props = {{"scope", "global"}, {"name", "Count"}};
+    fn.connections = {{entry, "Then", step, "In"}, {step, "Then", fn.nodes[1].id, "In"}};
+    fn.connections.push_back({count.id, "Value", step, "Value"});
+    auto& g = model.logic.addEventGraph();
+    const auto handler = [&](const std::string& key) {
+        auto ev = g.addNode("event:" + key + ".Clicked").id;
+        auto& call = g.addNode("func.call");
+        call.props["function"] = "Increase";
+        const auto callId = call.id;
+        auto target = g.addNode("hostvar:" + key).id;
+        auto& set = g.addNode("m:FormButton.Set Text");
+        set.defaults["Text"] = "Updated";
+        g.connections.push_back({ev, "Then", callId, "In"});
+        g.connections.push_back({callId, "Then", set.id, "In"});
+        g.connections.push_back({target, "Value", set.id, "Target"});
+    };
+    handler("Tap");
+    handler(formKey(child, "Tap"));
+    // Reach the main form's button from the child handler as well.
+    const auto afterChild = g.nodes.back().id;
+    const auto mainButton = g.addNode("hostvar:Tap").id;
+    auto& report = g.addNode("m:FormButton.Set Text");
+    report.defaults["Text"] = "From child";
+    g.connections.push_back({afterChild, "Then", report.id, "In"});
+    g.connections.push_back({mainButton, "Value", report.id, "Target"});
+    model.save("AppLogic.flowui");
+    auto project = std::make_shared<FormProject>(FormProject::load("AppLogic.flowui", standardControls()));
+    check(project->logic.variables.size() == 1 && project->logic.graphs.size() == 2 &&
+          project->forms.at(child).logic.graphs.empty(), "expected one project script");
+    checkProject(*project, {}, {});
+    auto imported = *project;
+    imported.import(*project);
+    checkProject(imported, {}, {});
+    check(imported.logic.variables.size() == 2 && imported.logic.graphs.size() == 4, "import lost graphs or variables");
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> weak;
+    auto view = makeProjectView(project, {}, {}, queue.dispatcher(), &weak);
+    auto worker = weak.lock();
+    check(bool(worker), "missing application executor");
+    auto& root = dynamic_cast<glw::Button&>(*view->children()[0]);
+    auto& left = dynamic_cast<glw::Button&>(*view->children()[1]->children()[0]->children()[0]);
+    auto& right = dynamic_cast<glw::Button&>(*view->children()[2]->children()[0]->children()[0]);
+    auto& debugger = worker->debugger();
+    debugger.setBreakpoint("Increase", step, true);
+    worker->inspect([&](auto& ex) { ex.instance().setDebugHooks(&debugger); });
+    left.click();
+    root.click();
+    const auto paused = [&](int expected) {
+        fg::AsyncExecutor::Handle handle = 0;
+        for (int i = 0; i < 100 && !handle; ++i) {
+            worker->inspect([&](fg::Executor& ex) {
+                for (auto h : {1u, 2u}) {
+                    if (auto task = ex.task(h); task && task->state() == fg::TaskState::Paused &&
+                        task->currentGraph() == "Increase" && task->currentNode() == step &&
+                        ex.instance().getVariable("Count").toInt() == expected) handle = h;
+                }
+            });
+        }
+        check(handle != 0, "same function breakpoint must inspect the shared variable for both forms");
+        worker->resume(handle);
+    };
+    paused(0);
+    paused(1);
+    check(worker->waitIdle(5000), "application did not resume");
+    queue.applyNext();
+    queue.applyNext();
+    check(root.text().source == "From child", "child event could not update a control in another form");
+    queue.applyNext();
+    check(left.text().source == "Updated" && root.text().source == "Updated" && right.text().source == "Tap",
+          "same-ID controls or separate instances were mixed up");
+    int64_t result = 0;
+    worker->inspect([&](auto& ex) { result = ex.instance().getVariable("Count").toInt(); });
+    check(result == 2, "variable was not shared");
+}
+
+void checkFormComposition(const std::string& plugins) {
+    using namespace flowgui;
+    namespace fs = std::filesystem;
+    auto child = Form::blank();
+    child.root.items = {{.id = "Send", .title = "Send", .content = Control{"Button"}}};
+    auto& sendGraph = child.logic.addEventGraph();
+    const auto clicked = sendGraph.addNode("event:Send.Clicked").id;
+    const auto send = sendGraph.addNode("form.send-to-parent").id;
+    sendGraph.nodes.back().defaults["Message"] = "Selection";
+    sendGraph.connections = {{clicked, "Then", send, "In"}};
+    fs::create_directories("Components");
+    child.save("Components/Child.flowui");
+
+    auto parent = Form::blank();
+    parent.root.items = {
+        {.id = "Child", .content = Control{"UserControl", fg::Json::parse(R"({"source":"Child.flowui"})")}},
+        {.id = "Result", .title = "Waiting", .content = Control{"Label"}}
+    };
+    auto& graph = parent.logic.addEventGraph();
+    const auto event = graph.addNode("event:Child.Message").id;
+    const auto target = graph.addNode("hostvar:Result").id;
+    const auto set = graph.addNode("m:FormLabel.Set Text").id;
+    graph.connections = {{event, "Then", set, "In"}, {target, "Value", set, "Target"}, {event, "Message", set, "Text"}};
+    const std::string path = "Components/Parent.flowui";
+    parent.save(path);
+    const auto restored = Form::load(path, standardControls());
+    checkForm(restored, path, {});
+    {
+        UiQueue queue;
+        FormTestRoot ui;
+        auto view = makeFormView(restored, path, {}, queue.dispatcher());
+        auto& embedded = *view->children()[0]->children()[0];
+        dynamic_cast<glw::Button&>(*embedded.children()[0]).click();
+        queue.applyNext();
+        queue.applyNext();
+        check(dynamic_cast<glw::Label&>(*view->children()[1]).text().source == "Selection",
+              "the child message must reach the parent graph");
+    }
+
+    // Import copies both the embedded definition and graph references into a single file.
+    auto project = FormProject::load(path, standardControls());
+    check(project.forms.size() == 2, "legacy child was not imported");
+    const auto main = project.startup;
+    auto& root = project.forms.at(main);
+    const auto reference = root.find("Child")->control()->properties["source"].asString();
+    const auto part = reference.substr(5);
+    project.forms.at(part).logic.name = "Reusable";
+    check(project.resolve(reference).logic.name == "Reusable", "rename broke an embedded instance");
+    check(!project.canEmbed(main, main) && !project.canEmbed(part, main), "recursive embedding should be disabled");
+    auto& open = project.logic.graphs.back().addNode("form.open");
+    open.defaults["Form"] = reference;
+    project.save("Packaged.flowui");
+    auto packaged = FormProject::load("Packaged.flowui", standardControls());
+    checkProject(packaged, "Packaged.flowui", {});
+    auto thumb = formThumbnail(packaged, main);
+    check(dynamic_cast<glw::Button&>(*thumb->children()[0]->children()[0]).text().source == "Send",
+          "designer should show the embedded controls");
+    bool blocked = false;
+    try { packaged.erase(part); } catch (const std::runtime_error&) { blocked = true; }
+    check(blocked, "deleting a referenced form must be blocked");
+    auto cyclic = packaged;
+    cyclic.forms.at(part).find("Send")->content = Control{"UserControl", fg::Json::object()};
+    cyclic.forms.at(part).find("Send")->control()->properties.set("source", "form:" + main);
+    blocked = false;
+    try { cyclic.validate(); } catch (const std::runtime_error&) { blocked = true; }
+    check(blocked, "cyclic project accepted");
+    auto dest = FormProject::blank();
+    const auto imported = dest.import(packaged);
+    dest.startup = imported;
+    const auto exported = dest.subset(imported);
+    const auto& importedRoot = exported.forms.at(imported);
+    const auto link = importedRoot.find("Child")->control()->properties["source"].asString();
+    check(exported.forms.size() == 2 && link != reference && exported.resolve(link).logic.name == "Reusable",
+          "import must remap references and export only the selected form and its dependencies");
+    check(exported.logic.graphs.back().nodes.back().defaults.at("Form").str() == link, "graph link not remapped");
+    dest.save("Combined.flowui");
+    check(FormProject::load("Combined.flowui", standardControls()).startup == imported, "wrong startup form after save");
+
+    auto& properties = parent.find("Child")->control()->properties;
+    properties.set("source", fs::absolute("Components/Child.flowui").string());
+    parent.rebaseUserControls({}, path);
+    check(properties["source"].asString() == "Child.flowui", "first save must make a local form reference portable");
+    parent.rebaseUserControls(path, "ParentCopy.flowui");
+    check(properties["source"].asString() == "Components/Child.flowui", "Save As must keep the original child");
+    properties.set("source", "./Parent.flowui");
+    parent.save(path);
+    bool rejected = false;
+    try { checkForm(parent, path, {}); }
+    catch (const std::runtime_error& e) { rejected = std::string_view(e.what()).starts_with("Recursive form reference"); }
+    check(rejected, "recursive user controls must be rejected before execution");
+
+    // Keep the fixture separate from the application's installed plugins.
+    fg::Runtime installed;
+    installed.loadPluginsFrom(plugins);
+    const auto& names = installed.loadedPlugins();
+    const auto provider = std::ranges::find(names, "FileSystem");
+    check(provider != names.end(), "missing FileSystem plugin");
+    const fs::path file(installed.loadedPluginFiles().at(std::size_t(provider - names.begin())));
+    const auto copy = fs::path("PalettePlugins") / file.filename();
+    const auto folder = fs::path(copy).replace_extension(".controls");
+    fs::create_directories(folder);
+    fs::copy_file(file, copy, fs::copy_options::overwrite_existing);
+    child.save((folder / "Child.flowui").string());
+    properties.set("source", "plugin:FileSystem/Child.flowui");
+    parent.rebaseUserControls(path, "ParentCopy.flowui");
+    checkForm(parent, path, "PalettePlugins");
+    packaged.save((folder / "Child.flowui").string());
+    checkForm(parent, path, "PalettePlugins");
+}
+
+void checkDashboardControls() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {
+        {.id = "Date", .content = Control{"DateEdit", fg::Json::parse(R"({"year":2024,"month":2,"day":29})")}},
+        {.id = "Time", .content = Control{"TimeEdit", fg::Json::parse(R"({"hour":23,"minute":59,"second":42})")}},
+        {.id = "Color", .content = Control{"ColorPicker", fg::Json::parse(R"({"color":"#10408F"})")}},
+        {.id = "Meter", .content = Control{"Gauge", fg::Json::parse(R"({"value":71,"unit":"%"})")}},
+        {.id = "Trend", .content = Control{"Sparkline", fg::Json::parse(R"({"capacity":3,"values":[1,2,3,4]})")}},
+        {.id = "Heat", .content = Control{"HeatMap", fg::Json::parse(R"({"categories":["A","B"],"values":[10,20,30]})")}},
+        {.id = "Distribution", .content = Control{"Histogram", fg::Json::parse(R"({"series":[{"id":"Score","values":[1,3,5]}]})")}},
+        {.id = "Points", .content = Control{"ScatterChart", fg::Json::parse(R"({"series":[{"id":"Speed","values":[8,17]}]})")}}
+    };
+    auto& graph = form.logic.addEventGraph();
+    const auto changed = graph.addNode("event:Date.Date Changed").id;
+    const auto target = graph.addNode("hostvar:Time").id;
+    const auto set = graph.addNode("m:FormTimeEdit.Set Time").id;
+    graph.nodes.back().defaults["Hour"] = 8;
+    graph.nodes.back().defaults["Second"] = 0;
+    const auto color = graph.addNode("event:Color.Color Changed").id;
+    const auto meter = graph.addNode("hostvar:Meter").id;
+    const auto gaugeValue = graph.addNode("m:FormGauge.Set Value").id;
+    graph.nodes.back().defaults["Value"] = 86.0;
+    graph.connections = {{changed, "Then", set, "In"}, {target, "Value", set, "Target"}, {changed, "Day", set, "Minute"},
+                         {color, "Then", gaugeValue, "In"}, {meter, "Value", gaugeValue, "Target"}};
+    form.save("Dashboard-roundtrip.flowui");
+    auto restored = Form::load("Dashboard-roundtrip.flowui", standardControls());
+    check(controls::dateEditDayLimit(*restored.find("Date")) == 29, "Designer must allow leap day");
+    UiQueue queue;
+    FormTestRoot ui;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher());
+    const auto& fields = view->children();
+    auto& year = dynamic_cast<glw::SpinBox&>(*fields[0]->children()[0]);
+    auto& day = dynamic_cast<glw::SpinBox&>(*fields[0]->children()[4]);
+    auto& minute = dynamic_cast<glw::SpinBox&>(*fields[1]->children()[2]);
+    auto& picker = dynamic_cast<glw::ColorPicker&>(*fields[2]);
+    auto& gauge = dynamic_cast<glw::Gauge&>(*fields[3]);
+    auto& trend = dynamic_cast<glw::Sparkline&>(*fields[4]);
+    auto& heat = dynamic_cast<glw::HeatMap&>(*fields[5]);
+    auto& histogram = dynamic_cast<glw::HistogramChart&>(*fields[6]);
+    auto& scatter = dynamic_cast<glw::ScatterChart&>(*fields[7]);
+    ui.root().setSize({650, 1100});
+    ui.mount(std::move(view));
+    ui.root().layout();
+    check(day.value() == 29 && minute.value() == 59 && glw::colorHex(picker.color()) == "#10408F" && gauge.value() == 71, "dashboard editor defaults");
+    year.field().focus();
+    ui.root().dispatch(glw::platform::KeyChanged{1, glw::platform::Key::Down, {}, true, false});
+    queue.applyNext();
+    check(year.value() == 2023 && day.value() == 28 && minute.value() == 28, "leap-day correction and time assignment");
+    const auto choose = [&](std::size_t button) {
+        picker.click();
+        auto& dialog = dynamic_cast<glw::Dialog&>(*ui.popup().content());
+        auto& editor = *dialog.children()[1];
+        const auto at = editor.mapToRoot({104, 106});
+        for (bool down : {true, false})
+            ui.popup().dispatch(glw::platform::MouseButtonChanged{1, glw::platform::MouseButton::Left, down, 1, at});
+        dialog.close(button);
+    };
+    choose(1);
+    check(glw::colorHex(picker.color()) == "#10408F" && gauge.value() == 71, "cancel leaves the form unchanged");
+    choose(0);
+    queue.applyNext();
+    check(gauge.value() == 86 && glw::colorHex(picker.color()) == "#8F8F8F", "accepting a color triggers dashboard logic");
+    picker.setColor(*glw::colorFromHex("#CC4411"));
+    check(!queue.applyWithin(std::chrono::milliseconds(80)), "repeated Gauge assignments should not post a redundant update");
+    check(trend.data().size() == 3 && trend.last() == 4, "sparkline keeps its latest samples");
+    check(heat.rowCount() == 2 && heat.columnCount() == 2 && heat.value(1, 0) == 30, "heat map accepts a partial final column");
+    check(histogram.series().size() == 1 && histogram.series()[0]->mean() == 3, "histogram loads series");
+    check(scatter.series().size() == 1 && scatter.series()[0]->y(1) == 17, "scatter loads points");
+    glw::paint::DrawList draw;
+    ui.root().paint(draw);
+}
+
+void checkDesktopControls() {
+    using namespace flowgui;
+    Form form = Form::blank();
+    form.actions.push_back({"Toggle", fg::Json::parse(R"({"text":"Details","checkable":true})")});
+    FormLayout stack{.kind = LayoutKind::Tabs, .showTabs = false};
+    stack.items = {{.id = "Overview", .content = FormLayout{.kind = LayoutKind::Vertical}},
+                   {.id = "Details", .content = FormLayout{.kind = LayoutKind::Overlay}}};
+    stack.items[1].layout()->items = {{.id = "Card", .title = "Card", .content = FormLayout{.kind = LayoutKind::Vertical, .groupBox = true}}};
+    FormLayout split{.kind = LayoutKind::Splitter};
+    split.items = {{.id = "LeftPane", .content = FormLayout{.kind = LayoutKind::Vertical}},
+                   {.id = "RightPane", .content = FormLayout{.kind = LayoutKind::Vertical}}};
+    split.items[0].placement.stretch = 1;
+    split.items[1].placement.stretch = 3;
+    split.items[0].layout()->items = {{.id = "Search", .content = Control{"SearchField",
+        fg::Json::parse(R"({"text":"Find me","contextActions":["Toggle"]})")}}};
+    split.items[1].layout()->items = {{.id = "Pages", .content = std::move(stack)}};
+    form.root.items = {
+        {.id = "MainMenu", .content = Control{"MenuBar", fg::Json::parse(R"({"titleBar":false,"menus":[{"text":"View","items":[{"id":"details","action":"Toggle"}]}]})")}},
+        {.id = "Tools", .content = Control{"ToolBar", fg::Json::parse(R"({"menus":[{"id":"toggle","action":"Toggle"}]})")}},
+        {.id = "Split", .content = std::move(split)},
+        {.id = "Footer", .title = "Ready", .content = Control{"StatusBar"}}
+    };
+    check(!form.add({.id = "Invalid", .content = Control{"Label"}}, {.container = "Split"}), "split panes need content layouts");
+    auto& graph = form.logic.addEventGraph();
+    const auto triggered = graph.addNode("event:Action.Toggle.Triggered").id;
+    const auto pages = graph.addNode("hostvar:Pages").id;
+    const auto activate = graph.addNode("m:FormStackedWidget.Set Active Page").id;
+    graph.nodes.back().defaults["Key"] = "Details";
+    const auto input = graph.addNode("event:Search.Text Changed").id;
+    const auto footer = graph.addNode("hostvar:Footer").id;
+    const auto message = graph.addNode("m:FormStatusBar.Show Message").id;
+    graph.nodes.back().defaults["Text"] = "Cleared";
+    const auto resized = graph.addNode("event:Split.Resized").id;
+    const auto notify = graph.addNode("form.notification").id;
+    graph.nodes.back().defaults["Message"] = "Panes resized";
+    graph.connections = {{triggered, "Then", activate, "In"}, {pages, "Value", activate, "Target"},
+                         {input, "Then", message, "In"}, {footer, "Value", message, "Target"}, {resized, "Then", notify, "In"}};
+    form.save("Desktop-roundtrip.flowui");
+    auto restored = Form::load("Desktop-roundtrip.flowui", standardControls());
+    check(restored.find("Search")->control()->type == "LineEdit" && restored.find("Search")->control()->properties["search"].asBool(),
+          "legacy SearchField must use Line Edit's search mode");
+    check(restored.usesAction("Toggle") && restored.layout("Card")->groupBox, "restore actions and group boxes");
+    checkForm(restored, {}, {});
+    UiQueue queue;
+    FormTestRoot ui;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher());
+    auto& menu = dynamic_cast<glw::MenuBar&>(*view->children()[0]);
+    auto& tools = dynamic_cast<glw::ToolBar&>(*view->children()[1]);
+    auto& panes = dynamic_cast<FormSplitter&>(*view->children()[2]);
+    auto& search = dynamic_cast<glw::SearchField&>(*panes.children()[0]->children().front());
+    auto& deck = dynamic_cast<FormTabView&>(*panes.children()[1]->children().front());
+    auto& status = dynamic_cast<glw::StatusBar&>(*view->children()[3]);
+    ui.root().setSize({800, 480});
+    ui.mount(std::move(view));
+    ui.root().layout();
+    check(deck.activeKey() == "Overview" && !deck.tabBarVisible() && !deck.content(1)->visible(), "stack shows only the initial page");
+    const auto action = menu.menus().front().items.front().action;
+    auto button = std::ranges::find_if(tools.children(), [&](const auto& child) {
+        auto* tool = dynamic_cast<glw::ToolButton*>(child.get());
+        return tool && tool->action() == action;
+    });
+    check(button != tools.children().end(), "menu and toolbar must share a live action");
+    action->trigger();
+    queue.applyNext();
+    check(action->checked() && deck.activeKey() == "Details" && !deck.content(0)->visible(), "shared action must switch pages");
+    search.clear();
+    queue.applyNext();
+    check(status.message() && status.message()->source == "Cleared", "clearing the search must run the handler");
+    ui.root().layout();
+    check(panes.handles().size() == 1 && panes.children()[1]->size().width > 2.9f * panes.children()[0]->size().width,
+          "splitter must start with authored proportions");
+    auto point = panes.mapToRoot(panes.handles().front().center());
+    ui.root().dispatch(glw::platform::MouseButtonChanged{1, glw::platform::MouseButton::Left, true, 1, point});
+    point.x += 85;
+    ui.root().dispatch(glw::platform::MouseMoved{1, point});
+    ui.root().dispatch(glw::platform::MouseButtonChanged{1, glw::platform::MouseButton::Left, false, 1, point});
+    queue.applyNext();
+    check(panes.weights()[0] > 30, "splitter drag must change pane proportions");
+    glw::paint::DrawList draw;
+    ui.root().paint(draw);
+    panes.equalize();
+    check(panes.weights()[0] == 50, "equalize pane sizes");
+}
+
 void checkPaletteControls() {
     using namespace flowgui;
     auto form = Form::blank();
@@ -1346,10 +1734,11 @@ void checkPaletteControls() {
     const auto update = graph.addNode("m:FormProgressBar.Set Value").id;
     const auto selected = graph.addNode("event:A.Selected").id;
     const auto photo = graph.addNode("hostvar:Photo").id;
+    const auto source = graph.addNode("fn:Image.From Bytes").id;
+    graph.nodes.back().defaults["Bytes"] = fg::Bytes(next);
     auto& swap = graph.addNode("m:FormImage.Set Image");
-    swap.defaults["Bytes"] = fg::Bytes(next);
     graph.connections = {{moved, "Then", update, "In"}, {moved, "Value", update, "Value"}, {bar, "Value", update, "Target"},
-                         {selected, "Then", swap.id, "In"}, {photo, "Value", swap.id, "Target"}};
+                         {source, "Image", swap.id, "Image"}, {selected, "Then", swap.id, "In"}, {photo, "Value", swap.id, "Target"}};
     form.save("Palette-roundtrip.flowui");
     const auto restored = Form::load("Palette-roundtrip.flowui", standardControls());
     UiQueue queue;
@@ -1506,6 +1895,10 @@ int main(int argc, char** argv) {
         checkLiveCharts(argv[6]);
         checkEventsHistory(argv[7]);
         checkPaletteControls();
+        checkDesktopControls();
+        checkDashboardControls();
+        checkApplicationLogic();
+        checkFormComposition(argv[1]);
         checkInputAndDataControls();
         auto form = Form::load(argv[5], standardControls());
         check(form.timers.empty(), "forms without timers must have no scheduled events");

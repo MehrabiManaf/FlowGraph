@@ -30,7 +30,12 @@ inline constexpr std::array formStyles{
 inline constexpr std::array layoutChoices{
     FormChoice{LayoutKind::Grid, "grid", "Grid"},
     FormChoice{LayoutKind::Horizontal, "horizontal", "Horizontal"},
-    FormChoice{LayoutKind::Vertical, "vertical", "Vertical"}
+    FormChoice{LayoutKind::Vertical, "vertical", "Vertical"},
+    FormChoice{LayoutKind::Overlay, "overlay", "Overlay"}
+};
+inline constexpr std::array pageLayouts{
+    FormChoice{LayoutKind::Tabs, "tabs", "Tab View"},
+    FormChoice{LayoutKind::Splitter, "splitter", "Splitter"}
 };
 inline constexpr std::array dockSides{
     FormChoice{glw::DockSide::End, "end", "End"},

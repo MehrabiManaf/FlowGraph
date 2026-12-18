@@ -108,6 +108,7 @@ public:
     void setPinValue(fg::NodeId node, const std::string& pin, const fg::Value& value, const std::string& label);
     // A comment around (x, y, w, h); its id.
     int addComment(double x, double y, double w, double h, const std::string& text, const std::string& label);
+    void setCommentColor(int comment, std::uint32_t color, const std::string& label);
     void setCommentText(int comment, const std::string& text, const std::string& label);
     void setNodeComment(fg::NodeId node, const std::string& text, const std::string& label);
 

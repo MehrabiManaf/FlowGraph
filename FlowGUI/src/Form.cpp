@@ -4,6 +4,7 @@
 #include "FileIo.hpp"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <set>
 #include <sstream>
 #include <utility>
@@ -202,16 +203,20 @@ struct FormReader {
                 if (item.title.find_first_not_of(" \t\n\r") == std::string::npos) item.title = item.id;
             } else {
                 Control control{entry["type"].asString()};
-                findControl(catalog, control.type);
                 if (const auto& properties = entry["properties"]; properties.isObject()) control.properties = properties;
+                if (control.type == "SearchField") {
+                    control.type = "LineEdit";
+                    control.properties.set("search", true);
+                }
+                findControl(catalog, control.type);
                 item.content = std::move(control);
             }
-            if (layout.kind == LayoutKind::Tabs && (!item.layout() || item.layout()->kind == LayoutKind::Tabs))
-                throw std::runtime_error("A tab page needs its own content layout.");
-            if (item.layout() && item.layout()->panelExpanded && (docks || layout.kind == LayoutKind::Tabs))
-                throw std::runtime_error("Place a collapsible panel inside the dock or tab page.");
-            if (docks && item.layout()->kind == LayoutKind::Tabs)
-                throw std::runtime_error("Place a tab view inside a dock's content layout.");
+            if (hasPages(layout.kind) && (!item.layout() || hasPages(item.layout()->kind)))
+                throw std::runtime_error("Each page or pane needs its own content layout.");
+            if (item.layout() && (item.layout()->panelExpanded || item.layout()->groupBox) && (docks || hasPages(layout.kind)))
+                throw std::runtime_error("Place a panel inside the dock or page.");
+            if (docks && hasPages(item.layout()->kind))
+                throw std::runtime_error("Place a multi-page container inside a dock's content layout.");
             (docks ? layout.docks : layout.items).push_back(std::move(item));
         }
     }
@@ -232,18 +237,29 @@ struct FormReader {
     FormLayout readLayout(const fg::Json& json, int depth) {
         if (!json.isObject()) throw std::runtime_error("Invalid form layout.");
         const auto kind = json["kind"].asString();
-        FormLayout result{.kind = kind == "tabs" ? LayoutKind::Tabs : readChoice(json["kind"], layoutChoices)};
-        if (result.kind == LayoutKind::Tabs) {
-            if (depth == 1 || !json["docks"].isNull()) throw std::runtime_error("A tab view must be placed in a content layout.");
-            result.initialTab = json["initialTab"].asString();
+        const auto pages = std::ranges::find(pageLayouts, kind == "stacked" ? "tabs" : kind, &FormChoice<LayoutKind>::key);
+        FormLayout result{.kind = pages != pageLayouts.end() ? pages->value : readChoice(json["kind"], layoutChoices)};
+        if (hasPages(result.kind)) {
+            if (depth == 1 || !json["docks"].isNull()) throw std::runtime_error("A multi-page container must be placed in a content layout.");
+            if (result.kind == LayoutKind::Splitter) result.splitVertically = json["vertical"].asBool();
+            else {
+                result.initialTab = json["initialTab"].asString();
+                result.showTabs = json["showTabs"].asBool(kind != "stacked");
+            }
         }
         if (const auto& expanded = json["panelExpanded"]; !expanded.isNull()) {
-            if (!expanded.isBool() || depth == 1 || result.kind == LayoutKind::Tabs)
+            if (!expanded.isBool() || depth == 1 || hasPages(result.kind))
                 throw std::runtime_error("A collapsible panel needs a nested content layout.");
             result.panelExpanded = expanded.asBool();
         }
+        if (json["groupBox"].asBool()) {
+            if (depth == 1 || hasPages(result.kind) || result.panelExpanded)
+                throw std::runtime_error("A group box needs its own content layout.");
+            result.groupBox = true;
+            result.showTitle = json["showTitle"].asBool(true);
+        }
         if (const auto& scroll = json["scroll"]; !scroll.isNull()) {
-            if (!scroll.isObject() || result.kind == LayoutKind::Tabs)
+            if (!scroll.isObject() || hasPages(result.kind))
                 throw std::runtime_error("A scroll area needs a content layout.");
             result.scroll.emplace();
             if (!scroll["horizontal"].isNull())
@@ -263,11 +279,17 @@ struct FormReader {
 
 fg::Json writeLayout(const FormLayout& layout) {
     auto json = fg::Json::object();
-    if (layout.kind == LayoutKind::Tabs) {
-        json.set("kind", "tabs");
+    if (hasPages(layout.kind)) {
+        json.set("kind", std::ranges::find(pageLayouts, layout.kind, &FormChoice<LayoutKind>::value)->key);
+        if (layout.kind == LayoutKind::Splitter) json.set("vertical", layout.splitVertically);
+        if (layout.kind == LayoutKind::Tabs && !layout.showTabs) json.set("showTabs", false);
         if (!layout.initialTab.empty()) json.set("initialTab", layout.initialTab);
     } else {
         json.set("kind", std::ranges::find(layoutChoices, layout.kind, &FormChoice<LayoutKind>::value)->key);
+    }
+    if (layout.groupBox) {
+        json.set("groupBox", true);
+        if (!layout.showTitle) json.set("showTitle", false);
     }
     if (layout.panelExpanded) json.set("panelExpanded", *layout.panelExpanded);
     if (layout.scroll) {
@@ -391,12 +413,12 @@ LayoutExtent extent(const FormLayout& layout) {
     return result;
 }
 
-void visitControls(const FormLayout& layout, const std::function<void(const FormItem&)>& visitor) {
-    for (const auto& item : layout.items) {
-        if (const auto* nested = item.layout()) visitControls(*nested, visitor);
+void visitControls(auto& layout, const auto& visitor) {
+    for (auto& item : layout.items) {
+        if (auto* nested = item.layout()) visitControls(*nested, visitor);
         else visitor(item);
     }
-    for (const auto& dock : layout.docks) visitControls(*dock.layout(), visitor);
+    for (auto& dock : layout.docks) visitControls(*dock.layout(), visitor);
 }
 
 void visitItems(const FormLayout& layout, const std::function<void(const FormItem&)>& visitor) {
@@ -433,12 +455,32 @@ void insertItem(FormLayout& layout, FormItem item, const DropLocation& to) {
 }
 }
 
+namespace {
+template<class Visit>
+void visitActionReferences(const Form& form, Visit visit) {
+    const auto menu = [&](auto&& self, const fg::Json& entries) -> void {
+        for (const auto& entry : entries.items()) {
+            if (const auto id = entry["action"].asString(); !id.empty()) visit(id);
+            self(self, entry["items"]);
+        }
+    };
+    form.forEachControl([&](const auto& item) {
+        const auto& settings = item.control()->properties;
+        for (const auto& id : settings["contextActions"].items()) visit(id.asString());
+        if (item.control()->type == "MenuBar" || item.control()->type == "ToolBar") menu(menu, settings["menus"]);
+    });
+}
+}
+
 Form Form::load(const std::string& path, const ControlCatalog& catalog) {
     std::ifstream input(fg::file::path(path), std::ios::binary);
     if (!input) throw std::runtime_error("Cannot open " + path);
     std::ostringstream bytes;
     bytes << input.rdbuf();
-    const auto json = fg::Json::parse(bytes.str());
+    return fromJson(fg::Json::parse(bytes.str()), catalog);
+}
+
+Form Form::fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage storage) {
     if (json["format"].asString() != "flowgraph-form" || !json["version"].isInt() || json["version"].asInt() != formVersion)
         throw std::runtime_error("Unrecognized form format or version.");
 
@@ -448,7 +490,45 @@ Form Form::load(const std::string& path, const ControlCatalog& catalog) {
     form.style = readChoice(json["style"], formStyles);
     form.root = reader.readLayout(json["layout"], 1);
     form.normalizeRadioGroups();
-    form.logic = fg::Script::fromJson(json["logic"]);
+    if (storage == Storage::Project) {
+        if (json.has("logic")) throw std::runtime_error("Project forms must use the application script.");
+        form.logic.name = json["name"].asString();
+    } else form.logic = fg::Script::fromJson(json["logic"]);
+    // Upgrade the old controls and byte input without losing existing graph connections.
+    for (auto& graph : form.logic.graphs) {
+        for (auto& node : graph.nodes) {
+            if (node.def == "form.open" || node.def == "form.dialog.custom") {
+                if (auto old = node.defaults.extract("Path"); !old.empty()) {
+                    old.key() = "Form";
+                    node.defaults.insert(std::move(old));
+                }
+                for (auto& link : graph.connections)
+                    if (link.toNode == node.id && link.toPin == "Path") link.toPin = "Form";
+            }
+            if (node.def == "m:FormImage.Set Image" && (node.defaults.contains("Bytes") ||
+                std::ranges::any_of(graph.connections, [&](const auto& link) {
+                    return link.toNode == node.id && link.toPin == "Bytes";
+                }))) node.def = "m:FormImage.Set Image Bytes";
+            constexpr std::string_view search = "m:FormSearchField.";
+            if (node.def.starts_with(search)) node.def.replace(0, search.size(), "m:FormLineEdit.");
+            if (node.def == "m:FormStackedWidget.Set Active Page") node.def = "m:FormTabView.Set Active Tab";
+            if (node.def == "m:FormStackedWidget.Get Active Page") node.def = "m:FormTabView.Get Active Tab";
+            if (node.def == "m:FormStackedWidget.Get Page Count") node.def = "m:FormTabView.Get Tab Count";
+        }
+    }
+    const auto& actions = json["actions"];
+    if ((!actions.isNull() && !actions.isArray()) || actions.size() > maxItems)
+        throw std::runtime_error("Invalid form action list.");
+    std::set<std::string> actionIds;
+    for (const auto& entry : actions.items()) {
+        auto id = entry["id"].asString();
+        if (!validId(id) || !actionIds.insert(id).second || !entry["settings"].isObject())
+            throw std::runtime_error("Invalid or duplicate form action ID.");
+        form.actions.push_back({std::move(id), entry["settings"]});
+    }
+    visitActionReferences(form, [&](const auto& id) {
+        if (!actionIds.contains(id)) throw std::runtime_error("Unknown form action: " + id);
+    });
     const auto& timers = json["timers"];
     if ((!timers.isNull() && !timers.isArray()) || timers.size() > maxTimers)
         throw std::runtime_error("Invalid form timer list.");
@@ -473,14 +553,47 @@ Form Form::load(const std::string& path, const ControlCatalog& catalog) {
     return form;
 }
 
+void Form::rebaseUserControls(const std::string& previous, const std::string& destination) {
+    namespace fs = std::filesystem;
+    const auto owner = fs::absolute(fg::file::path(destination)).lexically_normal();
+    const auto base = previous.empty() ? owner.parent_path() : fs::absolute(fg::file::path(previous)).parent_path();
+    visitControls(root, [&](FormItem& item) {
+        if (item.control()->type != "UserControl") return;
+        const auto source = item.control()->properties["source"].asString();
+        if (source.empty() || source.starts_with("plugin:")) return;
+        const auto path = (base / fg::file::path(source)).lexically_normal();
+        std::error_code error;
+        if (owner == path || fs::equivalent(owner, path, error))
+            throw std::runtime_error("A form cannot contain itself.");
+        const auto relative = path.lexically_relative(owner.parent_path());
+        const auto link = (relative.empty() ? path : relative).generic_u8string();
+        item.control()->properties.set("source", std::string(link.begin(), link.end()));
+    });
+}
+
 void Form::save(const std::string& path) const {
+    fg::file::replace(path, toJson().dump(2));
+}
+
+fg::Json Form::toJson(Storage storage) const {
     fg::Json json = fg::Json::object();
     json.set("format", "flowgraph-form");
     json.set("version", formVersion);
     writeChoice(json, "colors", colors, formColors);
     writeChoice(json, "style", style, formStyles);
     json.set("layout", writeLayout(root));
-    json.set("logic", logic.toJson());
+    if (storage == Storage::Project) json.set("name", logic.name);
+    else json.set("logic", logic.toJson());
+    if (!actions.empty()) {
+        auto entries = fg::Json::array();
+        for (const auto& action : actions) {
+            auto entry = fg::Json::object();
+            entry.set("id", action.id);
+            entry.set("settings", action.settings);
+            entries.push(std::move(entry));
+        }
+        json.set("actions", std::move(entries));
+    }
     if (!timers.empty()) {
         auto entries = fg::Json::array();
         for (const auto& timer : timers) {
@@ -499,7 +612,7 @@ void Form::save(const std::string& path) const {
         for (const auto& plugin : requiredPlugins) plugins.push(plugin);
         json.set("requires", std::move(plugins));
     }
-    fg::file::replace(path, json.dump(2));
+    return json;
 }
 
 bool FormTimer::validInterval(double milliseconds) {
@@ -534,7 +647,7 @@ bool FormLayout::canPlace(Cell cell, int rowCount, int columnCount, const FormIt
 }
 
 void FormLayout::setKind(LayoutKind next) {
-    if (kind == next || kind == LayoutKind::Tabs || next == LayoutKind::Tabs) return;
+    if (kind == next || hasPages(kind) || hasPages(next)) return;
     if (kind == LayoutKind::Grid) {
         std::ranges::sort(items, {}, [](const FormItem& item) { return std::pair{item.cell.row, item.cell.column}; });
         for (auto& item : items) item.placement.rowSpan = item.placement.columnSpan = 1;
@@ -566,6 +679,12 @@ std::optional<LayoutKind> Form::parentLayoutKind(const std::string& id) const {
 }
 
 void Form::forEachControl(const std::function<void(const FormItem&)>& visitor) const { visitControls(root, visitor); }
+bool Form::usesAction(const std::string& id) const {
+    bool used = false;
+    visitActionReferences(*this, [&](const auto& ref) { used |= ref == id; });
+    return used;
+}
+
 void Form::normalizeRadioGroups(const std::string& preferred) {
     std::map<std::string, Control*> named;
     const auto visit = [&](auto&& self, FormLayout& layout) -> void {
@@ -610,7 +729,7 @@ bool Form::canAdd(const DropLocation& to) const {
 
 bool Form::canAddDock(const std::string& container) const {
     const auto* target = layout(container);
-    return target && target->kind != LayoutKind::Tabs && (container.empty() || locate(root, container).depth + 1 < maxDepth) &&
+    return target && !hasPages(target->kind) && (container.empty() || locate(root, container).depth + 1 < maxDepth) &&
            extent(root).count < maxItems;
 }
 
@@ -618,8 +737,8 @@ bool Form::canMove(const std::string& id, const DropLocation& to) const {
     const auto source = locate(root, id);
     const auto* target = layout(to.container);
     if (!source.parent || !target || (!source.dock && !validDestination(*target, to))) return false;
-    if (target->kind == LayoutKind::Tabs &&
-        (source.dock || !source.item()->layout() || source.item()->layout()->kind == LayoutKind::Tabs || source.item()->layout()->panelExpanded)) return false;
+    if (hasPages(target->kind) &&
+        (source.dock || !source.item()->layout() || hasPages(source.item()->layout()->kind) || (source.item()->layout()->panelExpanded || source.item()->layout()->groupBox))) return false;
     if (const auto* nested = source.item()->layout()) {
         if (id == to.container || locate(*nested, to.container).parent) return false;
         const int parentDepth = to.container.empty() ? 0 : locate(root, to.container).depth;
@@ -646,7 +765,7 @@ bool Form::add(FormItem item, const DropLocation& to) {
     if (!validId(item.id) || find(item.id)) return false;
     if (item.dock) {
         const auto* content = item.layout();
-        if (!canAddDock(to.container) || !content || content->kind == LayoutKind::Tabs || content->panelExpanded ||
+        if (!canAddDock(to.container) || !content || hasPages(content->kind) || (content->panelExpanded || content->groupBox) ||
             !content->items.empty() || !content->docks.empty()) return false;
         if (to.dockSide) item.dock->side = *to.dockSide;
         if (std::ranges::find(dockSides, item.dock->side, &FormChoice<glw::DockSide>::value) == dockSides.end()) return false;
@@ -655,7 +774,7 @@ bool Form::add(FormItem item, const DropLocation& to) {
     }
     if (!canAdd(to)) return false;
     const auto& target = *layout(to.container);
-    if (target.kind == LayoutKind::Tabs && (!item.layout() || item.layout()->kind == LayoutKind::Tabs || item.layout()->panelExpanded)) return false;
+    if (hasPages(target.kind) && (!item.layout() || hasPages(item.layout()->kind) || (item.layout()->panelExpanded || item.layout()->groupBox))) return false;
     if (target.kind == LayoutKind::Grid && !target.canPlace(to.cell, item.placement.rowSpan, item.placement.columnSpan)) return false;
     if (const auto* nested = item.layout(); nested && (!nested->items.empty() || !nested->docks.empty() ||
         (!to.container.empty() && locate(root, to.container).depth + 1 >= maxDepth))) return false;

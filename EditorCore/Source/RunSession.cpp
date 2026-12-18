@@ -306,9 +306,9 @@ bool RunSession::attach(std::shared_ptr<fg::AsyncExecutor> ax) {
             // Attached sessions only show pauses and the outcome of the task
             // just resumed. A zero-interval timer can finish thousands per frame.
             const auto followed = awaiting_.load();
-            if (st != fg::TaskState::Paused && !followed) return;
+            if (st != fg::TaskState::Paused && st != fg::TaskState::Aborted && !followed) return;
             const auto h = exec->handleOf(&t);
-            if (st != fg::TaskState::Paused && h != followed) return;
+            if (st != fg::TaskState::Paused && st != fg::TaskState::Aborted && h != followed) return;
             post(gen, [this, h, st] { onTaskState(h, st); });
         };
         ex.instance().setDebugHooks(dbg);
@@ -419,7 +419,13 @@ void RunSession::onTaskState(fg::AsyncExecutor::Handle handle, fg::TaskState st)
         case fg::TaskState::Failed:
         case fg::TaskState::Aborted:
         case fg::TaskState::Waiting:                // a task that waits (Delay...) runs no nodes: do not hold the others up
-            if (followed) showNext();
+            if (st == fg::TaskState::Aborted && state_ == RunState::Paused && handle == handle_) {
+                handle_ = 0;
+                resumed();
+                setState(RunState::Running);
+                showNext();
+            } else if (followed) showNext();
+            else if (st == fg::TaskState::Aborted) std::erase(pausedQueue_, handle);
             break;
         default: break;
         }

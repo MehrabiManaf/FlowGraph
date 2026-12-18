@@ -6,12 +6,24 @@
 
 #include <FlowGraph/Encoding.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
+#include <GLWidgets/Widgets/ColorPicker.hpp>
 
 #include <charconv>
 #include <cstdio>
 #include <cmath>
 
 namespace fged::gl {
+
+std::optional<glw::Color> pinSwatch(std::string_view value, const glw::Theme& theme) {
+    constexpr std::string_view prefix = "theme:";
+    if (!value.starts_with(prefix)) return glw::colorFromHex(value);
+    value.remove_prefix(prefix.size());
+    std::size_t index = 0;
+    const auto end = value.data() + value.size();
+    const auto parsed = std::from_chars(value.data(), end, index);
+    if (parsed.ec != std::errc{} || parsed.ptr != end) return {};
+    return theme.chart.series[index % theme.chart.series.size()];
+}
 
 glw::Color headerColor(fg::NodeStyle style) {
     switch (style) {

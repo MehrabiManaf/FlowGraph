@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "Form.hpp"
+#include <GLWidgets/Charts/Chart.hpp>
 #include <algorithm>
 #include <future>
 #include <utility>
@@ -54,6 +55,12 @@ public:
 
     const std::string& label() const { return label_; }
 
+    template<class Gauge> void setGauge(double value) const {
+        dispatch_(PartUpdate{widget_, {}, value, [](glw::Widget& widget, const PartUpdate::Values& values) {
+            static_cast<Gauge&>(widget).setValue(values.back().value);
+        }});
+    }
+
     template<class Chart> void setPart(PartUpdate::Path path, double value) const {
         dispatch_(PartUpdate{widget_, std::move(path), value, [](glw::Widget& widget, const PartUpdate::Values& values) {
             static_cast<Chart&>(widget).setPartValues(values);
@@ -78,6 +85,21 @@ template<class Widget> struct TypedControlReference : ControlReference { using C
 template<class Reference>
 fg::Value makeTarget(fg::Registry& registry, const FormItem& item, glw::Widget& widget, const UiDispatch& dispatch) {
     return registry.wrap(std::make_shared<Reference>(widget, dispatch, item.displayTitle()));
+}
+
+// Older files store the receiver in the function name. Resolve it against the event source just like a Target pin.
+inline void legacyUpdate(const std::string& id, glw::Widget* widget, const UiDispatch& dispatch,
+                         std::function<void(glw::Widget&)> apply) {
+    if (widget) {
+        dispatch([widget, apply = std::move(apply)] { apply(*widget); });
+        return;
+    }
+    auto* vm = fg::currentInstance();
+    if (!vm || !vm->userData()) throw fg::ScriptError("Missing form for " + id);
+    auto value = static_cast<const FormBindings*>(vm->userData())->target(id);
+    auto ref = vm->registry().unwrap<ControlReference>(value);
+    if (!ref) throw fg::ScriptError("Invalid control: " + id);
+    ref->update<glw::Widget>(std::move(apply));
 }
 
 template<class Widget, class Target = TypedControlReference<Widget>> struct Commands {
@@ -106,9 +128,9 @@ template<class Widget, class Target = TypedControlReference<Widget>> struct Comm
             }, std::move(pins));
             return;
         }
-        registry.addFunction(legacyId + "." + name, [widget = widget, dispatch = dispatch, apply](Args... args) {
-            if (widget) dispatch([widget, apply, ... args = std::move(args)]() mutable {
-                apply(static_cast<Widget&>(*widget), std::move(args)...);
+        registry.addFunction(legacyId + "." + name, [key = legacyId, widget = widget, dispatch = dispatch, apply](Args... args) {
+            legacyUpdate(key, widget, dispatch, [apply, ... args = std::move(args)](glw::Widget& view) mutable {
+                apply(static_cast<Widget&>(view), std::move(args)...);
             });
         }, std::move(pins)).userCreatable = false;
     }
@@ -125,10 +147,10 @@ template<class Widget, class Target = TypedControlReference<Widget>> struct Comm
             }, std::move(pins));
             return;
         }
-        registry.addFunction(legacyId + "." + name, [widget = widget, dispatch = dispatch, convert, apply](Args... args) {
+        registry.addFunction(legacyId + "." + name, [key = legacyId, widget = widget, dispatch = dispatch, convert, apply](Args... args) {
             auto data = convert(std::move(args)...);
-            if (widget) dispatch([widget, apply, data = std::move(data)]() mutable {
-                apply(static_cast<Widget&>(*widget), std::move(data));
+            legacyUpdate(key, widget, dispatch, [apply, data = std::move(data)](glw::Widget& view) mutable {
+                apply(static_cast<Widget&>(view), std::move(data));
             });
         }, std::move(pins)).userCreatable = false;
     }
@@ -175,7 +197,33 @@ template<class Widget, class Target = TypedControlReference<Widget>> struct Comm
     }
 };
 
+template<class Chart> void registerChartCommands(Commands<Chart>& commands) {
+    commands.add("Set Title", {"Title"}, +[](Chart& chart, std::string title) { chart.setTitle(glw::LocalizedText(std::move(title))); });
+    commands.add("Set Legend Visible", {"Visible"}, +[](Chart& chart, bool visible) { chart.setLegendVisible(visible); });
+}
+
+std::string rgbText(const glw::Color& color);
+std::optional<glw::Color> parseColor(std::string_view text);
+std::vector<ControlType::Property> chartProperties(std::initializer_list<ControlType::Property> extra);
+void configureChart(glw::Chart& chart, const ControlSettings& props);
+class ComponentView final : public glw::Widget {
+public:
+    std::function<void(std::string)> send;
+};
+ControlType componentType();
+ControlType canvasType();
+ControlType gaugeType();
+ControlType sparklineType();
+ControlType scatterType();
+ControlType heatMapType();
+ControlType histogramType();
+ControlType dateEditType();
+ControlType timeEditType();
+ControlType colorPickerType();
 void registerDialogs(fg::Registry&);
+void registerActions(fg::Registry&);
+ControlType toolBarType();
+ControlType menuBarType();
 ControlType comboBoxType();
 ControlType spinBoxType();
 ControlType progressBarType();
@@ -186,6 +234,9 @@ ControlType spacerType();
 ControlType separatorType();
 ControlType tableViewType();
 const ControlType& tabViewType();
+const ControlType& splitterType();
+const ControlType& groupBoxType();
+ControlType statusBarType();
 ControlType textEditType();
 ControlType listViewType();
 ControlType treeViewType();

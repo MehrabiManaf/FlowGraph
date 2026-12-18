@@ -2,12 +2,33 @@
 #pragma once
 #include "Form.hpp"
 #include <GLWidgets/Widgets/TabView.hpp>
+#include <GLWidgets/Widgets/Splitter.hpp>
 
 namespace flowgui {
 using ItemView = std::function<std::unique_ptr<glw::Widget>(const FormItem&)>;
 void buildLayout(glw::Widget& owner, const FormLayout& layout, const ItemView& create);
 std::unique_ptr<glw::ScrollArea> makeScrollArea(ScrollSettings settings, std::unique_ptr<glw::Widget> content);
 std::unique_ptr<glw::Widget> frameNestedDockArea(std::unique_ptr<glw::Widget> area);
+
+class FormSplitter final : public glw::Splitter {
+public:
+    FormSplitter(const FormLayout&, const ItemView&);
+    void setOnResized(std::function<void()> callback) { resized_ = std::move(callback); }
+    void equalize();
+    std::vector<float> weights() const;
+private:
+    void onMouse(glw::MouseEvent&) override;
+    std::function<void()> resized_;
+    std::vector<float> before_;
+};
+
+class FormGroupBox final : public glw::Widget {
+public:
+    FormGroupBox(const std::string& title, std::unique_ptr<glw::Widget> body, bool showTitle);
+    void setTitle(std::string title);
+private:
+    void paint(glw::PaintContext&) override;
+};
 
 class FormTabView : public glw::TabView {
 public:
@@ -35,7 +56,7 @@ private:
     std::map<std::string, glw::DockPanel> closed_;
 };
 
-class FormDockContent final : public glw::Widget {
+class FormDockContent : public glw::Widget {
 public:
     FormDockContent(FormDockArea& area, std::string id) : area_(area), id_(std::move(id)) {}
     void setPanelVisible(bool visible) { area_.setDockVisible(id_, visible); }

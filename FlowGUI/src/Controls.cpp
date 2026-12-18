@@ -13,6 +13,7 @@
 #include <GLWidgets/Widgets/Label.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/LineEdit.hpp>
+#include <GLWidgets/Widgets/SearchField.hpp>
 #include <GLWidgets/Widgets/MenuBar.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
@@ -50,16 +51,6 @@ private:
     std::string old_;
 };
 
-std::optional<glw::Color> parseColor(std::string_view text) {
-    if (text.empty()) return {};
-    if (text.front() == '#') text.remove_prefix(1);
-    unsigned value = 0;
-    const auto last = text.data() + text.size();
-    const auto [end, error] = std::from_chars(text.data(), last, value, 16);
-    if (text.size() != 6 || error != std::errc{} || end != last) throw fg::ScriptError("Use a color in #RRGGBB format.");
-    return glw::Color{float((value >> 16) & 255) / 255, float((value >> 8) & 255) / 255, float(value & 255) / 255};
-}
-
 constexpr std::string_view themeColorPrefix = "theme:";
 
 struct ChartColor {
@@ -75,18 +66,6 @@ ChartColor parseChartColor(std::string_view text) {
     const auto [end, error] = std::from_chars(text.data(), last, index);
     if (error != std::errc{} || end != last) throw fg::ScriptError("Use a theme color in the form theme:0.");
     return {.themeIndex = index};
-}
-
-std::string rgbText(const glw::Color& color) {
-    constexpr std::string_view digits = "0123456789ABCDEF";
-    std::string text = "#";
-    text.reserve(7);
-    for (const auto channel : {color.r, color.g, color.b}) {
-        const auto byte = static_cast<unsigned>(std::lround(std::clamp(channel, 0.0f, 1.0f) * 255.0f));
-        text.push_back(digits[byte >> 4]);
-        text.push_back(digits[byte & 15]);
-    }
-    return text;
 }
 
 const FormBindings::ChartPalette& defaultChartPalette() {
@@ -503,20 +482,26 @@ private:
     }
 };
 
-class FormLineEdit final : public ValueWidget<glw::LineEdit, std::string> {
+template<class Field>
+class FormTextField final : public ValueWidget<Field, std::string> {
+    using Base = ValueWidget<Field, std::string>;
 public:
-    FormLineEdit(const ControlSettings& settings, const FormEvent& fire)
-        : ValueWidget({.text = settings["text"].asString(), .placeholder = glw::LocalizedText(settings["placeholder"].asString())},
+    FormTextField(const ControlSettings& settings, const FormEvent& fire)
+        : Base({.text = settings["text"].asString(), .placeholder = glw::LocalizedText(settings["placeholder"].asString())},
                       settings["text"].asString()) {
-        setEchoMode(static_cast<EchoMode>(std::clamp<std::int64_t>(settings["echoMode"].asInt(), 0, 2)));
-        valueState()->write(text());
-        setToolTip(glw::LocalizedText(settings["tooltip"].asString()));
-        setEnabled(settings["enabled"].asBool());
-        setOnChanged([this, fire](const std::string& text) {
-            valueState()->write(text);
+        auto& edit = [&]() -> glw::LineEdit& {
+            if constexpr (std::is_same_v<Field, glw::LineEdit>) return *this;
+            else return this->field();
+        }();
+        edit.setEchoMode(static_cast<glw::LineEdit::EchoMode>(std::clamp<std::int64_t>(settings["echoMode"].asInt(), 0, 2)));
+        this->valueState()->write(this->text());
+        this->setToolTip(glw::LocalizedText(settings["tooltip"].asString()));
+        this->setEnabled(settings["enabled"].asBool());
+        this->setOnChanged([this, fire](const std::string& text) {
+            this->valueState()->write(text);
             emit(fire, "Text Changed", {text});
         });
-        if (fire) setOnSubmit([fire](const std::string& text) { emit(fire, "Submitted", {text}); });
+        if (fire) this->setOnSubmit([fire](const std::string& text) { emit(fire, "Submitted", {text}); });
     }
     static std::string normalizeValue(std::string value) {
         std::erase(value, '\r');
@@ -524,10 +509,13 @@ public:
         return value;
     }
     void applyValue() {
-        auto value = valueState()->read();
-        if (value != text()) setText(std::move(value));
+        auto value = this->valueState()->read();
+        if (value != this->text()) this->setText(std::move(value));
     }
 };
+
+using FormLineEdit = FormTextField<glw::LineEdit>;
+using FormSearch = FormTextField<glw::SearchField>;
 
 class FormCheckBox final : public ValueWidget<glw::CheckBox, bool> {
 public:
@@ -542,56 +530,6 @@ public:
         });
     }
     void applyValue() { setChecked(valueState()->read()); }
-};
-
-class FormMenuBar final : public glw::MenuBar {
-public:
-    FormMenuBar(const FormItem& item, const FormEvent& fire) {
-        setAlignment(glw::Alignment::Stretch, glw::Alignment::Start);
-        const ControlSettings settings(item);
-        std::vector<glw::MenuItem> menus;
-        for (const auto& menu : settings["menus"].items())
-            menus.push_back({.text = glw::LocalizedText(menu["text"].asString()), .items = readItems(menu["items"], fire, 1)});
-        setMenus(std::move(menus));
-    }
-
-    void setActionEnabled(const std::string& key, bool enabled) {
-        if (const auto it = actions_.find(key); it != actions_.end()) it->second->setEnabled(enabled);
-    }
-    void setActionChecked(const std::string& key, bool checked) {
-        if (const auto it = actions_.find(key); it != actions_.end() && it->second->checkable()) it->second->setChecked(checked);
-    }
-
-private:
-    std::vector<glw::MenuItem> readItems(const fg::Json& entries, const FormEvent& fire, int depth) {
-        if (depth > Form::maxDepth) throw fg::ScriptError("Menu nesting is too deep.");
-        std::vector<glw::MenuItem> items;
-        for (const auto& item : entries.items()) {
-            const auto kind = item["kind"].asString("action");
-            const glw::LocalizedText text(item["text"].asString());
-            if (kind == "separator") {
-                items.push_back(glw::MenuItem::separatorItem());
-            } else if (kind == "submenu") {
-                items.push_back({.text = text, .enabled = item["enabled"].asBool(true),
-                                 .items = readItems(item["items"], fire, depth + 1), .icon = resourceIcon(item["icon"])});
-            } else {
-                const auto key = item["id"].asString();
-                auto action = std::make_shared<glw::Action>(text);
-                if (key.empty() || !actions_.emplace(key, action).second)
-                    throw fg::ScriptError("Each menu action needs a unique, nonempty key.");
-                action->setEnabled(item["enabled"].asBool(true));
-                action->setIcon(resourceIcon(item["icon"]));
-                action->setCheckable(item["checkable"].asBool());
-                action->setChecked(action->checkable() && item["checked"].asBool());
-                if (fire) action->setOnTriggered([fire, key, weak = std::weak_ptr(action)] {
-                    if (const auto current = weak.lock()) emit(fire, "Action Triggered", {key, current->checked()});
-                });
-                items.push_back({.action = std::move(action)});
-            }
-        }
-        return items;
-    }
-    std::map<std::string, std::shared_ptr<glw::Action>> actions_;
 };
 
 template<class Widget>
@@ -630,35 +568,9 @@ std::vector<std::string> partKeys(const std::vector<Slice>& parts) {
 }
 
 void bindLegacyVisibility(fg::Registry& registry, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
-    registry.addFunction(id + ".Set Visible", [widget, dispatch](bool visible) {
-        if (widget) dispatch([widget, visible] { widget->setVisible(visible); });
+    registry.addFunction(id + ".Set Visible", [id, widget, dispatch](bool visible) {
+        legacyUpdate(id, widget, dispatch, [visible](glw::Widget& view) { view.setVisible(visible); });
     }, {"Visible"}).userCreatable = false;
-}
-
-std::vector<ControlType::Property> chartProperties(std::initializer_list<ControlType::Property> extra) {
-    std::vector<ControlType::Property> properties{
-        {"titleLocation", "Title location", 0, {"Top", "Bottom"}},
-        {"titleAlignment", "Title alignment", 0, {"Start", "Center", "End"}},
-        {"legend", "Show Legend", true},
-        {"legendLocation", "Legend location", 0, {"Top", "Bottom", "Start side", "End side"}},
-        {"legendAlignment", "Legend alignment", 0, {"Start", "Center", "End"}}
-    };
-    properties.insert(properties.end(), extra.begin(), extra.end());
-    return properties;
-}
-
-void configureChart(glw::Chart& chart, const ControlSettings& props) {
-    constexpr glw::Alignment alignments[]{glw::Alignment::Start, glw::Alignment::Center, glw::Alignment::End};
-    const auto alignment = [&](const char* key) {
-        return alignments[std::clamp<std::int64_t>(props[key].asInt(), 0, 2)];
-    };
-    chart.setStretch(1);
-    chart.setMinimumSize({150, 100});
-    chart.setTitlePlacement(static_cast<glw::Chart::TitleLocation>(std::clamp<std::int64_t>(props["titleLocation"].asInt(), 0, 1)),
-                            alignment("titleAlignment"));
-    chart.setLegendPlacement(static_cast<glw::Chart::LegendLocation>(std::clamp<std::int64_t>(props["legendLocation"].asInt(), 0, 3)),
-                             alignment("legendAlignment"));
-    chart.setLegendVisible(props["legend"].asBool());
 }
 
 class FormLineChart final : public glw::LineChart {
@@ -1115,27 +1027,53 @@ ControlType labelType() {
         .targetType = "FormLabel", .targetLabel = "Label", .target = makeTarget<ValueReference<FormLabel>>};
 }
 
+// A search box and a plain edit share a target, including immediate read-after-write.
+class TextTarget : public ControlReference {
+public:
+    TextTarget(glw::Widget& view, UiDispatch dispatch, std::string label)
+        : ControlReference(view, std::move(dispatch), std::move(label)), search_(dynamic_cast<FormSearch*>(&view) != nullptr),
+          value_(search_ ? static_cast<FormSearch&>(view).valueState() : static_cast<FormLineEdit&>(view).valueState()) {}
+    std::string read() const { return value_->read(); }
+    void write(std::string text) {
+        if (!value_->write(FormLineEdit::normalizeValue(std::move(text)))) return;
+        if (search_) refreshValue<FormSearch>();
+        else refreshValue<FormLineEdit>();
+    }
+    static glw::LineEdit& edit(glw::Widget& view) {
+        if (auto* search = dynamic_cast<FormSearch*>(&view)) return search->field();
+        return static_cast<FormLineEdit&>(view);
+    }
+private:
+    bool search_;
+    std::shared_ptr<ControlValue<std::string>> value_;
+};
+
 ControlType lineEditType() {
     return {.type = "LineEdit", .events = {{"Text Changed", {{"Text", "string"}}}, {"Submitted", {{"Text", "string"}}}},
-        .create = [](const FormItem& item, FormEvent fire) {
-            return std::make_unique<FormLineEdit>(ControlSettings(item), fire);
+        .create = [](const FormItem& item, FormEvent fire) -> std::unique_ptr<glw::Widget> {
+            const ControlSettings settings(item);
+            if (settings["search"].asBool()) return std::make_unique<FormSearch>(settings, fire);
+            return std::make_unique<FormLineEdit>(settings, fire);
         },
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             if (!id.empty()) return;
             using Echo = glw::LineEdit::EchoMode;
             reg.registerEnum<Echo>("EchoMode", "UI").value("Normal", Echo::Normal)
                 .value("Password", Echo::Password).value("No Echo", Echo::NoEcho);
-            Commands<FormLineEdit, ValueReference<FormLineEdit>> commands{reg, id, widget, dispatch, "FormLineEdit"};
-            addValueCommands(commands, "Get Text", "Set Text", "Text");
-            commands.add("Set Echo Mode", {"Mode"}, +[](FormLineEdit& field, Echo mode) { field.setEchoMode(mode); });
-            commands.add("Set Placeholder", {"Text"}, +[](FormLineEdit& field, std::string text) {
-                field.setPlaceholder(glw::LocalizedText(std::move(text)));
+            Commands<glw::Widget, TextTarget> commands{reg, id, widget, dispatch, "FormLineEdit"};
+            commands.methods->method("Get Text", &TextTarget::read);
+            commands.methods->method("Set Text", &TextTarget::write, {"Text"});
+            commands.methods->method("Clear", [](TextTarget& field) { field.write({}); });
+            commands.add("Focus", {}, +[](glw::Widget& field) { TextTarget::edit(field).focus(); });
+            commands.add("Set Echo Mode", {"Mode"}, +[](glw::Widget& field, Echo mode) { TextTarget::edit(field).setEchoMode(mode); });
+            commands.add("Set Placeholder", {"Text"}, +[](glw::Widget& field, std::string text) {
+                TextTarget::edit(field).setPlaceholder(glw::LocalizedText(std::move(text)));
             });
-            commands.add("Set Enabled", {"Enabled"}, +[](FormLineEdit& field, bool enabled) { field.setEnabled(enabled); });
+            commands.add("Set Enabled", {"Enabled"}, +[](glw::Widget& field, bool enabled) { field.setEnabled(enabled); });
         },
-        .properties = {{"text", "Initial text", ""}, {"placeholder", "Placeholder", ""}, {"tooltip", "Tooltip", ""},
+        .properties = {{"search", "Search mode", false}, {"text", "Initial text", ""}, {"placeholder", "Placeholder", ""}, {"tooltip", "Tooltip", ""},
                        {"echoMode", "Echo mode", 0, {"Normal", "Password", "No echo"}}, {"enabled", "Enabled", true}},
-        .targetType = "FormLineEdit", .targetLabel = "Line Edit", .target = makeTarget<ValueReference<FormLineEdit>>};
+        .targetType = "FormLineEdit", .targetLabel = "Line Edit", .target = makeTarget<TextTarget>};
 }
 
 ControlType checkBoxType() {
@@ -1155,28 +1093,6 @@ ControlType checkBoxType() {
             static_cast<FormCheckBox&>(widget).setText(glw::LocalizedText(text));
         },
         .targetType = "FormCheckBox", .targetLabel = "Check Box", .target = makeTarget<ValueReference<FormCheckBox>>};
-}
-
-ControlType menuBarType() {
-    return {.type = "MenuBar", .events = {{"Action Triggered", {{"Key", "string"}, {"Checked", "bool"}}}},
-        .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<FormMenuBar>(item, fire); },
-        .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
-            if (!id.empty()) return;
-            Commands<FormMenuBar> commands{reg, id, widget, dispatch, "FormMenuBar"};
-            commands.add("Set Action Enabled", {"Key", "Enabled"}, +[](FormMenuBar& menu, std::string key, bool enabled) {
-                menu.setActionEnabled(key, enabled);
-            });
-            commands.add("Set Action Checked", {"Key", "Checked"}, +[](FormMenuBar& menu, std::string key, bool checked) {
-                menu.setActionChecked(key, checked);
-            });
-        },
-        .properties = {{"menus", "Menus", fg::Json::parse(R"([{"text":"&File","items":[{"id":"open","text":"&Open"}]}])")}},
-        .targetType = "FormMenuBar", .targetLabel = "Menu Bar", .target = makeTarget<TypedControlReference<FormMenuBar>>};
-}
-
-template<class Chart> void registerChartCommands(Commands<Chart>& commands) {
-    commands.add("Set Title", {"Title"}, +[](Chart& chart, std::string title) { chart.setTitle(glw::LocalizedText(std::move(title))); });
-    commands.add("Set Legend Visible", {"Visible"}, +[](Chart& chart, bool visible) { chart.setLegendVisible(visible); });
 }
 
 ControlType lineType() {
@@ -1577,9 +1493,11 @@ void registerChartBatches(fg::Registry& registry) {
 
 const ControlCatalog& standardControls() {
     static const ControlCatalog types{buttonType(), labelType(), lineEditType(), checkBoxType(), radioButtonType(), comboBoxType(), spinBoxType(), progressBarType(), sliderType(),
-                                      tableViewType(), textEditType(), listViewType(), treeViewType(), imageType(), menuBarType(),
+                                      tableViewType(), textEditType(), listViewType(), treeViewType(), imageType(), menuBarType(), toolBarType(), statusBarType(),
                                       spacerType(), separatorType(),
-                                      lineType(), barType(), pieType(), treeMapType()};
+                                      dateEditType(), timeEditType(), colorPickerType(), componentType(), canvasType(),
+                                      lineType(), barType(), pieType(), treeMapType(), gaugeType(), sparklineType(),
+                                      scatterType(), heatMapType(), histogramType()};
     return types;
 }
 
@@ -1588,6 +1506,11 @@ glw::Icon resourceIcon(const fg::Json& resource) {
     if (svg.empty()) return {};
     try { return glw::Icon::fromSvg(svg); }
     catch (const std::exception&) { return {}; }
+}
+
+std::optional<glw::Color> propertyColor(std::string_view text, const glw::UiContext& ui) {
+    try { return resolveColor(parseChartColor(text), &ui); }
+    catch (const fg::ScriptError&) { return {}; }
 }
 
 bool validColor(std::string_view text, bool chartColor) {
@@ -1621,9 +1544,22 @@ static const ControlType& panelType() {
     return type;
 }
 
-void bindItem(fg::Registry& reg, const FormItem& item, glw::Widget* widget, const UiDispatch& dispatch, FormBindings* bindings) {
-    const auto* type = item.control() ? &findControl(standardControls(), item.control()->type) :
+fg::Value FormBindings::target(const std::string& key) const {
+    if (auto it = controls.find(key); it != controls.end()) return it->second;
+    if (auto it = timers.find(key); it != timers.end()) return it->second;
+    if (otherControl) return otherControl(key);
+    throw fg::ScriptError("Form control is unavailable: " + key);
+}
+
+static const ControlType* itemType(const FormItem& item) {
+    return item.control() ? &findControl(standardControls(), item.control()->type) :
+        item.layout()->groupBox ? &groupBoxType() :
+        item.layout()->kind == LayoutKind::Splitter ? &splitterType() :
         item.layout()->kind == LayoutKind::Tabs ? &tabViewType() : item.layout()->panelExpanded ? &panelType() : nullptr;
+}
+
+void bindItem(fg::Registry& reg, const FormItem& item, glw::Widget* widget, const UiDispatch& dispatch, FormBindings* bindings) {
+    const auto* type = itemType(item);
     BindingSource scope(reg);
     if (type) type->bind(reg, item, widget, dispatch);
     else bindLegacyVisibility(reg, item.id, widget, dispatch);
@@ -1631,23 +1567,27 @@ void bindItem(fg::Registry& reg, const FormItem& item, glw::Widget* widget, cons
     reg.addHostVariable(item.id, item.displayTitle().empty() ? item.id : item.displayTitle(),
         item.dock ? "FormDockWidget" : type && type->targetType ? type->targetType : "FormControl",
         [id = item.id](fg::Instance& instance) -> fg::Value {
-            const auto* bindings = static_cast<const FormBindings*>(instance.userData());
-            if (bindings) {
-                const auto found = bindings->controls.find(id);
-                if (found != bindings->controls.end()) return found->second;
-            }
+            if (const auto* state = static_cast<const FormBindings*>(instance.userData())) return state->target(id);
             throw fg::ScriptError("Form control is unavailable: " + id);
         }, item.dock ? "Dock Widget" : type && type->targetLabel ? type->targetLabel : "Layout");
-    if (widget && bindings) {
-        if (item.dock) bindings->controls.emplace(item.id, makeTarget<TypedControlReference<FormDockContent>>(reg, item, *widget, dispatch));
-        else bindings->controls.emplace(item.id, type && type->target ? type->target(reg, item, *widget, dispatch)
-                                                             : makeTarget<ControlReference>(reg, item, *widget, dispatch));
-    }
+    if (widget && bindings) attachItem(reg, item, *widget, dispatch, *bindings, item.id);
 }
 
-void registerFormNodes(fg::Registry& reg) {
-    reg.addEvent("Form.Opened");
+void attachItem(fg::Registry& reg, const FormItem& item, glw::Widget& widget, const UiDispatch& dispatch,
+                FormBindings& bindings, const std::string& key) {
+    const auto* type = itemType(item);
+    if (item.dock) bindings.controls.emplace(key, makeTarget<TypedControlReference<FormDockContent>>(reg, item, widget, dispatch));
+    else bindings.controls.emplace(key, type && type->target ? type->target(reg, item, widget, dispatch)
+                                                           : makeTarget<ControlReference>(reg, item, widget, dispatch));
+}
+
+void registerFormNodes(fg::Registry& reg, bool standalone) {
+    if (standalone) {
+        reg.addEvent("Form.Opened");
+        reg.addEvent("Form.Message", {{"Message", "string"}});
+    }
     registerDialogs(reg);
+    registerActions(reg);
     fg::standard::registerExitNode(reg);
     reg.registerClass<glw::ChartPoint>("ChartPoint", "Charts").property("X", &glw::ChartPoint::x).property("Y", &glw::ChartPoint::y);
     reg.registerClass<Slice>("PieSlice", "Charts").property("Key", &Slice::id).property("Label", &Slice::label)
@@ -1678,6 +1618,8 @@ void registerFormNodes(fg::Registry& reg) {
     for (const auto& control : standardControls())
         if (control.operations) control.operations(reg, {}, nullptr, {});
     tabViewType().operations(reg, {}, nullptr, {});
+    splitterType().operations(reg, {}, nullptr, {});
+    groupBoxType().operations(reg, {}, nullptr, {});
     panelType().operations(reg, {}, nullptr, {});
     registerSetPartValue<FormPieChart>(reg, "m:FormPieChart.Set Slice", "Set Slice Value", "FormPieChart",
         "Adds or updates a pie slice. In Details, increase Path Levels to add a name pin for each nested level.");

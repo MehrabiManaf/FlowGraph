@@ -11,6 +11,7 @@
 
 #include <FlowGraph/Intellisense.hpp>
 #include <FlowGraph/Vm.hpp>
+#include <GLWidgets/Widgets/ColorPicker.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
 #include <GLWidgets/Widgets/LineEdit.hpp>
 #include <GLWidgets/Widgets/Menu.hpp>
@@ -372,6 +373,13 @@ void GraphView::contextMenu(glw::Point at) {
                              askText(tr("Comment"), text,
                                      [this, id](std::string text) { edits_.setCommentText(id, text, words(tr("Edit comment"))); });
                          }});
+        items.push_back({.text = tr("Comment Color..."), .onTriggered = [this, id, initial = rgb(comment->box().color)] {
+            glw::showColorPicker(*this, initial, [this, id, initial, weak = std::weak_ptr(pickerLifetime_)](glw::Color color) {
+                if (weak.expired() || glw::colorHex(color) == glw::colorHex(initial)) return;
+                const auto byte = [](float c) { return static_cast<std::uint32_t>(std::lround(c * 255)); };
+                edits_.setCommentColor(id, (byte(color.r) << 16) | (byte(color.g) << 8) | byte(color.b), words(tr("Edit comment color")));
+            });
+        }});
         items.push_back({.text = tr("Delete Comment"), .onTriggered = [this, id] { edits_.remove({}, {}, {id}, words(tr("Delete"))); }});
         items.push_back(glw::MenuItem::separatorItem());
     } else {
@@ -468,6 +476,12 @@ void GraphView::editValue(NodeView& node, const NodeView::ValueHit& hit) {
         std::vector<glw::MenuItem> items;
         const fg::NodeId id = node.id();
         const std::string pin = hit.pin;
+        if (const auto* choices = literalChoices(node.compiled().defId, pin)) {
+            for (const auto& [key, label] : *choices)
+                items.push_back({.text = glw::LocalizedText(label),
+                    .onTriggered = [this, id, pin, key] { edits_.setPinValue(id, pin, fg::Value(key), words(tr("Edit value"))); },
+                    .checked = hit.value.str() == key});
+        }
         for (const fg::EnumValueDesc& e : hit.type->enumValues) {
             const fg::Value value(e.value);
             items.push_back({.text = glw::LocalizedText(enumValueText(hit.type, e.value)),
@@ -477,6 +491,14 @@ void GraphView::editValue(NodeView& node, const NodeView::ValueHit& hit) {
         const glw::Point a = fromCanvas(itemPosition(node) + glw::Point{hit.rect.x, hit.rect.y});
         const glw::Point b = fromCanvas(itemPosition(node) + glw::Point{hit.rect.right(), hit.rect.bottom()});
         glw::showMenu(*this, {a.x, a.y, b.x - a.x, b.y - a.y}, std::move(items));
+        return;
+    }
+    case NodeView::ValueHit::Kind::Color: {
+        const auto& theme = context()->theme;
+        glw::showColorPicker(*this, pinSwatch(hit.text, theme).value_or(theme.palette.accent),
+            [this, weak = std::weak_ptr(pickerLifetime_), id = node.id(), pin = hit.pin](glw::Color color) {
+                if (!weak.expired()) edits_.setPinValue(id, pin, fg::Value(glw::colorHex(color)), words(tr("Edit value")));
+            });
         return;
     }
     case NodeView::ValueHit::Kind::Line: {

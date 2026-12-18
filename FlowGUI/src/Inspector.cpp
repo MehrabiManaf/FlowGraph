@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Inspector.hpp"
+#include "DesignerSearch.hpp"
+#include "FormChoices.hpp"
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/DragDrop.hpp>
 #include <GLWidgets/Widgets/Label.hpp>
@@ -67,9 +69,9 @@ private:
 
 class Inspector::Model final : public glw::TreeModel {
 public:
-    explicit Model(const Form& form) {
+    Model(const Form& form, const std::unordered_set<std::string>* shown) {
         const auto root = append({}, glw::tr("Root Layout"), {}, 0, form.root.kind);
-        addChildren(root, form.root);
+        addChildren(root, form.root, shown);
     }
 
     std::size_t childCount(std::optional<glw::TreeNode> parent) const override {
@@ -117,7 +119,7 @@ private:
         index_.emplace(id, node);
         return node;
     }
-    void addChildren(glw::TreeNode parent, const FormLayout& layout) {
+    void addChildren(glw::TreeNode parent, const FormLayout& layout, const std::unordered_set<std::string>* shown) {
         std::vector<const FormItem*> items;
         items.reserve(layout.items.size());
         for (const auto& item : layout.items) items.push_back(&item);
@@ -126,10 +128,11 @@ private:
         for (const auto& dock : layout.docks) items.push_back(&dock);
         for (std::size_t index = 0; index < items.size(); ++index) {
             const auto& item = *items[index];
+            if (shown && !shown->contains(item.id)) continue;
             const auto* nested = item.layout();
-            const auto node = append(item.id, itemText(item), parent, index, nested ? std::optional{nested->kind} : std::nullopt);
+            const auto node = append(item.id, itemText(item), parent, entries_[parent.id - 1].children.size(), nested ? std::optional{nested->kind} : std::nullopt);
             entries_[parent.id - 1].children.push_back(node);
-            if (nested) addChildren(node, *nested);
+            if (nested) addChildren(node, *nested, shown);
         }
     }
 
@@ -154,20 +157,52 @@ Inspector::Inspector(std::function<void(const std::string&)> selected, std::func
     });
 }
 
-void Inspector::refresh(const Form& form, const std::string& selected) {
+void Inspector::refresh(const Form& form, const std::string& selected, const std::string& filter) {
     dropHighlight_.reset();
-    std::unordered_set<std::string> collapsed;
-    if (model_) {
+    if (model_ && !filtering_) {
+        collapsed_.clear();
         for (const auto& [id, node] : model_->items())
-            if (model_->hasChildren(node) && !isExpanded(node)) collapsed.insert(id);
+            if (model_->hasChildren(node) && !isExpanded(node)) collapsed_.insert(id);
+    }
+    const auto query = searchKey(filter);
+    filtering_ = !query.empty();
+    std::unordered_set<std::string> shown;
+    if (filtering_) {
+        const auto matches = [&](std::string_view text) { return searchKey(text).find(query) != std::string::npos; };
+        const auto collect = [&](auto&& self, const FormItem& item) -> bool {
+            bool keep = matches(item.id) || matches(item.title) || matches(item.name);
+            const auto label = [&](const char* name) { return matches(name) || matches(translate(glw::tr(name))); };
+            if (const auto* control = item.control()) {
+                const auto& type = findControl(standardControls(), control->type);
+                keep |= matches(control->type) || (type.targetLabel && label(type.targetLabel));
+                if (control->type == "LineEdit" && control->properties["search"].asBool()) keep |= label("Search Field");
+            } else {
+                const auto& layout = *item.layout();
+                if (item.dock) keep |= label("Dock Widget");
+                if (layout.groupBox) keep |= label("Group Box");
+                if (layout.kind == LayoutKind::Tabs && !layout.showTabs) keep |= label("Stacked Widget");
+                if (layout.panelExpanded) keep |= label("Collapsible Panel");
+                if (layout.scroll) keep |= label("Scroll Area");
+                for (const auto& choice : layoutChoices) if (choice.value == layout.kind) keep |= label(choice.label);
+                for (const auto& choice : pageLayouts) if (choice.value == layout.kind) keep |= label(choice.label);
+                for (const auto& child : layout.items) keep |= self(self, child);
+                for (const auto& dock : layout.docks) keep |= self(self, dock);
+            }
+            if (keep) shown.insert(item.id);
+            return keep;
+        };
+        for (const auto& item : form.root.items) collect(collect, item);
+        for (const auto& dock : form.root.docks) collect(collect, dock);
     }
     updating_ = true;
-    model_ = std::make_shared<Model>(form);
+    model_ = std::make_shared<Model>(form, filtering_ ? &shown : nullptr);
     setModel(model_);
     setColumnSizing(0, glw::ColumnSizing::Stretch);
     expandAll();
-    for (const auto& id : collapsed)
-        if (const auto node = model_->find(id)) setExpanded(*node, false);
+    if (!filtering_) {
+        for (const auto& id : collapsed_)
+            if (const auto node = model_->find(id)) setExpanded(*node, false);
+    }
     if (const auto node = model_->find(selected)) reveal(*node);
     updating_ = false;
 }

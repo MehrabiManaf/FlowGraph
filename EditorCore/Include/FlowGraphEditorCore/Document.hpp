@@ -10,6 +10,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -61,6 +62,9 @@ public:
     bool save(const std::string& path = {}, std::string* error = nullptr);
     // A script that does not come from a file: the application owns it (an embedded editor). `title` is what the window shows.
     void setScript(const fg::Script& script, const std::string& title);
+    // Optional choices for string literals supplied by the host. Store keys, display labels.
+    using Choices = std::vector<std::pair<std::string, std::string>>;
+    std::function<const Choices*(const std::string& nodeType, const std::string& pin)> literalChoices;
     // The script was handed over to whoever owns it: there is nothing left to save.
     void markSaved() { markDirty(false); }
     // Writes the script to a file without making that file the document's.

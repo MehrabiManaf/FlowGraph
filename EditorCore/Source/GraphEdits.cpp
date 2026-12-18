@@ -435,6 +435,14 @@ int GraphEdits::addComment(double x, double y, double w, double h, const std::st
     return id;
 }
 
+void GraphEdits::setCommentColor(int comment, std::uint32_t color, const std::string& label) {
+    doc_.edit(label, [&](fg::Script& s) {
+        if (fg::Graph* g = graphOf(s))
+            if (fg::CommentBox* c = g->findComment(comment))
+                c->color = color;
+    }, EditKind::Layout);
+}
+
 void GraphEdits::setCommentText(int comment, const std::string& text, const std::string& label) {
     doc_.edit(label, [&](fg::Script& s) {
         if (fg::Graph* g = graphOf(s))

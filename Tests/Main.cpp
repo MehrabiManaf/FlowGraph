@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Minimal test runner: TEST(name) { CHECK(cond); }
 #include <FlowGraph/Encoding.hpp>
+#include <FlowGraph/Image.hpp>
 #include <FlowGraph/Runtime.hpp>
 #include <FlowGraphEditorCore/GraphEdits.hpp>
 #include <FlowGraphEditorCore/Launches.hpp>
@@ -1281,6 +1282,61 @@ TEST(serial_executor_runs_one_task_at_a_time_in_the_order_they_were_posted) {
     CHECK_EQ(serialAt, size_t(1));                                  // serial: the second one started when the first ended (0.1 s) and ends at 0.2 s
     CHECK_EQ(serial.size(), size_t(3));
     CHECK(serial[0] < serial[1] && serial[1] < serial[2] && serial[2] == third);       // in the order they were posted
+}
+
+TEST(serial_events_can_service_a_dialog_while_its_owner_waits) {
+    TestRuntime rt;
+    auto script = printScript(0.5, "parent");
+    script.graphs.front().addNode("event:Count");
+    auto parent = std::make_shared<int>(1), dialog = std::make_shared<int>(2);
+    Executor ex(build(rt, script));
+    ex.setSerial(true);
+    int fallback = 0;
+    ex.instance().setUserData(&fallback);
+    std::vector<Executor::Handle> done;
+    ex.setCompletionHandler([&](const Executor::Completion& c) {
+        CHECK(c.context == (c.name == "Count" ? dialog : parent));
+        CHECK(ex.instance().userData() == &fallback);
+        done.push_back(c.handle);
+    });
+    const auto first = ex.postEvent("Go", {}, nullptr, 0, parent);
+    const auto second = ex.postEvent("Go", {}, nullptr, 0, parent);
+    const auto other = ex.postEvent("Count", {}, nullptr, 0, dialog);
+    ex.pump(0);
+    ex.pump(0);
+    CHECK(done.size() == 1 && done.front() == other);
+    CHECK(ex.task(second) && ex.task(second)->state() == TaskState::Ready);
+    ex.pump(1);
+    CHECK(done.size() == 2 && done.back() == first);
+    ex.abortContext(parent);
+    ex.pump(0);
+    CHECK(ex.idle() && done.size() == 3 && done.back() == second);
+}
+
+TEST(same_timer_in_two_windows_can_be_started_and_removed_independently) {
+    TestRuntime rt;
+    auto left = std::make_shared<int>(1), right = std::make_shared<int>(2);
+    std::atomic<int> a{0}, b{0};
+    AsyncExecutor::Callbacks cb;
+    cb.completed = [&](const Executor::Completion& c) {
+        if (c.context == left) ++a;
+        if (c.context == right) ++b;
+    };
+    AsyncExecutor ax(build(rt, printScript(-1, "tick")), cb);
+    for (const auto& source : {left, right}) {
+        ax.configureEventTimer("Go", std::chrono::milliseconds(0), false, source);
+        ax.startEventTimer("Go", true, source);
+    }
+    for (int i = 0; i < 300 && (a.load() < 1 || b.load() < 1); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK(a == 1 && b == 1);
+    ax.removeContext(left);
+    ax.startEventTimer("Go", true, left);
+    ax.startEventTimer("Go", true, right);
+    for (int i = 0; i < 300 && b.load() < 2; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    ax.stop();
+    CHECK(a == 1 && b == 2);
 }
 
 TEST(serial_executor_is_held_up_by_a_task_that_a_breakpoint_stopped) {
@@ -5328,6 +5384,10 @@ TEST(bytes_nodes) {
         return v.empty() ? Value(std::string("<failed>")) : v[0];
     };
     const Value hello = bytesOf("Hello");
+    const Value svg = bytesOf("<svg width='42' height='23'></svg>");
+    const auto image = rt.registry().unwrap<fg::Image>(one("fn:Image.From Bytes", {{"Bytes", svg}}, "Image", "Image"));
+    CHECK(image && image->format() == "SVG" && image->bytes().view() == svg.bytesView());
+    CHECK(fg::Image(fg::Bytes("plain text")).format().empty());
     CHECK_EQ(one("fn:Bytes.Length", {{"Bytes", hello}}, "Length", "int").toInt(), int64_t(5));
     CHECK_EQ(one("fn:Bytes.Byte At", {{"Bytes", hello}, {"Index", Value(1)}}, "Byte", "byte").toInt(), int64_t('e'));
     std::string error;

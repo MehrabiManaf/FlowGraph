@@ -2,6 +2,7 @@
 #include "FormLayoutView.hpp"
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
+#include <GLWidgets/Widgets/Label.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
 #include <cmath>
@@ -334,6 +335,11 @@ void buildGrid(glw::Widget& owner, const FormLayout& layout, const ItemView& cre
 
 void buildLayout(glw::Widget& owner, const FormLayout& layout, const ItemView& create) {
     owner.setPadding(layout.margins);
+    if (layout.kind == LayoutKind::Overlay) {
+        // Widget's default layout aligns every child in the same content rectangle.
+        for (const auto& item : layout.items) owner.add(placedItem(item, layout.kind, create));
+        return;
+    }
     if (layout.kind == LayoutKind::Grid) {
         buildGrid(owner, layout, create);
         return;
@@ -354,6 +360,75 @@ std::unique_ptr<glw::ScrollArea> makeScrollArea(ScrollSettings settings, std::un
 
 std::unique_ptr<glw::Widget> frameNestedDockArea(std::unique_ptr<glw::Widget> area) {
     return std::make_unique<NestedDockFrame>(std::move(area));
+}
+
+FormSplitter::FormSplitter(const FormLayout& layout, const ItemView& create)
+    : Splitter(Props{.orientation = layout.splitVertically ? glw::Orientation::Vertical : glw::Orientation::Horizontal}) {
+    setStretch(1);
+    for (const auto& item : layout.items) {
+        auto pane = create(item);
+        pane->setSizePolicy(glw::SizePolicy::Expanding, glw::SizePolicy::Expanding);
+        pane->setMinimumSize({40, 32});
+        pane->setClipsChildren(true);
+        pane->setStretch(item.placement.stretch > 0 ? item.placement.stretch : 1);
+        add(std::move(pane));
+    }
+}
+
+void FormSplitter::equalize() {
+    for (const auto& pane : children()) pane->setStretch(1);
+}
+
+std::vector<float> FormSplitter::weights() const {
+    std::vector<float> weights;
+    float total = 0;
+    for (const auto& pane : children()) total += pane->stretch();
+    if (total > 0)
+        for (const auto& pane : children()) weights.push_back(100 * pane->stretch() / total);
+    return weights;
+}
+
+void FormSplitter::onMouse(glw::MouseEvent& event) {
+    using glw::MouseEventType;
+    if (event.type == MouseEventType::Press && event.button == glw::platform::MouseButton::Left) {
+        before_ = weights();
+        if (event.clicks == 2) {
+            for (size_t i = 0; i < handles().size(); ++i) {
+                if (!handles()[i].contains(event.position)) continue;
+                std::vector<glw::Widget*> shown;
+                for (const auto& pane : children()) if (pane->visible()) shown.push_back(pane.get());
+                if (i + 1 >= shown.size()) break;
+                const auto average = (shown[i]->stretch() + shown[i + 1]->stretch()) / 2;
+                shown[i]->setStretch(average);
+                shown[i + 1]->setStretch(average);
+                event.handled = true;
+                break;
+            }
+        }
+    }
+    if (!event.handled) Splitter::onMouse(event);
+    if ((event.type == MouseEventType::Release || (event.type == MouseEventType::Press && event.clicks == 2)) && !before_.empty()) {
+        const auto previous = std::exchange(before_, {});
+        if (resized_ && previous != weights()) resized_();
+    }
+}
+
+FormGroupBox::FormGroupBox(const std::string& title, std::unique_ptr<glw::Widget> body, bool showTitle) {
+    setPadding(glw::Insets::all(8));
+    setStretch(1);
+    setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 4.0f));
+    add(std::make_unique<glw::Label>(glw::Label::Props{.text = glw::LocalizedText(title), .elide = true})).setVisible(showTitle);
+    body->setStretch(1);
+    add(std::move(body));
+}
+
+void FormGroupBox::setTitle(std::string title) {
+    static_cast<glw::Label&>(*children().front()).setText(glw::LocalizedText(std::move(title)));
+}
+
+void FormGroupBox::paint(glw::PaintContext& context) {
+    if (size().width > 2 && size().height > 2)
+        context.painter.strokeRoundedRect({0.5f, 0.5f, size().width - 1, size().height - 1}, 5, 1, context.ui.theme.palette.border);
 }
 
 FormTabView::FormTabView(const FormLayout& layout, const ItemView& create)

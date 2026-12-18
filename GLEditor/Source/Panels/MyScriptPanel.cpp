@@ -398,8 +398,10 @@ std::string MyScriptPanel::signature() const {
         sig += (g.kind == fg::GraphKind::Function ? "f:" : "g:") + g.name + "\n";
         if (g.kind == fg::GraphKind::Event) {
             for (const fg::Node& n : g.nodes)
-                if (n.def.rfind("event:", 0) == 0)
-                    sig += " e:" + n.def + std::to_string(n.id) + "\n";
+                if (n.def.rfind("event:", 0) == 0) {
+                    const auto* def = doc_.registry().findNode(n.def);
+                    sig += " e:" + n.def + std::to_string(n.id) + (def ? def->title : "") + "\n";
+                }
         }
         if (g.name == current_)
             for (const fg::VariableDecl& v : g.locals)
@@ -445,8 +447,10 @@ void MyScriptPanel::rebuild() {
         }
         // the events the event graphs handle
         for (const fg::Node& n : g.nodes) {
-            if (n.def.rfind("event:", 0) == 0)
-                events.push_back({.owner = g.name, .name = n.def.substr(6), .node = n.id, .missing = reg.findNode(n.def) == nullptr});
+            if (n.def.rfind("event:", 0) == 0) {
+                const auto* def = reg.findNode(n.def);
+                events.push_back({.owner = g.name, .name = def ? def->title : n.def.substr(6), .node = n.id, .missing = !def});
+            }
         }
     }
     for (const fg::VariableDecl& v : s.variables)

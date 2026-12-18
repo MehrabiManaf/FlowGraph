@@ -4,6 +4,7 @@
 namespace glw { class Action; class DockArea; }
 
 namespace flowgui {
+using ProjectEdit = std::function<void(FormProject&, std::string& active)>;
 struct DesignerCallbacks {
     std::function<void(const Form&)> persist;
     std::function<void(const FormItem&)> itemAdded;
@@ -11,12 +12,19 @@ struct DesignerCallbacks {
     std::function<void(const std::string&, const std::string&)> editEvent;
     std::function<bool(const RemovedItem&)> hasBindings;
     std::function<void(Form, const RemovedItem&)> remove;
+    std::vector<std::string> pluginComponents;
+    const FormProject* project = nullptr;
+    std::function<std::string()> activeForm;
+    std::function<void(const std::string&)> activateForm;
+    std::function<void(ProjectEdit)> editProject;
+    std::function<void(const std::string&, const std::string&)> exportForm;
 };
 
 struct DesignerWorkspace {
     std::unique_ptr<glw::DockArea> view;
     std::shared_ptr<glw::Action> rootLayout;
     std::shared_ptr<glw::Action> deleteItem;
+    std::shared_ptr<glw::Action> importForm;
 };
 
 DesignerWorkspace makeDesigner(glw::Application&, Form&, const ControlCatalog&, DesignerCallbacks);

@@ -1,0 +1,315 @@
+{
+  "format": "flowgraph-project",
+  "version": 2,
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Ticket desks",
+    "doc": "Issue tickets from any open desk. Each desk displays its own most recent ticket. All desks use the same sequence.",
+    "variables": [
+      {
+        "name": "Count",
+        "type": "int",
+        "default": 0
+      }
+    ],
+    "graphs": [
+      {
+        "name": "IssueTickets",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:CountButton.Clicked",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "func.call",
+            "x": 390,
+            "y": 0,
+            "props": {
+              "function": "NextTicket"
+            }
+          },
+          {
+            "id": 3,
+            "def": "m:FormLabel.Set Text",
+            "x": 1000,
+            "y": 0
+          },
+          {
+            "id": 4,
+            "def": "hostvar:CountLabel",
+            "x": 650,
+            "y": 128
+          },
+          {
+            "id": 5,
+            "def": "var.get",
+            "x": 390,
+            "y": 245,
+            "props": {
+              "name": "Count",
+              "scope": "global"
+            }
+          },
+          {
+            "id": 6,
+            "def": "fn:String.Concat",
+            "x": 650,
+            "y": 235,
+            "defaults": {
+              "A": "Last ticket here: #"
+            }
+          },
+          {
+            "id": 7,
+            "def": "event:F2/CountButton.Clicked",
+            "x": 0,
+            "y": 410
+          },
+          {
+            "id": 8,
+            "def": "func.call",
+            "x": 390,
+            "y": 410,
+            "props": {
+              "function": "NextTicket"
+            }
+          },
+          {
+            "id": 9,
+            "def": "m:FormLabel.Set Text",
+            "x": 1000,
+            "y": 410
+          },
+          {
+            "id": 10,
+            "def": "hostvar:F2/CountLabel",
+            "x": 650,
+            "y": 538
+          },
+          {
+            "id": 11,
+            "def": "var.get",
+            "x": 390,
+            "y": 655,
+            "props": {
+              "name": "Count",
+              "scope": "global"
+            }
+          },
+          {
+            "id": 12,
+            "def": "fn:String.Concat",
+            "x": 650,
+            "y": 645,
+            "defaults": {
+              "A": "Last ticket here: #"
+            }
+          },
+          {
+            "id": 13,
+            "def": "event:Open.Clicked",
+            "x": 0,
+            "y": 820
+          },
+          {
+            "id": 14,
+            "def": "form.open",
+            "x": 390,
+            "y": 820,
+            "defaults": {
+              "Form": "form:F2"
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [1, "Then"],
+            "to": [2, "In"]
+          },
+          {
+            "from": [2, "Then"],
+            "to": [3, "In"]
+          },
+          {
+            "from": [4, "Value"],
+            "to": [3, "Target"]
+          },
+          {
+            "from": [5, "Value"],
+            "to": [6, "B"]
+          },
+          {
+            "from": [6, "Result"],
+            "to": [3, "Text"]
+          },
+          {
+            "from": [7, "Then"],
+            "to": [8, "In"]
+          },
+          {
+            "from": [8, "Then"],
+            "to": [9, "In"]
+          },
+          {
+            "from": [10, "Value"],
+            "to": [9, "Target"]
+          },
+          {
+            "from": [11, "Value"],
+            "to": [12, "B"]
+          },
+          {
+            "from": [12, "Result"],
+            "to": [9, "Text"]
+          },
+          {
+            "from": [13, "Then"],
+            "to": [14, "In"]
+          }
+        ]
+      },
+      {
+        "name": "NextTicket",
+        "kind": "function",
+        "outputs": [],
+        "nodes": [
+          {
+            "id": 1,
+            "def": "func.entry",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "var.set",
+            "x": 430,
+            "y": 0,
+            "props": {
+              "name": "Count",
+              "scope": "global"
+            }
+          },
+          {
+            "id": 3,
+            "def": "func.return",
+            "x": 680,
+            "y": 0
+          },
+          {
+            "id": 4,
+            "def": "var.get",
+            "x": 0,
+            "y": 140,
+            "props": {
+              "name": "Count",
+              "scope": "global"
+            }
+          },
+          {
+            "id": 5,
+            "def": "math.add",
+            "x": 215,
+            "y": 140,
+            "defaults": {
+              "B": 1
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [1, "Then"],
+            "to": [2, "In"]
+          },
+          {
+            "from": [2, "Then"],
+            "to": [3, "In"]
+          },
+          {
+            "from": [4, "Value"],
+            "to": [5, "A"]
+          },
+          {
+            "from": [5, "Result"],
+            "to": [2, "Value"]
+          }
+        ]
+      }
+    ]
+  },
+  "startup": "F1",
+  "nextId": 3,
+  "forms": [
+    {
+      "format": "flowgraph-form",
+      "version": 3,
+      "layout": {
+        "kind": "vertical",
+        "margins": {
+          "start": 20,
+          "top": 18,
+          "end": 20,
+          "bottom": 18
+        },
+        "spacing": 10,
+        "items": [
+          {
+            "id": "CountLabel",
+            "type": "Label",
+            "title": "No tickets issued here yet",
+            "properties": {},
+            "name": "Ticket number"
+          },
+          {
+            "id": "CountButton",
+            "type": "Button",
+            "title": "Issue ticket",
+            "properties": {}
+          },
+          {
+            "id": "Open",
+            "title": "Open another desk",
+            "type": "Button"
+          }
+        ]
+      },
+      "name": "Front desk",
+      "id": "F1"
+    },
+    {
+      "format": "flowgraph-form",
+      "version": 3,
+      "layout": {
+        "kind": "vertical",
+        "margins": {
+          "start": 20,
+          "top": 18,
+          "end": 20,
+          "bottom": 18
+        },
+        "spacing": 10,
+        "items": [
+          {
+            "id": "CountLabel",
+            "type": "Label",
+            "title": "No tickets issued here yet",
+            "properties": {},
+            "name": "Ticket number"
+          },
+          {
+            "id": "CountButton",
+            "type": "Button",
+            "title": "Issue ticket",
+            "properties": {}
+          }
+        ]
+      },
+      "name": "Side desk",
+      "id": "F2"
+    }
+  ]
+}

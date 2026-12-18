@@ -110,6 +110,49 @@ void fileNode(fg::Registry& reg, Kind kind, const char* id, const char* title) {
 } // namespace
 
 void registerDialogs(fg::Registry& reg) {
+    for (const bool modal : {false, true}) {
+        auto linked = dialogNode(modal ? "form.dialog.custom" : "form.open", modal ? "Show Custom Dialog" : "Open Form",
+            "Opens a form in this project. A custom dialog waits for OK or Cancel.");
+        linked.pins = {fg::execIn(), fg::dataIn("Form", "string"), fg::execOut(modal ? "Accepted" : "Opened")};
+        if (modal) linked.pins.push_back(fg::execOut("Cancelled"));
+        linked.pins.push_back(fg::execOut("Failed"));
+        linked.pins.push_back(fg::dataOut("Error", "string"));
+        linked.run = [modal](fg::NodeCtx& c) {
+            awaitDialog<Choice>(c, [&](FormBindings& form, auto done) {
+                if (!form.openForm) throw fg::ScriptError("Opening a form requires a window.");
+                form.openForm(c.inString(0), modal, [done](auto index, std::string error) { done({index, std::move(error)}); });
+            }, [&](Choice result) {
+                c.next(!result.error.empty() ? (modal ? 2 : 1) : result.index == 0 ? 0 : 1);
+                c.out(0, std::move(result.error));
+            });
+        };
+        reg.addNode(std::move(linked));
+    }
+    fg::NodeDef send;
+    send.id = "form.send-to-parent";
+    send.title = "Send to Parent";
+    send.category = "UI";
+    send.doc = "Delivers a message from a user control or child window to its parent.";
+    send.pins = {fg::execIn(), fg::execOut(), fg::dataIn("Message", "string")};
+    send.run = [](fg::NodeCtx& c) {
+        if (auto* bindings = static_cast<FormBindings*>(c.instance().userData()); bindings && bindings->sendToParent)
+            bindings->sendToParent(c.inString(0));
+        c.next(0);
+    };
+    reg.addNode(std::move(send));
+    fg::NodeDef notify;
+    notify.id = "form.notification";
+    notify.title = "Show Notification";
+    notify.category = "UI";
+    notify.doc = "Shows a message without blocking the form. Zero milliseconds keeps it visible. An empty message clears it.";
+    notify.pins = {fg::execIn(), fg::execOut(), fg::dataIn("Message", "string"), fg::dataIn("Milliseconds", "int", 3000)};
+    notify.run = [](fg::NodeCtx& context) {
+        auto* form = static_cast<FormBindings*>(context.instance().userData());
+        if (!form || !form->notify) throw fg::ScriptError("Notifications require a running form.");
+        form->notify(context.inString(0), context.in(1).toInt());
+        context.next(0);
+    };
+    reg.addNode(std::move(notify));
     messageNode(reg, false);
     messageNode(reg, true);
     fileNode(reg, Kind::Open, "form.dialog.open", "Open File Dialog");

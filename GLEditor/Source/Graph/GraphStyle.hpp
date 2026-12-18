@@ -25,6 +25,7 @@ inline glw::Color rgb(std::uint32_t c, float alpha = 1) {
 }
 inline glw::Color rgb(int r, int g, int b, float alpha = 1) { return {r / 255.0f, g / 255.0f, b / 255.0f, alpha}; }
 
+std::optional<glw::Color> pinSwatch(std::string_view value, const glw::Theme& theme);
 glw::Color headerColor(fg::NodeStyle style);
 
 // The colors of what graphs show, from the theme (its nodes' style: Theme::node; the boxes of values: its fields').

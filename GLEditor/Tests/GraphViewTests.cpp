@@ -498,6 +498,54 @@ TEST(commentsAreAddedAroundTheSelectionAndNamed) {
     CHECK(e.graph().comments[0].text == "Comment of Prints");
 }
 
+TEST(theCommentColorPickerEditsTheLayoutAndSupportsUndo) {
+    Edited e;
+    e.view->addComment({600, 420});
+    e.root.layout();
+    const auto before = e.graph().comments.at(0).color;
+    const auto at = e.shown({630, 430});
+    for (bool down : {true, false})
+        e.root.dispatch(glw::platform::MouseButtonChanged{1, MouseButton::Right, down, 1, at});
+    CHECK(e.host.open().size() == 1);
+    if (e.host.open().empty()) return;
+    auto& menu = e.host.open().front()->root;
+    Edited::key(menu, Key::Down);
+    Edited::key(menu, Key::Down);
+    Edited::key(menu, Key::Enter);
+    CHECK(e.host.open().size() == 1);
+    if (e.host.open().empty()) return;
+    auto& dialog = e.host.open().front()->root;
+    dialog.dispatch(glw::platform::KeyChanged{1, Key::A, glw::platform::shortcutModifier, true, false});
+    e.type("#147FC9", &dialog);
+    Edited::key(dialog, Key::Enter);
+    CHECK(e.graph().comments.at(0).color == 0x147fc9);
+    e.doc->undo();
+    CHECK(e.graph().comments.size() == 1 && e.graph().comments.at(0).color == before);
+}
+
+TEST(aColorPinStillAcceptsTextAndOpensThePickerBesideTheLiteral) {
+    Edited e;
+    e.rt.registry().addFunction("Paint", [](std::string) {}, {"Color"});
+    fg::Script s;
+    const auto id = s.addEventGraph().addNode("fn:Paint", 100, 50).id;
+    e.doc->setScript(s, "Test");
+    e.root.layout();
+    auto* node = e.view->nodeView(id);
+    CHECK(node && node->valueRect("Color"));
+    if (!node || !node->valueRect("Color")) return;
+    auto rect = *node->valueRect("Color");
+    e.click(e.view->itemPosition(*node) + Point{rect.right() + 10, rect.center().y});
+    CHECK(e.host.open().size() == 1);
+    if (e.host.open().empty()) return;
+    auto& dialog = e.host.open().front()->root;
+    dialog.dispatch(glw::platform::KeyChanged{1, Key::A, glw::platform::shortcutModifier, true, false});
+    e.type("#BAE012", &dialog);
+    Edited::key(dialog, Key::Enter);
+    CHECK(e.node(id).defaults.contains("Color") && e.node(id).defaults.at("Color").str() == "#BAE012");
+    e.doc->undo();
+    CHECK(!e.node(id).defaults.contains("Color"));
+}
+
 TEST(theBoxAndItsNodeFollowWhatIsTypedAndASpaceIsTyped) {
     Edited e;
     const fged::gl::NodeView& node = *e.view->nodeView(e.a);

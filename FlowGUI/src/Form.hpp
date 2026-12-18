@@ -11,7 +11,7 @@
 #include <memory>
 #include <optional>
 #include <variant>
-namespace glw { class Application; class Window; struct WindowOptions; }
+namespace glw { class Action; class Application; class Window; struct WindowOptions; }
 namespace flowgui {
 struct Cell {
     int row = 0, column = 0;
@@ -23,7 +23,10 @@ struct Control {
     fg::Json properties = fg::Json::object();
 };
 
-enum class LayoutKind { Grid, Horizontal, Vertical, Tabs };
+enum class LayoutKind { Grid, Horizontal, Vertical, Overlay, Tabs, Splitter };
+inline bool hasPages(LayoutKind kind) {
+    return kind == LayoutKind::Tabs || kind == LayoutKind::Splitter;
+}
 inline constexpr float automaticWeight = -1;
 inline constexpr int maxLayoutWeight = 1000;
 inline float trackWeight(const std::vector<float>& weights, std::size_t index) {
@@ -59,6 +62,10 @@ struct FormLayout {
     std::string initialTab;
     std::optional<ScrollSettings> scroll;
     std::optional<bool> panelExpanded; // present for a CollapsiblePanel
+    bool splitVertically = false;
+    bool groupBox = false;
+    bool showTitle = true;
+    bool showTabs = true;
     const FormItem* itemAt(Cell cell) const;
     bool contains(Cell cell) const;
     bool canPlace(Cell cell, int rowSpan, int columnSpan, const FormItem* except = nullptr) const;
@@ -120,6 +127,15 @@ struct RemovedItem {
 
 using FormEvent = std::function<void(std::string_view, std::vector<fg::Value>)>;
 using UiDispatch = std::function<void(std::function<void()>)>;
+struct FormAction {
+    std::string id;
+    fg::Json settings = fg::Json::object();
+    std::string key() const { return "Action." + id; }
+    std::string event() const { return key() + ".Triggered"; }
+    std::string displayName() const { return settings["text"].asString(id); }
+};
+using FormActions = std::map<std::string, std::shared_ptr<glw::Action>>;
+FormActions makeActions(const std::vector<FormAction>& definitions, FormEvent fire = {});
 struct FormTimer {
     static constexpr double minIntervalMs = 0;
     static constexpr double maxIntervalMs = 86400000;
@@ -134,11 +150,17 @@ struct FormTimer {
     static bool validInterval(double milliseconds);
 };
 struct FormBindings {
+    using Answer = std::function<void(std::optional<std::size_t>, std::string)>;
     using ChartPalette = decltype(glw::ChartStyle::series);
     std::map<std::string, fg::Value, std::less<>> controls;
     std::map<std::string, fg::Value, std::less<>> timers;
+    std::function<fg::Value(const std::string&)> otherControl;
+    std::function<void(const fg::RunResult&)> completed;
+    fg::Value target(const std::string& key) const;
+    std::function<void(std::string, std::int64_t)> notify;
+    std::function<void(std::string, bool, Answer)> openForm;
+    std::function<void(std::string)> sendToParent;
     std::atomic<std::shared_ptr<const ChartPalette>> chartPalette;
-    using Answer = std::function<void(std::optional<std::size_t>, std::string)>;
     std::function<void(std::string, std::string, bool, Answer)> message;
     std::function<void(glw::platform::FileDialogRequest, std::function<void(glw::platform::FileDialogResult)>)> chooseFile;
 };
@@ -170,30 +192,43 @@ struct ControlType {
     const char* targetType = nullptr;
     const char* targetLabel = nullptr;
     std::function<fg::Value(fg::Registry&, const FormItem&, glw::Widget&, const UiDispatch&)> target;
+    std::function<std::unique_ptr<glw::Widget>(const FormItem&, FormEvent, const FormActions&)> createWithActions;
     void bind(fg::Registry& reg, const FormItem& item, glw::Widget* widget = nullptr, const UiDispatch& dispatch = {}) const;
 };
 using ControlCatalog = std::vector<ControlType>;
 const ControlCatalog& standardControls();
 const ControlType& findControl(const ControlCatalog&, const std::string& type);
+namespace controls { int dateEditDayLimit(const FormItem& item); }
 bool validColor(std::string_view text, bool chartColor);
+std::optional<glw::Color> propertyColor(std::string_view text, const glw::UiContext& ui);
 glw::Icon resourceIcon(const fg::Json& resource);
-void registerFormNodes(fg::Registry&);
+void registerFormNodes(fg::Registry&, bool standalone = true);
 void bindItem(fg::Registry&, const FormItem&, glw::Widget* widget = nullptr, const UiDispatch& dispatch = {}, FormBindings* bindings = nullptr);
+void attachItem(fg::Registry&, const FormItem&, glw::Widget&, const UiDispatch&, FormBindings&, const std::string& key);
+void attachAction(fg::Registry&, const std::string& key, std::shared_ptr<glw::Action>, const UiDispatch&, FormBindings&);
 void bindTimer(fg::Registry&, const FormTimer&);
+void bindAction(fg::Registry&, const FormAction&, const FormActions* = nullptr, const UiDispatch& = {}, FormBindings* = nullptr);
 struct Form {
     static constexpr int maxTracks = 64;
     static constexpr int maxItems = maxTracks * maxTracks;
     static constexpr int maxDepth = 32;
     static constexpr std::size_t maxTimers = 256;
     FormLayout root;
+    // Standalone files carry a script. Once imported, only the caption
+    // remains here and FormProject owns all executable logic.
     fg::Script logic;
     std::vector<std::string> requiredPlugins;
     std::vector<FormTimer> timers;
+    std::vector<FormAction> actions;
     std::optional<glw::ColorScheme> colors;
     std::optional<glw::ThemeStyle> style;
     static Form blank();
     static Form load(const std::string& path, const ControlCatalog& catalog);
+    enum class Storage { Standalone, Project };
+    static Form fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage storage = Storage::Standalone);
+    fg::Json toJson(Storage storage = Storage::Standalone) const;
     void save(const std::string& path) const;
+    void rebaseUserControls(const std::string& previous, const std::string& destination);
     FormItem* find(const std::string& id);
     const FormItem* find(const std::string& id) const;
     FormLayout* layout(const std::string& id);
@@ -201,6 +236,7 @@ struct Form {
     const FormLayout* layout(const std::string& id) const;
     std::optional<LayoutKind> parentLayoutKind(const std::string& id) const;
     void forEachControl(const std::function<void(const FormItem&)>& visitor) const;
+    bool usesAction(const std::string& id) const;
     void normalizeRadioGroups(const std::string& preferred = {});
     void forEachItem(const std::function<void(const FormItem&)>& visitor) const;
     const FormItem* titleBarMenu() const;
@@ -211,6 +247,37 @@ struct Form {
     bool move(const std::string& id, const DropLocation& to);
     std::optional<RemovedItem> remove(const std::string& id);
 };
+// Form IDs are document-local and independent of the editable window titles.
+struct FormProject {
+    std::map<std::string, Form> forms;
+    std::string startup;
+    fg::Script logic;
+    static FormProject blank();
+    static FormProject load(const std::string& path, const ControlCatalog& catalog);
+    void save(const std::string& path) const;
+    void validate() const;
+    std::string add(Form form);
+    std::string import(FormProject other);
+    FormProject subset(const std::string& id) const;
+    void erase(const std::string& id);
+    bool canEmbed(const std::string& parent, const std::string& child) const;
+    const Form& resolve(const std::string& source) const;
+    std::string uniqueName(std::string name) const;
+private:
+    std::string insert(Form form);
+    void absorb(const std::string& id);
+    std::int64_t nextId_ = 1;
+};
+// Form-local IDs are qualified only at the boundary with the application script.
+std::string formKey(const std::string& id, const std::string& key);
+void registerProjectForm(fg::Registry&, const std::string& id, const Form&, bool qualifyTitles);
+void checkProject(const FormProject&, const std::string& path, const std::string& plugins);
+std::unique_ptr<glw::Widget> makeProjectView(std::shared_ptr<const FormProject>, const std::string& path,
+    const std::string& plugins, UiDispatch, std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr);
+std::unique_ptr<glw::Widget> formThumbnail(const FormProject&, const std::string& id);
+glw::Window& openProjectWindow(glw::Application&, const glw::WindowOptions&, std::shared_ptr<const FormProject>,
+                              const std::string& id, const std::string& path, const std::string& plugins,
+                              std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr, std::function<void(int)> onExit = {});
 glw::Window& openFormWindow(glw::Application&, const std::string& path, const std::string& plugins,
                            std::function<void(int)> onExit = {});
 glw::Window& openFormWindow(glw::Application&, const glw::WindowOptions&, const Form&, const std::string& path,
@@ -220,5 +287,7 @@ glw::Window& openFormWindow(glw::Application&, const glw::WindowOptions&, const 
 std::unique_ptr<glw::Widget> makeFormView(const Form&, const std::string& path, const std::string& plugins, UiDispatch dispatch,
                                         std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr, std::function<void(int)> onExit = {});
 std::vector<std::string> configureRuntime(fg::Runtime&, const std::string& path, const std::string& plugins);
+// A plugin can ship reusable .flowui components alongside its library.
+std::vector<std::string> pluginComponents(const fg::Runtime& runtime);
 void checkForm(const Form&, const std::string& path, const std::string& plugins);
 }

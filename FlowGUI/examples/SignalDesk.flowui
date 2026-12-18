@@ -1,0 +1,857 @@
+{
+  "format": "flowgraph-form",
+  "version": 3,
+  "layout": {
+    "kind": "vertical",
+    "items": [
+      {
+        "id": "Menu",
+        "type": "MenuBar",
+        "title": "Menu",
+        "properties": {
+          "titleBar": true,
+          "menus": [
+            {
+              "text": "View",
+              "items": [
+                {
+                  "kind": "action",
+                  "id": "Monitor",
+                  "action": "Monitor"
+                },
+                {
+                  "kind": "action",
+                  "id": "History",
+                  "action": "History"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "Tools",
+        "type": "ToolBar",
+        "title": "Tools",
+        "properties": {
+          "menus": [
+            {
+              "kind": "action",
+              "id": "Monitor",
+              "action": "Monitor"
+            },
+            {
+              "kind": "action",
+              "id": "History",
+              "action": "History"
+            }
+          ],
+          "showText": true
+        }
+      },
+      {
+        "id": "Workspace",
+        "title": "Workspace",
+        "layout": {
+          "kind": "splitter",
+          "items": [
+            {
+              "id": "Parameters",
+              "title": "Parameters",
+              "layout": {
+                "kind": "vertical",
+                "items": [
+                  {
+                    "id": "Notes",
+                    "type": "LineEdit",
+                    "title": "Notes",
+                    "properties": {
+                      "search": true,
+                      "placeholder": "Type a note and press Enter",
+                      "contextActions": [
+                        "Monitor",
+                        "History"
+                      ]
+                    }
+                  },
+                  {
+                    "id": "Schedule",
+                    "title": "Schedule",
+                    "layout": {
+                      "kind": "vertical",
+                      "items": [
+                        {
+                          "id": "Date",
+                          "type": "DateEdit",
+                          "title": "Date",
+                          "properties": {
+                            "year": 2026,
+                            "month": 6,
+                            "day": 21
+                          }
+                        },
+                        {
+                          "id": "Time",
+                          "type": "TimeEdit",
+                          "title": "Time",
+                          "properties": {
+                            "hour": 9,
+                            "minute": 30
+                          }
+                        }
+                      ],
+                      "groupBox": true
+                    },
+                    "placement": {
+                      "height": "preferred"
+                    }
+                  },
+                  {
+                    "id": "Input",
+                    "title": "Signal level",
+                    "layout": {
+                      "kind": "vertical",
+                      "items": [
+                        {
+                          "id": "Level",
+                          "type": "Slider",
+                          "title": "Level",
+                          "properties": {
+                            "value": 64
+                          }
+                        },
+                        {
+                          "id": "Trend",
+                          "type": "Sparkline",
+                          "title": "Trend",
+                          "properties": {
+                            "values": [
+                              23,
+                              29,
+                              32,
+                              44,
+                              52,
+                              48,
+                              60,
+                              64
+                            ],
+                            "capacity": 36
+                          }
+                        }
+                      ],
+                      "groupBox": true
+                    },
+                    "placement": {
+                      "height": "preferred"
+                    }
+                  },
+                  {
+                    "id": "Tint",
+                    "title": "Caption color",
+                    "layout": {
+                      "kind": "vertical",
+                      "items": [
+                        {
+                          "id": "TintPicker",
+                          "type": "ColorPicker",
+                          "title": "TintPicker",
+                          "properties": {
+                            "color": "#33B79A"
+                          }
+                        }
+                      ],
+                      "groupBox": true
+                    },
+                    "placement": {
+                      "height": "preferred"
+                    }
+                  },
+                  {
+                    "id": "Space",
+                    "type": "Spacer",
+                    "title": "Space",
+                    "properties": {}
+                  }
+                ],
+                "spacing": 9
+              },
+              "placement": {
+                "stretch": 36
+              }
+            },
+            {
+              "id": "Dashboard",
+              "title": "Dashboard",
+              "layout": {
+                "kind": "vertical",
+                "items": [
+                  {
+                    "id": "Pages",
+                    "title": "Pages",
+                    "layout": {
+                      "kind": "tabs",
+                      "showTabs": false,
+                      "items": [
+                        {
+                          "id": "Overview",
+                          "title": "Monitor",
+                          "layout": {
+                            "kind": "vertical",
+                            "items": [
+                              {
+                                "id": "Signal",
+                                "title": "Signal",
+                                "layout": {
+                                  "kind": "overlay",
+                                  "items": [
+                                    {
+                                      "id": "Strength",
+                                      "type": "Gauge",
+                                      "title": "Signal level",
+                                      "properties": {
+                                        "value": 64,
+                                        "unit": "%",
+                                        "needle": true
+                                      }
+                                    },
+                                    {
+                                      "id": "Caption",
+                                      "type": "Label",
+                                      "title": "LIVE",
+                                      "properties": {
+                                        "color": "#33B79A",
+                                        "fontSize": 16
+                                      },
+                                      "placement": {
+                                        "horizontal": "start",
+                                        "vertical": "start",
+                                        "margin": {
+                                          "top": 15,
+                                          "start": 15
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "id": "Analysis",
+                          "title": "Analysis",
+                          "layout": {
+                            "kind": "grid",
+                            "items": [
+                              {
+                                "id": "Frequency",
+                                "type": "Histogram",
+                                "title": "Distribution",
+                                "properties": {
+                                  "bins": 9,
+                                  "mean": true,
+                                  "legend": false,
+                                  "series": [
+                                    {
+                                      "id": "Readings",
+                                      "values": [
+                                        25,
+                                        26,
+                                        48,
+                                        78,
+                                        82,
+                                        84,
+                                        51,
+                                        54,
+                                        62,
+                                        52,
+                                        57,
+                                        66,
+                                        60,
+                                        28,
+                                        47,
+                                        73,
+                                        62,
+                                        65,
+                                        41,
+                                        38,
+                                        64
+                                      ]
+                                    }
+                                  ]
+                                },
+                                "row": 0,
+                                "column": 0
+                              },
+                              {
+                                "id": "Trace",
+                                "type": "ScatterChart",
+                                "title": "Recent readings",
+                                "properties": {
+                                  "legend": false,
+                                  "series": [
+                                    {
+                                      "id": "Signal",
+                                      "trend": true,
+                                      "values": [
+                                        24,
+                                        35,
+                                        26,
+                                        37,
+                                        28,
+                                        39,
+                                        43,
+                                        52,
+                                        46,
+                                        32,
+                                        43,
+                                        47,
+                                        56,
+                                        45,
+                                        51,
+                                        55,
+                                        68,
+                                        59,
+                                        63,
+                                        64
+                                      ]
+                                    }
+                                  ]
+                                },
+                                "row": 0,
+                                "column": 1
+                              },
+                              {
+                                "id": "Levels",
+                                "type": "HeatMap",
+                                "title": "Channels",
+                                "properties": {
+                                  "categories": [
+                                    "A",
+                                    "B",
+                                    "C",
+                                    "D"
+                                  ],
+                                  "values": [
+                                    14,
+                                    24,
+                                    12,
+                                    8,
+                                    7,
+                                    12,
+                                    22,
+                                    31,
+                                    9,
+                                    5,
+                                    35,
+                                    34,
+                                    38,
+                                    22,
+                                    11,
+                                    34,
+                                    27,
+                                    18,
+                                    32,
+                                    13,
+                                    21,
+                                    14,
+                                    28,
+                                    35
+                                  ]
+                                },
+                                "row": 1,
+                                "column": 0
+                              },
+                              {
+                                "id": "Samples",
+                                "type": "Sparkline",
+                                "title": "Samples",
+                                "properties": {
+                                  "kind": 1,
+                                  "values": [
+                                    25,
+                                    26,
+                                    48,
+                                    78,
+                                    82,
+                                    84,
+                                    51,
+                                    54,
+                                    62,
+                                    52,
+                                    57,
+                                    66,
+                                    60,
+                                    28,
+                                    47,
+                                    73,
+                                    62,
+                                    65,
+                                    41,
+                                    38,
+                                    64
+                                  ]
+                                },
+                                "row": 1,
+                                "column": 1
+                              }
+                            ],
+                            "rows": 2,
+                            "columns": 2,
+                            "rowWeights": [
+                              1,
+                              1
+                            ],
+                            "columnWeights": [
+                              1,
+                              1
+                            ],
+                            "spacing": 10
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              "placement": {
+                "stretch": 64
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "Status",
+        "type": "StatusBar",
+        "title": "Move the slider, or right-click the search field to switch pages.",
+        "properties": {}
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "Monitor",
+      "settings": {
+        "text": "Monitor"
+      }
+    },
+    {
+      "id": "History",
+      "settings": {
+        "text": "History"
+      }
+    }
+  ],
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Signal Desk",
+    "variables": [],
+    "graphs": [
+      {
+        "name": "EventGraph",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "x": 0,
+            "y": 0,
+            "def": "event:Action.Monitor.Triggered"
+          },
+          {
+            "id": 2,
+            "x": 310,
+            "y": 160,
+            "def": "hostvar:Pages"
+          },
+          {
+            "id": 3,
+            "x": 490,
+            "y": 0,
+            "def": "m:FormTabView.Set Active Tab",
+            "defaults": {
+              "Key": "Overview"
+            }
+          },
+          {
+            "id": 4,
+            "x": 950,
+            "y": 0,
+            "def": "form.notification",
+            "defaults": {
+              "Message": "Monitor",
+              "Milliseconds": 1200
+            }
+          },
+          {
+            "id": 5,
+            "x": 0,
+            "y": 300,
+            "def": "event:Action.History.Triggered"
+          },
+          {
+            "id": 6,
+            "x": 310,
+            "y": 460,
+            "def": "hostvar:Pages"
+          },
+          {
+            "id": 7,
+            "x": 490,
+            "y": 300,
+            "def": "m:FormTabView.Set Active Tab",
+            "defaults": {
+              "Key": "Analysis"
+            }
+          },
+          {
+            "id": 8,
+            "x": 950,
+            "y": 300,
+            "def": "form.notification",
+            "defaults": {
+              "Message": "History",
+              "Milliseconds": 1200
+            }
+          },
+          {
+            "id": 9,
+            "x": 0,
+            "y": 600,
+            "def": "event:Level.Value Changed"
+          },
+          {
+            "id": 10,
+            "x": 310,
+            "y": 760,
+            "def": "hostvar:Strength"
+          },
+          {
+            "id": 11,
+            "x": 490,
+            "y": 600,
+            "def": "m:FormGauge.Set Value"
+          },
+          {
+            "id": 12,
+            "x": 770,
+            "y": 760,
+            "def": "hostvar:Trend"
+          },
+          {
+            "id": 13,
+            "x": 950,
+            "y": 600,
+            "def": "m:FormSparkline.Append Value"
+          },
+          {
+            "id": 14,
+            "x": 1230,
+            "y": 760,
+            "def": "hostvar:Frequency"
+          },
+          {
+            "id": 15,
+            "x": 1410,
+            "y": 600,
+            "def": "m:FormHistogram.Append Value"
+          },
+          {
+            "id": 16,
+            "x": 1690,
+            "y": 760,
+            "def": "hostvar:Samples"
+          },
+          {
+            "id": 17,
+            "x": 1870,
+            "y": 600,
+            "def": "m:FormSparkline.Append Value"
+          },
+          {
+            "id": 18,
+            "x": 0,
+            "y": 920,
+            "def": "event:TintPicker.Color Changed"
+          },
+          {
+            "id": 19,
+            "x": 310,
+            "y": 1080,
+            "def": "hostvar:Caption"
+          },
+          {
+            "id": 20,
+            "x": 490,
+            "y": 920,
+            "def": "m:FormLabel.Set Text Color"
+          },
+          {
+            "id": 21,
+            "x": 0,
+            "y": 1220,
+            "def": "event:Notes.Submitted"
+          },
+          {
+            "id": 22,
+            "x": 310,
+            "y": 1380,
+            "def": "hostvar:Status"
+          },
+          {
+            "id": 23,
+            "x": 490,
+            "y": 1220,
+            "def": "m:FormStatusBar.Show Message",
+            "defaults": {
+              "Milliseconds": 4000
+            }
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              3,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Value"
+            ],
+            "to": [
+              3,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              3,
+              "Then"
+            ],
+            "to": [
+              4,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Then"
+            ],
+            "to": [
+              7,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              6,
+              "Value"
+            ],
+            "to": [
+              7,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              7,
+              "Then"
+            ],
+            "to": [
+              8,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              9,
+              "Then"
+            ],
+            "to": [
+              11,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              10,
+              "Value"
+            ],
+            "to": [
+              11,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              9,
+              "Value"
+            ],
+            "to": [
+              11,
+              "Value"
+            ]
+          },
+          {
+            "from": [
+              11,
+              "Then"
+            ],
+            "to": [
+              13,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              12,
+              "Value"
+            ],
+            "to": [
+              13,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              9,
+              "Value"
+            ],
+            "to": [
+              13,
+              "Value"
+            ]
+          },
+          {
+            "from": [
+              13,
+              "Then"
+            ],
+            "to": [
+              15,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              14,
+              "Value"
+            ],
+            "to": [
+              15,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              9,
+              "Value"
+            ],
+            "to": [
+              15,
+              "Value"
+            ]
+          },
+          {
+            "from": [
+              15,
+              "Then"
+            ],
+            "to": [
+              17,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              16,
+              "Value"
+            ],
+            "to": [
+              17,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              9,
+              "Value"
+            ],
+            "to": [
+              17,
+              "Value"
+            ]
+          },
+          {
+            "from": [
+              18,
+              "Then"
+            ],
+            "to": [
+              20,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              19,
+              "Value"
+            ],
+            "to": [
+              20,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              18,
+              "Color"
+            ],
+            "to": [
+              20,
+              "Color"
+            ]
+          },
+          {
+            "from": [
+              21,
+              "Then"
+            ],
+            "to": [
+              23,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              22,
+              "Value"
+            ],
+            "to": [
+              23,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              21,
+              "Text"
+            ],
+            "to": [
+              23,
+              "Text"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -168,6 +168,13 @@ void NodeView::layout() {
             default: break;
             }
             v.value = v.editor == Editor::Check ? (p.def.toBool() ? "x" : "") : defaultText(p);
+            if (p.type->kind == fg::TypeKind::String) {
+                if (const auto* choices = graph_.literalChoices(node_.defId, p.name)) {
+                    v.editor = Editor::Choice;
+                    for (const auto& [key, label] : *choices)
+                        if (v.value == key) { v.value = label; break; }
+                }
+            }
         }
         if (!v.label.empty())
             v.labelText.emplace(v.label, textStyle);
@@ -224,6 +231,11 @@ void NodeView::layout() {
             const float h = v.editor == Editor::Check ? checkSize : editorHeight;
             v.editorRect = {right + pinSpacing, top + (pinHeight - h) / 2, w, h};
             right = v.editorRect.right();
+            // Color literals remain ordinary, wireable strings. Also offer the picker to plugin nodes using this convention.
+            if (v.editor == Editor::Line && v.name == "Color" && v.type->kind == fg::TypeKind::String) {
+                v.swatchRect = {right + 4, v.editorRect.y, h, h};
+                right = v.swatchRect.right();
+            }
         }
         inputsWidth = std::max(inputsWidth, right + pinMargins.end);
         top += pinHeight;
@@ -312,12 +324,14 @@ std::optional<NodeView::PinHit> NodeView::pinAt(glw::Point point) const {
 
 std::optional<NodeView::ValueHit> NodeView::valueAt(glw::Point point) const {
     for (const Pin& v : inputs_) {
-        if (v.editor == Editor::None || !v.editorRect.inflated(1).contains(point))
+        const bool swatch = v.swatchRect.width > 0 && v.swatchRect.contains(point);
+        if (v.editor == Editor::None || (!swatch && !v.editorRect.inflated(1).contains(point)))
             continue;
         ValueHit hit;
         hit.kind = v.editor == Editor::Check ? ValueHit::Kind::Check : v.editor == Editor::Choice ? ValueHit::Kind::Choice : ValueHit::Kind::Line;
         hit.pin = v.name;
-        hit.rect = v.editorRect;
+        if (swatch) hit.kind = ValueHit::Kind::Color;
+        hit.rect = swatch ? v.swatchRect : v.editorRect;
         hit.text = v.value;
         hit.type = v.type;
         hit.value = v.def;
@@ -510,6 +524,12 @@ void NodeView::paint(glw::PaintContext& context) {
                     context.drawText(*v.valueText, {r.x + 6, r.y + (r.height - v.valueText->size().height) / 2 + v.valueText->opticalOffset()}, colors.fieldText);
                 }
                 p.popClip();
+            }
+            if (const auto box = v.swatchRect; box.width > 0) {
+                const auto color = pinSwatch(v.value, theme);
+                p.fillRoundedRect(box, 4, color.value_or(colors.field));
+                p.strokeRoundedRect(box, 4, 1, colors.fieldBorder);
+                if (!color) p.drawLine({box.x + 3, box.bottom() - 3}, {box.right() - 3, box.y + 3}, 1.5f, colors.mutedText);
             }
             if (v.editor == Editor::Choice) {
                 const float x = r.right() - 9, y = r.y + r.height / 2;

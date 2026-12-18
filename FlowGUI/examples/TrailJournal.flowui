@@ -137,7 +137,7 @@
           },
           {
             "id": 6,
-            "def": "m:FormImage.Set Image",
+            "def": "m:FormImage.Set Image Bytes",
             "x": 360,
             "y": 300,
             "defaults": {
@@ -160,7 +160,7 @@
           },
           {
             "id": 9,
-            "def": "m:FormImage.Set Image",
+            "def": "m:FormImage.Set Image Bytes",
             "x": 360,
             "y": 600,
             "defaults": {

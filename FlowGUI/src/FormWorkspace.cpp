@@ -3,6 +3,7 @@
 #include "FormWorkspace.hpp"
 #include "FileIo.hpp"
 #include <FlowGraphGLEditor/Icons.hpp>
+#include <FlowGraphEditorCore/RunSession.hpp>
 #include <FlowGraphGLEditor/Studio.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
@@ -15,6 +16,7 @@
 #include <GLWidgets/Widgets/ToolBar.hpp>
 #include <GLWidgets/Widgets/WindowFrame.hpp>
 #include <algorithm>
+#include <filesystem>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -32,6 +34,8 @@ std::string_view controlBindingId(std::string_view definition) {
     if (definition.starts_with(hostVariablePrefix)) return definition.substr(hostVariablePrefix.size());
     if (definition.starts_with("event:")) {
         definition.remove_prefix(6);
+        if (definition.starts_with("Action.") && definition.ends_with(".Triggered"))
+            return definition.substr(0, definition.size() - std::string_view(".Triggered").size());
         if (definition.starts_with("Timer.") && definition.ends_with(".Timeout"))
             return definition.substr(0, definition.size() - std::string_view(".Timeout").size());
     }
@@ -48,8 +52,9 @@ void stack(glw::Widget& widget, glw::Orientation direction = glw::Orientation::V
 constexpr char designerLayout[] = R"json({
     "split":"horizontal", "panes":[
         {"share":258.4, "split":"vertical", "panes":[
-            {"share":0.52, "tabs":["form-palette"], "hidden":true},
-            {"share":0.48, "tabs":["form-inspector"], "hidden":true}
+            {"share":0.23, "tabs":["form-project"], "hidden":true},
+            {"share":0.42, "tabs":["form-palette"], "hidden":true},
+            {"share":0.35, "tabs":["form-inspector"], "hidden":true}
         ]},
         {"share":881.888, "split":"vertical", "panes":[
             {"share":0.094359, "tabs":["form-toolbar"], "hidden":true},
@@ -100,6 +105,7 @@ struct DesignerTool {
 };
 constexpr DesignerTool designerTools[] = {
     {"form-toolbar", "Toolbar", "toolbar"},
+    {"form-project", "Project", "project-browser"},
     {"form-palette", "Palette", "style"},
     {"form-inspector", "Inspector", "struct"},
     {"form-details", "Details", "configure"},
@@ -133,8 +139,9 @@ private:
 
 class DocumentSession {
 public:
-    DocumentSession(Form form, std::string path, glw::Application& app, std::string plugins, glw::Settings& settings)
-        : app_(app), settings_(settings), form_(std::move(form)), path_(std::move(path)), plugins_(std::move(plugins)) {}
+    DocumentSession(FormProject project, std::string path, glw::Application& app, std::string plugins, glw::Settings& settings)
+        : app_(app), settings_(settings), project_(std::move(project)), active_(project_.startup),
+          form_(project_.forms.at(active_)), path_(std::move(path)), plugins_(std::move(plugins)) {}
 
     ~DocumentSession() {
         closePreview();
@@ -153,39 +160,83 @@ public:
                 std::vector<glw::MenuItem> fileMenu, std::unique_ptr<glw::ToolBar> toolbar, const FormWorkspaceOptions& host) {
         for (const auto& error : configureRuntime(runtime_, path_, plugins_)) std::cerr << error << '\n';
         const auto& catalog = standardControls();
-        form_.forEachItem([&](const FormItem& item) { bindItem(runtime_.registry(), item); });
-        for (const auto& timer : form_.timers) bindTimer(runtime_.registry(), timer);
+        for (const auto& [id, form] : project_.forms) registerProjectForm(runtime_.registry(), id, form, project_.forms.size() > 1);
+        labelEvents();
 
         auto workspace = makeDesigner(app_, form_, catalog, {
             .persist = [this](const Form& form) {
-                if (path_.empty()) dirty_ = true;
-                else form.save(path_);
+                dirty_ = true;
                 closePreview();
-                bool renamed = updateTimerBindings(form);
+                bool renamed = updateBindings(form_.timers, form.timers, bindTimer);
+                renamed |= updateBindings(form_.actions, form.actions, [](auto& registry, const auto& action) { bindAction(registry, action); });
                 form.forEachItem([&](const FormItem& item) {
                     const auto& label = item.displayTitle().empty() ? item.id : item.displayTitle();
-                    renamed |= runtime_.registry().renameHostVariable(item.id, label);
+                    renamed |= runtime_.registry().renameHostVariable(formKey(active_, item.id), title(form_, label));
                 });
-                if (renamed) editor_->document().refresh();
+                if (renamed) { labelEvents(); editor_->document().refresh(); }
             },
             .itemAdded = [this](const FormItem& item) {
-                bindItem(runtime_.registry(), item);
+                auto named = item;
+                named.id = formKey(active_, item.id);
+                named.name = title(form_, item.displayTitle().empty() ? item.id : item.displayTitle());
+                bindItem(runtime_.registry(), named);
+                labelEvents();
                 editor_->document().refresh();
             },
-            .isIdReserved = [this](const std::string& id) { return reservedIds_.contains(id); },
+            .isIdReserved = [this](const std::string& id) { return reservedIds_.contains(formKey(active_, id)); },
             .editEvent = [this](const std::string& id, const std::string& event) { showEvent(id, event); },
             .hasBindings = [this](const RemovedItem& removed) {
-                const auto definitions = bindingDefinitions(removed);
+                const auto definitions = bindingDefinitions(active_, removed);
                 return std::ranges::any_of(editor_->document().script().graphs, [&](const fg::Graph& graph) {
                     return std::ranges::any_of(graph.nodes, [&](const fg::Node& node) { return definitions.contains(node.def); });
                 });
             },
-            .remove = [this](Form changed, const RemovedItem& removed) { remove(std::move(changed), removed); }
+            .remove = [this](Form changed, const RemovedItem& removed) { remove(std::move(changed), removed); },
+            .pluginComponents = pluginComponents(runtime_),
+            .project = &project_,
+            .activeForm = [this] { return active_; },
+            .activateForm = [this](const std::string& id) { activateForm(id); },
+            .editProject = [this](ProjectEdit edit) {
+                auto next = snapshot();
+                auto id = active_;
+                edit(next, id);
+                next.validate();
+                if (!next.forms.contains(id)) throw std::runtime_error("Missing active form.");
+                closePreview();
+                auto& doc = editor_->document();
+                const bool imported = next.logic.graphs.size() != doc.script().graphs.size() ||
+                                      next.logic.variables.size() != doc.script().variables.size() ||
+                                      next.logic.structs.size() != doc.script().structs.size();
+                for (const auto& [key, old] : project_.forms)
+                    if (!next.forms.contains(key)) unbindForm(key, key == active_ ? form_ : old);
+                for (const auto& [key, added] : next.forms)
+                    if (!project_.forms.contains(key)) registerProjectForm(runtime_.registry(), key, added, next.forms.size() > 1);
+                project_ = std::move(next);
+                dirty_ = true;
+                active_ = id;
+                form_ = project_.forms.at(id);
+                rebuildChoices();
+                refreshLabels();
+                labelEvents();
+                if (imported) doc.edit("Import Form", [this](fg::Script& script) { script = project_.logic; });
+                else doc.refresh();
+                retiredBindings_.clear();
+            },
+            .exportForm = [this](const std::string& id, const std::string& file) {
+                if (!path_.empty() && std::filesystem::weakly_canonical(fg::file::path(file)) ==
+                    std::filesystem::weakly_canonical(fg::file::path(path_)))
+                    throw std::runtime_error("Export the form to a different file.");
+                snapshot().subset(id).save(file);
+            }
         });
         auto designer = std::make_unique<DocumentPage>(designer_, attached);
         auto previewAction = std::make_shared<glw::Action>(tr("Preview"), [this] { openPreview(*designer_); });
+        auto currentForm = std::make_shared<glw::Action>(tr("Preview Current Form"), [this] { openPreview(*designer_, true); });
+        currentForm->setIcon(fged::gl::studioIcon("continue"));
         previewAction->setShortcut({glw::platform::Key::F5});
         previewAction->setIcon(fged::gl::studioIcon("continue"));
+        workspace.importForm->setIcon(fged::gl::studioIcon("open"));
+        fileMenu.insert(fileMenu.begin() + 2, glw::MenuItem{.action = std::move(workspace.importForm)});
         workspace.rootLayout->setIcon(fged::gl::studioIcon("frame-all"));
         workspace.deleteItem->setIcon(fged::gl::studioIcon("delete"));
         toolbar->addSeparator();
@@ -208,6 +259,7 @@ public:
         designerMenus_ = {
             {.text = tr("&File"), .items = std::move(fileMenu)},
             {.text = tr("F&orm"), .items = {{.action = std::move(workspace.rootLayout)}, {.action = std::move(previewAction)},
+                {.action = std::move(currentForm)},
                 glw::MenuItem::separatorItem(), {.shortcut = tr("Delete"), .action = std::move(workspace.deleteItem)}}}
         };
         tutorialRequested_ = host.onTutorialRequested;
@@ -226,13 +278,16 @@ public:
         options.wrapTutorialWorkspace = host.wrapTutorialWorkspace;
         options.embedded = fged::gl::EmbeddedHost{
             .applyScript = [this, saveRequested = std::move(saveRequested)](const fg::Script& script) {
-                auto changed = withLogic(script);
                 try {
-                    if (!path_.empty()) changed.save(path_);
+                    auto next = snapshot(script);
+                    if (!path_.empty()) {
+                        next.save(path_);
+                        dirty_ = false;
+                    }
+                    project_ = std::move(next);
                 } catch (const std::exception& e) {
                     return std::string(e.what());
                 }
-                form_ = std::move(changed);
                 if (path_.empty()) {
                     dirty_ = true;
                     app_.post([keep = std::weak_ptr<int>(alive_), saveRequested] { if (!keep.expired()) saveRequested(); });
@@ -250,7 +305,11 @@ public:
             .appearanceChanged = [this] { refreshDesignerMenu(); }
         };
         editor_ = std::make_unique<fged::gl::Studio>(app_, runtime_, std::move(options));
-        editor_->document().setScript(form_.logic, form_.logic.name);
+        rebuildChoices();
+        editor_->document().literalChoices = [this](const std::string& type, const std::string& pin) {
+            return pin == "Form" && (type == "form.open" || type == "form.dialog.custom") ? &choices_ : nullptr;
+        };
+        editor_->document().setScript(project_.logic, project_.logic.name);
         reserveReferencedIds(editor_->document().script());
         editor_->document().changed.connect([this](bool structural) {
             if (!structural) return;
@@ -296,9 +355,9 @@ public:
     bool dirty() const { return dirty_ || editor_->document().isDirty(); }
 
     void save(std::string path) {
-        auto updated = withLogic(editor_->document().script());
-        updated.save(path);
-        form_ = std::move(updated);
+        auto next = snapshot();
+        next.save(path);
+        project_ = std::move(next);
         path_ = std::move(path);
         editor_->document().markSaved();
         dirty_ = false;
@@ -411,22 +470,22 @@ private:
         }
     }
 
-    void openPreview(DocumentPage& owner) {
+    void openPreview(DocumentPage& owner, bool currentForm = false) {
         if (previewWindow_) {
+            if (editor_->runSession().state() == fged::core::RunState::Paused) editor_->runSession().resume();
             app_.docking().raiseWindow(previewWindow_->ui());
             return;
         }
         try {
-            std::weak_ptr<fg::AsyncExecutor> executor;
-            previewWindow_ = &openFormWindow(app_, {.title = tr("FlowGUI Preview")},
-                                             withLogic(editor_->document().script()), path_, plugins_, &executor);
-            previewExecutor_ = std::move(executor);
+            auto project = std::make_shared<FormProject>(snapshot());
+            const auto entry = currentForm ? active_ : project->startup;
+            previewWindow_ = &openProjectWindow(app_, {.title = glw::LocalizedText(project->forms.at(entry).logic.name)},
+                project, entry, path_, plugins_, &previewExecutor_);
+            if (!editor_->attach(previewExecutor_.lock())) throw std::runtime_error("Could not attach the debugger to Preview.");
             previewWindow_->setOnCloseRequested([this, alive = std::weak_ptr<int>(alive_)] {
                 if (!alive.expired()) closePreview();
                 return true;
             });
-            if (!editor_->attach(previewExecutor_.lock()))
-                throw std::runtime_error("Could not attach the debugger to Preview.");
             editor_->refreshProfileTarget();
         } catch (const std::exception& e) {
             closePreview();
@@ -458,36 +517,40 @@ private:
                 if (const auto id = controlBindingId(node.def); !id.empty()) reservedIds_.emplace(id);
     }
 
-    bool updateTimerBindings(const Form& changed) {
+    template<class Resource, class Bind>
+    bool updateBindings(const std::vector<Resource>& previous, const std::vector<Resource>& current, Bind bind) {
         auto& registry = runtime_.registry();
         bool updated = false;
-        for (const auto& timer : form_.timers) {
-            if (std::ranges::find(changed.timers, timer.id, &FormTimer::id) != changed.timers.end()) continue;
-            if (auto node = registry.takeHostVariable(timer.key())) retiredBindings_.push_back(std::move(node));
-            if (auto node = registry.takeTransientEvent(timer.event())) retiredBindings_.push_back(std::move(node));
-            reservedIds_.insert(timer.key());
+        for (const auto& item : previous) {
+            if (std::ranges::find(current, item.id, &Resource::id) != current.end()) continue;
+            if (auto node = registry.takeHostVariable(formKey(active_, item.key()))) retiredBindings_.push_back(std::move(node));
+            if (auto node = registry.takeTransientEvent(formKey(active_, item.event()))) retiredBindings_.push_back(std::move(node));
+            reservedIds_.insert(formKey(active_, item.key()));
             updated = true;
         }
-        for (const auto& timer : changed.timers) {
-            if (std::ranges::find(form_.timers, timer.id, &FormTimer::id) == form_.timers.end()) {
-                bindTimer(registry, timer);
+        for (const auto& item : current) {
+            if (std::ranges::find(previous, item.id, &Resource::id) == previous.end()) {
+                auto named = item;
+                named.id = formKey(active_, item.id);
+                bind(registry, named);
+                registry.renameHostVariable(formKey(active_, item.key()), title(form_, item.displayName()));
                 updated = true;
-            } else updated |= registry.renameHostVariable(timer.key(), timer.displayName());
+            } else updated |= registry.renameHostVariable(formKey(active_, item.key()), title(form_, item.displayName()));
         }
         return updated;
     }
 
-    std::unordered_set<std::string> bindingDefinitions(const RemovedItem& removed) const {
+    std::unordered_set<std::string> bindingDefinitions(const std::string& key, const RemovedItem& removed) const {
         const auto belongs = [&](const std::string& name) {
             const auto dot = name.find('.');
             if (dot == std::string::npos) return false;
             const auto id = name.substr(0, dot);
-            return std::ranges::find(removed.controls, id) != removed.controls.end() ||
-                   std::ranges::find(removed.layouts, id) != removed.layouts.end();
+            const auto matches = [&](const auto& local) { return formKey(key, local) == id; };
+            return std::ranges::any_of(removed.controls, matches) || std::ranges::any_of(removed.layouts, matches);
         };
         std::unordered_set<std::string> definitions;
         for (const auto* group : {&removed.controls, &removed.layouts})
-            for (const auto& id : *group) definitions.insert(fg::Registry::hostVariablePrefix + id);
+            for (const auto& id : *group) definitions.insert(fg::Registry::hostVariablePrefix + formKey(key, id));
         for (const auto* event : runtime_.registry().events())
             if (event->source == controlBindingSource && belongs(event->name) && runtime_.registry().isTransientEvent(event->name))
                 definitions.insert("event:" + event->name);
@@ -497,13 +560,7 @@ private:
         return definitions;
     }
 
-    void remove(Form changed, const RemovedItem& removed) {
-        const auto definitions = bindingDefinitions(removed);
-        auto& document = editor_->document();
-        changed.logic = document.script();
-        if (!path_.empty()) changed.save(path_);
-        form_ = std::move(changed);
-        closePreview();
+    void unbind(const std::unordered_set<std::string>& definitions) {
         for (const auto& definition : definitions) {
             auto& registry = runtime_.registry();
             std::unique_ptr<fg::NodeDef> node;
@@ -513,14 +570,81 @@ private:
             else node = registry.takeFunction(definition.substr(3));
             if (node) retiredBindings_.push_back(std::move(node));
         }
-        if (!definitions.empty()) document.refresh();
-        if (path_.empty()) dirty_ = true;
-        else document.markSaved();
     }
 
-    Form withLogic(const fg::Script& script) const {
-        auto form = form_;
-        form.logic = script;
+    void remove(Form changed, const RemovedItem& removed) {
+        const auto definitions = bindingDefinitions(active_, removed);
+        form_ = std::move(changed);
+        dirty_ = true;
+        closePreview();
+        unbind(definitions);
+        if (!definitions.empty()) { labelEvents(); editor_->document().refresh(); }
+    }
+
+    std::string title(const Form& form, const std::string& label) const {
+        return project_.forms.size() > 1 ? form.logic.name + " / " + label : label;
+    }
+
+    void labelEvents() {
+        auto& registry = runtime_.registry();
+        for (const auto* event : registry.events()) {
+            const auto& name = event->name;
+            const auto dot = name.rfind('.');
+            if (dot == name.npos) continue;
+            const auto receiver = name.substr(0, dot);
+            std::string title;
+            if (const auto* ref = registry.findNode(fg::Registry::hostVariablePrefix + receiver))
+                title = ref->title;
+            else if (receiver == "Form" || receiver.ends_with("/Form")) {
+                const auto key = receiver == "Form" ? "F1" : receiver.substr(0, receiver.find('/'));
+                if (auto it = project_.forms.find(key); it != project_.forms.end()) title = it->second.logic.name;
+            }
+            if (!title.empty())
+                if (auto* def = registry.mutableNode("event:" + name)) def->title = title + name.substr(dot);
+        }
+    }
+
+    void refreshLabels() {
+        auto& reg = runtime_.registry();
+        for (const auto& [key, form] : project_.forms) {
+            form.forEachItem([&](const FormItem& item) {
+                reg.renameHostVariable(formKey(key, item.id), title(form, item.displayTitle().empty() ? item.id : item.displayTitle()));
+            });
+            for (const auto& timer : form.timers) reg.renameHostVariable(formKey(key, timer.key()), title(form, timer.displayName()));
+            for (const auto& action : form.actions) reg.renameHostVariable(formKey(key, action.key()), title(form, action.displayName()));
+        }
+    }
+
+    void unbindForm(const std::string& key, const Form& form) {
+        RemovedItem all;
+        form.forEachItem([&](const FormItem& item) { all.controls.push_back(item.id); });
+        unbind(bindingDefinitions(key, all));
+        for (const auto& timer : form.timers)
+            unbind({fg::Registry::hostVariablePrefix + formKey(key, timer.key()), "event:" + formKey(key, timer.event())});
+        for (const auto& action : form.actions)
+            unbind({fg::Registry::hostVariablePrefix + formKey(key, action.key()), "event:" + formKey(key, action.event())});
+        unbind({"event:" + formKey(key, "Form.Opened"), "event:" + formKey(key, "Form.Message")});
+    }
+
+    void rebuildChoices() {
+        choices_.clear();
+        for (const auto& [id, form] : project_.forms)
+            choices_.emplace_back("form:" + id, form.logic.name);
+    }
+
+    void activateForm(const std::string& id) {
+        if (id == active_ || !project_.forms.contains(id)) return;
+        project_.forms.at(active_) = form_;
+        active_ = id;
+        form_ = project_.forms.at(active_);
+    }
+
+    FormProject snapshot() const { return snapshot(editor_->document().script()); }
+    FormProject snapshot(const fg::Script& script) const {
+        auto project = project_;
+        project.logic = script;
+        project.forms.at(active_) = form_;
+        auto& form = project.forms.at(project.startup);
         // Preserve declared requirements, including plugins that only supply types.
         for (const auto& plugin : runtime_.loadedPlugins()) {
             if (std::ranges::find(form.requiredPlugins, plugin) != form.requiredPlugins.end()) continue;
@@ -532,11 +656,11 @@ private:
             };
             if (std::ranges::any_of(script.graphs, usesPlugin)) form.requiredPlugins.push_back(plugin);
         }
-        return form;
+        return project;
     }
 
     void showEvent(const std::string& id, const std::string& event) {
-        const auto definition = "event:" + id + "." + event;
+        const auto definition = "event:" + formKey(active_, id + "." + event);
         auto& doc = editor_->document();
         activate(*logic_);
         for (const auto& graph : doc.script().graphs) {
@@ -548,7 +672,8 @@ private:
             }
         }
         const auto timer = std::ranges::find_if(form_.timers, [&](const FormTimer& timer) { return timer.key() == id; });
-        const auto name = doc.script().uniqueGraphName(timer == form_.timers.end() ? id : timer->displayName());
+        const auto label = timer == form_.timers.end() ? id : timer->displayName();
+        const auto name = doc.script().uniqueGraphName(title(form_, label));
         fg::NodeId entry = 0;
         doc.edit("Add event handler", [&](fg::Script& script) { entry = script.addEventGraph(name).addNode(definition).id; });
         editor_->focusNode(name, entry);
@@ -556,6 +681,9 @@ private:
 
     glw::Application& app_;
     glw::Settings& settings_;
+    FormProject project_;
+    std::string active_;
+    fged::core::Document::Choices choices_;
     Form form_;
     std::string path_;
     std::string plugins_;
@@ -583,7 +711,7 @@ class FormWorkspace::Impl {
 public:
     Impl(glw::Application& app, const std::string& path, std::string plugins, FormWorkspaceOptions options)
         : app_(app), plugins_(std::move(plugins)), options_(std::move(options)) {
-        auto form = path.empty() ? Form::blank() : Form::load(path, standardControls());
+        auto form = path.empty() ? FormProject::blank() : FormProject::load(path, standardControls());
         const auto editor = editorOptions();
         fged::gl::applyStudioPreferences(app_, editor);
         const auto folder = app_.platform().preferencesFolder(editor.organization, editor.settingsName);
@@ -657,8 +785,8 @@ private:
             return item;
         };
         std::vector<glw::MenuItem> items{
-            withButton("New Form", [this] {
-                whenSaved([this] { setDocument(Form::blank(), {}); });
+            withButton("New Project", [this] {
+                whenSaved([this] { setDocument(FormProject::blank(), {}); });
             }, Key::N, "new"),
             withButton("Open", [this] { whenSaved([this] { open(); }); }, Key::O, "open"),
             glw::MenuItem::separatorItem(),
@@ -681,7 +809,7 @@ private:
         whenReadyToLeave(options_.onProjectBrowserRequested);
     }
 
-    void setDocument(Form form, const std::string& path, glw::MajorTabs& tabs) {
+    void setDocument(FormProject form, const std::string& path, glw::MajorTabs& tabs) {
         if (document_) document_->saveDesignerLayout();
         auto next = std::make_unique<DocumentSession>(std::move(form), path, app_, plugins_, settings_);
         Continuation browse;
@@ -706,7 +834,7 @@ private:
         if (!path.empty() && options_.onProjectPath) options_.onProjectPath(path);
     }
 
-    void setDocument(Form form, const std::string& path) {
+    void setDocument(FormProject form, const std::string& path) {
         // The page owns the actions that request a new document. Keep it alive until input dispatch has ended.
         app_.post([this, alive = std::weak_ptr<int>(alive_), form = std::move(form), path]() mutable {
             if (alive.expired()) return;
@@ -772,7 +900,7 @@ private:
                 if (alive.expired()) return;
                 if (result.failed()) { warn(result.error); return; }
                 if (result.files.empty()) return;
-                try { setDocument(Form::load(result.files.front(), standardControls()), result.files.front()); }
+                try { setDocument(FormProject::load(result.files.front(), standardControls()), result.files.front()); }
                 catch (const std::exception& e) { warn(e.what()); }
             }, &window());
     }
@@ -807,7 +935,7 @@ private:
 
     void whenSaved(Continuation then) {
         if (!document_->dirty()) { then(); return; }
-        glw::showMessage(document_->designer(), tr("Save the changes?"), tr("Save the form and its logic before closing it."),
+        glw::showMessage(document_->designer(), tr("Save the changes?"), tr("Save all forms and their logic before closing the project."),
             {tr("Save"), tr("Don't Save"), tr("Cancel")}, [this, alive = std::weak_ptr<int>(alive_), then = std::move(then)](auto choice) {
                 if (alive.expired()) return;
                 if (choice == 0u) save(then);

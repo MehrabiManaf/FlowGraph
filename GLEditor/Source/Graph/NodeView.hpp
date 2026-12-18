@@ -45,7 +45,7 @@ public:
     std::optional<PinHit> pinAt(glw::Point point) const;
     // The box of an input's value at `point` (its own coordinates): what is clicked to change the value.
     struct ValueHit {
-        enum class Kind : std::uint8_t { Check, Line, Choice } kind = Kind::Line;
+        enum class Kind : std::uint8_t { Check, Line, Choice, Color } kind = Kind::Line;
         std::string pin;
         glw::Rect rect;                     // its own coordinates
         std::string text;                   // as the box shows it (Check: "x" when true)
@@ -85,7 +85,7 @@ private:
         const fg::TypeDesc* type = nullptr;
         fg::Value def;
         std::string doc;
-        glw::Rect connector, labelRect, editorRect, lockRect;
+        glw::Rect connector, labelRect, editorRect, swatchRect, lockRect;
         std::optional<glw::text::TextLayout> labelText, valueText;
     };
 

@@ -37,6 +37,7 @@ public:
         Handle handle = 0;
         std::string name;               // event / function that was run
         RunResult result;
+        std::shared_ptr<void> context;
     };
     using CompletionHandler = std::function<void(const Completion&)>;
 
@@ -56,7 +57,11 @@ public:
 
     // Queue an event / function call. Returns 0 (and sets `error`) when it cannot be started. `forced` lets a
     // wrapper choose the handle (AsyncExecutor hands out handles before the worker thread sees the request).
-    Handle postEvent(const std::string& name, std::vector<Value> args = {}, std::string* error = nullptr, Handle forced = 0);
+    // An optional event context temporarily supplies Instance::userData() during this task, including after a wait.
+    // In serial mode a waiting context yields to other contexts (e.g. a modal window). A breakpoint stops them all.
+    Handle postEvent(const std::string& name, std::vector<Value> args = {}, std::string* error = nullptr, Handle forced = 0,
+                     std::shared_ptr<void> context = {});
+    void abortContext(const std::shared_ptr<void>& context);
     Handle postFunction(const std::string& name, std::vector<Value> args = {}, std::string* error = nullptr, Handle forced = 0);
     void setCompletionHandler(CompletionHandler h) { completion_ = std::move(h); }
     // Called when a task whose wait ended is about to run again.
@@ -91,9 +96,12 @@ private:
         std::string name;
         std::shared_ptr<Task> task;
         bool resume = false;
+        std::shared_ptr<void> context;
     };
     Handle add(std::shared_ptr<Task> t, const std::string& name, Handle forced);
     void finish(size_t index);
+    size_t serialIndex() const;
+    void runEntry(Entry& entry, uint64_t limit);
     void pumpSerial(PumpStats& st, uint64_t nodesPerTask);
 
     std::shared_ptr<const Program> program_;
@@ -129,15 +137,17 @@ public:
     AsyncExecutor& operator=(const AsyncExecutor&) = delete;
 
     // Thread safe. A request that cannot be started is reported through Callbacks::completed (state Failed).
-    Handle postEvent(const std::string& name, std::vector<Value> args = {});
+    Handle postEvent(const std::string& name, std::vector<Value> args = {}, std::shared_ptr<void> context = {});
+    // Stop all pending events and remove the timers of one event source.
+    void removeContext(std::shared_ptr<void> context);
     Handle postFunction(const std::string& name, std::vector<Value> args = {});
 
     // Named events scheduled on the worker. At most one invocation per timer can be queued or running.
     // A zero interval makes the timer due on every worker pass where it has no pending invocation.
     // Configuring an active timer restarts its countdown. Stopping a timer leaves a dispatched handler alone.
-    void configureEventTimer(const std::string& name, std::chrono::steady_clock::duration interval, bool repeat);
-    void startEventTimer(const std::string& name, bool restart = true);
-    void stopEventTimer(const std::string& name);
+    void configureEventTimer(const std::string& name, std::chrono::steady_clock::duration interval, bool repeat, std::shared_ptr<void> context = {});
+    void startEventTimer(const std::string& name, bool restart = true, std::shared_ptr<void> context = {});
+    void stopEventTimer(const std::string& name, std::shared_ptr<void> context = {});
     void stopEventTimers();
     // Pause delivery while the host catches up. Deadlines and explicit start/stop commands are preserved.
     void suspendEventTimers(bool suspended);
@@ -174,7 +184,7 @@ private:
     void run();
     void post(std::function<void()> cmd);
     void notifyWorker();               // called under mu_
-    bool queueEvent(const std::string& name, std::vector<Value> args, Handle handle);
+    bool queueEvent(const std::string& name, std::vector<Value> args, Handle handle, const std::shared_ptr<void>& context);
     std::optional<Clock::time_point> nextEventTimer() const;
     void dispatchEventTimers(Clock::time_point now);
 
@@ -182,7 +192,7 @@ private:
     Debugger* debugger_;
     Callbacks cb_;
     Executor exec_;
-    std::map<std::string, EventTimer, std::less<>> eventTimers_;
+    std::map<std::pair<std::string, std::shared_ptr<void>>, EventTimer> eventTimers_;
     bool timersSuspended_ = false;
     std::thread thread_;
     std::mutex mu_;
