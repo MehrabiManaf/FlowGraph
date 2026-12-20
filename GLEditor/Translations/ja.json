@@ -1,6 +1,9 @@
 {
   "language": "ja",
   "texts": {
+    "Exit": ["Exit", "終了"],
+    "Closed": ["Closed", "閉じたとき"],
+    "Close Form": ["Close Form", "フォームを閉じる"],
     "Project": ["Project", "プロジェクト"],
     "Forms": ["Forms", "フォーム"],
     "Duplicate Form": ["Duplicate Form", "フォームを複製"],
@@ -97,6 +100,9 @@
     "Add page": ["Add page", "ページを追加"],
     "Initial page": ["Initial page", "初期ページ"],
     "Resized": ["Resized", "サイズ変更時"],
+    "Edit action": ["Edit action", "アクションを編集"],
+    "Shortcut": ["Shortcut", "ショートカット"],
+    "Enter a unique shortcut such as Ctrl+S or F5.": ["Enter a unique shortcut such as Ctrl+S or F5.", "Ctrl+S や F5 など、重複しないショートカットを入力してください。"],
     "Actions": ["Actions", "アクション"],
     "Action in use": ["Action in use", "使用中のアクション"],
     "Remove this action from menus and toolbars first.": ["Remove this action from menus and toolbars first.", "先にメニューとツールバーからこのアクションを削除してください。"],

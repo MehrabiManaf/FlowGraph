@@ -308,9 +308,8 @@ MyScriptPanel::MyScriptPanel(core::Document& doc) : doc_(doc), edits_(doc) {
         t.setRowHeight(rowHeight);
         t.setSelectionMode(glw::SelectionMode::Single);
         t.setEditTriggers(glw::EditTriggers::F2);           // a double click opens it
-        // a variable's: the name at least as wide as the widest (rebuild) and all the room its type leaves, the type as
-        // wide as the widest (measured again as they change); a struct's: the name as wide as it needs, its fields all the rest (as the Details' tables). What does
-        // not fit gives way - the type, the name - cut with "...", before the table would scroll across
+        // Reserve enough room to recognize a name, then fit the types and give the name
+        // the remaining width. One long name must not squeeze every type down to an ellipsis.
         if (member == core::Member::Struct) {
             t.setColumnSizing(0, glw::ColumnSizing::FitContent);
             t.setColumnYields(0, true);
@@ -318,6 +317,8 @@ MyScriptPanel::MyScriptPanel(core::Document& doc) : doc_(doc), edits_(doc) {
         } else {
             t.setColumnSizing(0, glw::ColumnSizing::Stretch);
             if (details) {
+                t.setColumnWidth(0, 88);
+                t.setColumnYields(0, true);
                 t.setColumnSizing(1, glw::ColumnSizing::FitContent);
                 t.setColumnYields(1, true);
             }
@@ -489,17 +490,6 @@ void MyScriptPanel::rebuild() {
     for (const auto& section : sections_)
         section->panel->setExpandable(!section->model->rows.empty(), rebuilt_);
     rebuilt_ = true;
-    // a variable's name: at least as wide as the widest (as the Details' tables), its type giving way first
-    if (const glw::UiContext* ui = context())
-        for (Section* variableSection : {sectionOf(core::Member::Variable), sectionOf(core::Member::Local), hostVariables_}) {
-            Section& section = *variableSection;
-            float widest = glw::TableView::minimumColumnWidth;
-            for (const Entry& e : section.model->rows) {
-                const glw::text::TextLayout text(e.name, glw::text::TextStyle{{&ui->fonts.defaultFont()}, ui->theme.fontSize});
-                widest = std::max(widest, std::ceil(text.size().width) + 28);       // (a cell's: its color's room, its margins)
-            }
-            section.table->setColumnWidth(0, widest);
-        }
     Section& localSection = *sectionOf(core::Member::Local);
     localSection.panel->setVisible(hasLocals);
     if (hasLocals)

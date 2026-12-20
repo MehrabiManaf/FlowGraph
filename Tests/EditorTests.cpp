@@ -174,6 +174,42 @@ TEST(undo_redo_restores_script) {
     CHECK(f.scene.nodeItem(3));
 }
 
+TEST(host_and_graph_edits_share_history_and_import_is_atomic) {
+    Fixture f;
+    int value = 1;
+    auto change = [&](int next) {
+        f.doc.core().recordHostEdit("Property", [&, before = value]() mutable { std::swap(value, before); }, "text");
+        value = next;
+    };
+    change(2);
+    change(3);
+    CHECK(f.doc.isDirty());
+    f.doc.markSaved();
+    change(4);
+    f.doc.undo();
+    CHECK_EQ(value, 3);
+    fg::Script imported = f.doc.script();
+    imported.name = "Imported";
+    const auto initial = f.doc.script().name;
+    f.doc.core().recordHostEdit("Import", [&, previous = value]() mutable { std::swap(value, previous); }, {}, &imported);
+    value = 5;
+    CHECK(!f.doc.canRedo());
+    f.doc.edit("Rename", [](fg::Script& script) { script.name = "New name"; });
+    f.doc.undo();
+    CHECK_EQ(value, 5);
+    CHECK_EQ(f.doc.script().name, std::string("Imported"));
+    f.doc.undo();
+    CHECK_EQ(value, 3);
+    CHECK_EQ(f.doc.script().name, initial);
+    f.doc.undo();
+    CHECK_EQ(value, 1);
+    CHECK(!f.doc.canUndo());
+    f.doc.redo();
+    f.doc.redo();
+    CHECK_EQ(value, 5);
+    CHECK_EQ(f.doc.script().name, std::string("Imported"));
+}
+
 TEST(drag_from_exec_pin_connects_new_node) {
     Fixture f;
     auto all = f.palette();

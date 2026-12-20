@@ -66,7 +66,7 @@ public:
     using Choices = std::vector<std::pair<std::string, std::string>>;
     std::function<const Choices*(const std::string& nodeType, const std::string& pin)> literalChoices;
     // The script was handed over to whoever owns it: there is nothing left to save.
-    void markSaved() { markDirty(false); }
+    void markSaved() { lastKey_.clear(); markDirty(false); }
     // Writes the script to a file without making that file the document's.
     bool exportTo(const std::string& path, std::string* error = nullptr) const;
 
@@ -74,14 +74,18 @@ public:
     // `coalesceKey` that follow each other quickly share one step (typing in a field).
     void edit(const std::string& label, const std::function<void(fg::Script&)>& fn, EditKind kind = EditKind::Structural,
               const std::string& coalesceKey = {});
+    // A host edit shares the script timeline. swapState exchanges the saved and current host state
+    // on both undo and redo. Only a combined edit (e.g. an import) also needs a script snapshot.
+    void recordHostEdit(const std::string& label, std::function<void()> swapState,
+                        const std::string& coalesceKey = {}, const fg::Script* replacement = nullptr);
     // Synchronizes an edit made by an embedding host with the script and its undo history.
     // Undoing a graph edit must not restore references to host objects that no longer exist.
     void synchronizeHostEdit(const std::function<void(fg::Script&)>& fn);
 
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }
-    std::string undoLabel() const { return undoLabels_.empty() ? std::string() : undoLabels_.back(); }
-    std::string redoLabel() const { return redoLabels_.empty() ? std::string() : redoLabels_.back(); }
+    std::string undoLabel() const { return undo_.empty() ? std::string() : undo_.back().label; }
+    std::string redoLabel() const { return redo_.empty() ? std::string() : redo_.back().label; }
     void undo();
     void redo();
 
@@ -109,7 +113,13 @@ private:
     std::string path_;
     std::string title_;
     bool dirty_ = false;
-    std::vector<std::string> undo_, redo_, undoLabels_, redoLabels_;
+    struct Step {
+        std::string label, script;
+        std::function<void()> swapHost;
+    };
+    std::vector<Step> undo_, redo_;
+    void remember(const std::string& label, const std::string& key, std::function<void()> swapHost, bool script);
+    void restore(std::vector<Step>& from, std::vector<Step>& to);
     std::string lastKey_;
     std::chrono::steady_clock::time_point lastEdit_{};
     std::function<void()> beforeCompile_;

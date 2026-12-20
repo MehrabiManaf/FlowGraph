@@ -1,6 +1,9 @@
 {
   "language": "fa",
   "texts": {
+    "Exit": ["Exit", "خروج"],
+    "Closed": ["Closed", "فرم بسته شد"],
+    "Close Form": ["Close Form", "بستن فرم"],
     "Project": ["Project", "پروژه"],
     "Forms": ["Forms", "فرم‌ها"],
     "Duplicate Form": ["Duplicate Form", "ایجاد کپی از فرم"],
@@ -97,6 +100,9 @@
     "Add page": ["Add page", "افزودن صفحه"],
     "Initial page": ["Initial page", "صفحهٔ آغازین"],
     "Resized": ["Resized", "تغییر اندازه"],
+    "Edit action": ["Edit action", "ویرایش فرمان"],
+    "Shortcut": ["Shortcut", "میان‌بر"],
+    "Enter a unique shortcut such as Ctrl+S or F5.": ["Enter a unique shortcut such as Ctrl+S or F5.", "یک میان‌بر یکتا مانند Ctrl+S یا F5 وارد کنید."],
     "Actions": ["Actions", "فرمان‌ها"],
     "Action in use": ["Action in use", "فرمان در حال استفاده است"],
     "Remove this action from menus and toolbars first.": ["Remove this action from menus and toolbars first.", "ابتدا این فرمان را از منوها و نوارهای ابزار حذف کنید."],

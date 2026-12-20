@@ -1,6 +1,9 @@
 {
   "language": "ru",
   "texts": {
+    "Exit": ["Exit", "Выход"],
+    "Closed": ["Closed", "Закрыта"],
+    "Close Form": ["Close Form", "Закрыть форму"],
     "Project": ["Project", "Проект"],
     "Forms": ["Forms", "Формы"],
     "Duplicate Form": ["Duplicate Form", "Дублировать форму"],
@@ -97,6 +100,9 @@
     "Add page": ["Add page", "Добавить страницу"],
     "Initial page": ["Initial page", "Начальная страница"],
     "Resized": ["Resized", "Размер изменён"],
+    "Edit action": ["Edit action", "Изменить действие"],
+    "Shortcut": ["Shortcut", "Сочетание клавиш"],
+    "Enter a unique shortcut such as Ctrl+S or F5.": ["Enter a unique shortcut such as Ctrl+S or F5.", "Введите уникальное сочетание клавиш, например Ctrl+S или F5."],
     "Actions": ["Actions", "Действия"],
     "Action in use": ["Action in use", "Действие используется"],
     "Remove this action from menus and toolbars first.": ["Remove this action from menus and toolbars first.", "Сначала удалите это действие из меню и панелей инструментов."],

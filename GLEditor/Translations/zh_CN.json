@@ -1,6 +1,9 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Exit": ["Exit", "退出"],
+    "Closed": ["Closed", "已关闭"],
+    "Close Form": ["Close Form", "关闭窗体"],
     "Project": ["Project", "项目"],
     "Forms": ["Forms", "窗体"],
     "Duplicate Form": ["Duplicate Form", "复制窗体"],
@@ -97,6 +100,9 @@
     "Add page": ["Add page", "添加页面"],
     "Initial page": ["Initial page", "初始页面"],
     "Resized": ["Resized", "大小已更改"],
+    "Edit action": ["Edit action", "编辑操作"],
+    "Shortcut": ["Shortcut", "快捷键"],
+    "Enter a unique shortcut such as Ctrl+S or F5.": ["Enter a unique shortcut such as Ctrl+S or F5.", "请输入未被占用的快捷键，例如 Ctrl+S 或 F5。"],
     "Actions": ["Actions", "操作"],
     "Action in use": ["Action in use", "操作正在使用中"],
     "Remove this action from menus and toolbars first.": ["Remove this action from menus and toolbars first.", "请先从菜单和工具栏中移除此操作。"],

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
+#include <fstream>
 #include "FormLayoutView.hpp"
 #include "SlotFrame.hpp"
 #include <FlowGraph/Intellisense.hpp>
@@ -355,13 +356,13 @@ void checkSlotDrag() {
           "Escape must restore the previous geometry without saving");
 }
 
-void checkExitClosesTheFormSession() {
+void checkExitClosesTheFormSession(const char* node) {
     using namespace flowgui;
     auto form = Form::blank();
     form.root.items = {{.id = "Close", .title = "Close form", .content = Control{"Button"}}};
     auto& fn = form.logic.addFunction("Close Form");
     const auto entry = fn.nodes.front().id;
-    auto& exit = fn.addNode("std.exit");
+    auto& exit = fn.addNode(node);
     exit.defaults["Exit Code"] = 7;
     fn.connections = {{entry, "Then", exit.id, "In"}};
 
@@ -388,6 +389,47 @@ void checkExitClosesTheFormSession() {
     queue.applyNext();
     check(exitCodes == std::vector<int>{7} && queue.empty() && button.text().source == "Close form",
           "Exit inside a function must end the form session once, without continuing the caller");
+}
+
+void checkChildExitScope(bool application) {
+    using namespace flowgui;
+    auto project = std::make_shared<FormProject>(FormProject::blank());
+    auto child = Form::blank();
+    child.logic.name = "Child";
+    child.root.items = {{.id = "Finish", .title = "Finish", .content = Control{"Button"}}};
+    const auto id = project->add(child);
+    auto& main = project->forms.at(project->startup);
+    main.root.items = {{.id = "Child", .content = Control{"UserControl", fg::Json::object()}},
+                       {.id = "Result", .title = "Waiting", .content = Control{"Button"}}};
+    main.find("Child")->control()->properties.set("source", "form:" + id);
+    auto& graph = project->logic.addEventGraph();
+    const auto clicked = graph.addNode("event:" + formKey(id, "Finish.Clicked")).id;
+    const auto finish = graph.addNode(application ? "form.exit" : "std.exit").id;
+    const auto exited = graph.addNode("event:Child.Exited").id;
+    const auto result = graph.addNode("hostvar:Result").id;
+    auto& notify = graph.addNode("m:FormButton.Set Text");
+    notify.defaults["Text"] = "Child closed";
+    graph.connections = {{clicked, "Then", finish, "In"}, {exited, "Then", notify.id, "In"},
+                         {result, "Value", notify.id, "Target"}};
+
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> weak;
+    auto view = makeProjectView(project, {}, {}, queue.dispatcher(), &weak);
+    auto worker = weak.lock();
+    auto& button = dynamic_cast<glw::Button&>(*view->children()[0]->children()[0]->children()[0]);
+    auto& status = dynamic_cast<glw::Button&>(*view->children()[1]);
+    button.click();
+    queue.applyNext();
+    check(worker->waitIdle(5000), "child exit must finish");
+    if (application) {
+        check(queue.empty() && status.text().source == "Waiting", "Exit must not run the local Exited handler");
+        bool stopped = false;
+        worker->inspect([&](fg::Executor& ex) { stopped = ex.instance().abortRequested(); });
+        check(stopped, "Exit in an embedded form must stop the whole project");
+    } else {
+        queue.applyNext();
+        check(status.text().source == "Child closed", "Close Form must let the parent handle Exited");
+    }
 }
 
 void checkControlDashboard(const std::string& path) {
@@ -1597,6 +1639,10 @@ void checkFormComposition(const std::string& plugins) {
     check(!project.canEmbed(main, main) && !project.canEmbed(part, main), "recursive embedding should be disabled");
     auto& open = project.logic.graphs.back().addNode("form.open");
     open.defaults["Form"] = reference;
+    auto& closed = project.logic.addEventGraph("Closed");
+    auto close = closed.addNode("event:" + formKey(part, "Form.Closed")).id;
+    auto finish = closed.addNode("std.exit").id;
+    closed.connections = {{close, "Then", finish, "In"}, {close, "Exit Code", finish, "Exit Code"}};
     project.save("Packaged.flowui");
     auto packaged = FormProject::load("Packaged.flowui", standardControls());
     checkProject(packaged, "Packaged.flowui", {});
@@ -1620,7 +1666,9 @@ void checkFormComposition(const std::string& plugins) {
     const auto link = importedRoot.find("Child")->control()->properties["source"].asString();
     check(exported.forms.size() == 2 && link != reference && exported.resolve(link).logic.name == "Reusable",
           "import must remap references and export only the selected form and its dependencies");
-    check(exported.logic.graphs.back().nodes.back().defaults.at("Form").str() == link, "graph link not remapped");
+    const auto& graphs = exported.logic.graphs;
+    check(graphs.at(graphs.size() - 2).nodes.back().defaults.at("Form").str() == link, "graph link not remapped");
+    check(graphs.back().nodes.front().def == "event:" + formKey(link.substr(5), "Form.Closed"), "Closed event owner not remapped");
     dest.save("Combined.flowui");
     check(FormProject::load("Combined.flowui", standardControls()).startup == imported, "wrong startup form after save");
 
@@ -1727,6 +1775,103 @@ void checkDashboardControls() {
     check(scatter.series().size() == 1 && scatter.series()[0]->y(1) == 17, "scatter loads points");
     glw::paint::DrawList draw;
     ui.root().paint(draw);
+}
+
+void checkLegacyProjectActions() {
+    using namespace flowgui;
+    // Two independently authored forms used the same local ID before application actions.
+    std::ofstream("OldActions.flowui") << R"({
+        "format":"flowgraph-project","version":2,"startup":"F1","nextId":3,
+        "logic":{"format":"flowgraph","version":1,"name":"Legacy","graphs":[{
+            "name":"Open","kind":"event","nodes":[
+                {"id":1,"def":"event:Action.Open.Triggered"},
+                {"id":2,"def":"event:Action.F2/Open.Triggered"},
+                {"id":3,"def":"hostvar:Action.F2/Open"}],"connections":[]}]},
+        "forms":[
+          {"format":"flowgraph-form","version":3,"id":"F1","name":"Main",
+           "actions":[{"id":"Open","settings":{"text":"Open file"}}],
+           "layout":{"kind":"vertical","items":[]}},
+          {"format":"flowgraph-form","version":3,"id":"F2","name":"Tools",
+           "actions":[{"id":"Open","settings":{"text":"Open folder"}}],
+           "layout":{"kind":"vertical","items":[{"id":"Bar","type":"ToolBar",
+                "properties":{"menus":[{"id":"open","action":"Open"}],"contextActions":["Open"]}}]}}
+        ]})";
+    auto model = FormProject::load("OldActions.flowui", standardControls());
+    const auto& nodes = model.logic.graphs.front().nodes;
+    check(model.actions.size() == 2 && model.forms.at("F2").usesAction("Open_2") && !model.forms.at("F2").usesAction("Open") &&
+          nodes[0].def == "event:Action.Open.Triggered" && nodes[1].def == "event:Action.Open_2.Triggered" &&
+          nodes[2].def == "hostvar:Action.Open_2", "legacy actions must keep their UI references and independent handlers");
+    checkProject(model, {}, {});
+}
+
+void checkProjectActions() {
+    using namespace flowgui;
+    auto model = FormProject::blank();
+    model.actions.push_back({"Save", fg::Json::parse(
+        R"({"text":"&Save","shortcut":"Ctrl+S","tooltip":"Save changes","checkable":true})")});
+    auto child = Form::blank();
+    child.logic.name = "Tools";
+    child.root.items = {{.id = "Bar", .content = Control{"ToolBar",
+        fg::Json::parse(R"({"menus":[{"id":"button","action":"Save"}]})")}}};
+    const auto second = model.add(std::move(child));
+    auto& main = model.forms.at(model.startup);
+    main.root.items = {
+        {.id = "Menu", .content = Control{"MenuBar", fg::Json::parse(
+            R"({"titleBar":false,"menus":[{"text":"File","items":[{"id":"save","action":"Save"}]}]})")}},
+        {.id = "Nested", .content = Control{"UserControl"}},
+        {.id = "Report", .title = "Ready", .content = Control{"Label", fg::Json::parse(R"({"contextActions":["Save"]})")}}
+    };
+    main.find("Nested")->control()->properties.set("source", "form:" + second);
+    auto& graph = model.logic.addEventGraph();
+    const auto event = graph.addNode("event:Action.Save.Triggered").id;
+    const auto target = graph.addNode("hostvar:Action.Save").id;
+    const auto rename = graph.addNode("m:FormAction.Set Text").id;
+    graph.nodes.back().defaults["Text"] = "Saved";
+    const auto hide = graph.addNode("m:FormAction.Set Visible").id;
+    graph.nodes.back().defaults["Visible"] = false;
+    graph.connections = {{event, "Then", rename, "In"}, {target, "Value", rename, "Target"},
+                         {rename, "Then", hide, "In"}, {target, "Value", hide, "Target"}};
+    model.save("ProjectActions.flowui");
+    auto restored = std::make_shared<FormProject>(FormProject::load("ProjectActions.flowui", standardControls()));
+    check(restored->actions.size() == 1 && restored->forms.at(second).actions.empty() &&
+          restored->actions.front().displayName() == "Save", "the application owns one action definition");
+    UiQueue queue;
+    FormTestRoot ui;
+    auto view = makeProjectView(restored, {}, {}, queue.dispatcher());
+    auto& menu = dynamic_cast<glw::MenuBar&>(*view->children()[0]);
+    auto& tools = dynamic_cast<glw::ToolBar&>(*view->children()[1]->children()[0]->children()[0]);
+    const auto action = menu.menus().front().items.front().action;
+    auto button = std::ranges::find_if(tools.children(), [&](const auto& child) {
+        auto* tool = dynamic_cast<glw::ToolButton*>(child.get());
+        return tool && tool->action() == action;
+    });
+    check(button != tools.children().end() && (*button)->toolTip() && action->toolTip().source == "Save changes",
+          "a toolbar in another form shares the menu action and its tooltip");
+    ui.root().setSize({820, 480});
+    ui.mount(std::move(view));
+    ui.root().layout();
+    const auto press = [&] {
+        ui.root().dispatch(glw::platform::KeyChanged{1, glw::platform::Key::S, glw::platform::KeyModifiers::Control, true, false});
+    };
+    press();
+    queue.applyNext();
+    queue.applyNext();
+    check(action->checked() && action->text().source == "Saved" && !action->visible() && !(*button)->visible(),
+          "one shortcut must invoke the application handler exactly once and update every presentation");
+    press();
+    check(action->checked() && queue.empty(), "a hidden action must ignore shortcuts");
+
+    auto imported = FormProject::blank();
+    imported.actions.push_back({"Save", fg::Json::parse(R"({"text":"Existing"})")});
+    auto key = imported.import(restored->subset(model.startup));
+    check(imported.actions.size() == 2 && imported.forms.at(key).usesAction("Save_2") &&
+          !imported.forms.at(key).usesAction("Save") && imported.logic.graphs.front().nodes.front().def == "event:Action.Save_2.Triggered",
+          "import must remap colliding actions without connecting unrelated handlers");
+    checkProject(imported, {}, {});
+    imported.actions.front().settings.set("shortcut", "ctrl + s");
+    bool refused = false;
+    try { imported.validate(); } catch (const std::runtime_error&) { refused = true; }
+    check(refused, "a project must reject equivalent shortcut spellings");
 }
 
 void checkDesktopControls() {
@@ -1986,7 +2131,10 @@ int main(int argc, char** argv) {
         checkSlotSizing();
         checkSlotDrag();
         checkControlDashboard(argv[4]);
-        checkExitClosesTheFormSession();
+        checkExitClosesTheFormSession("std.exit");
+        checkExitClosesTheFormSession("form.exit");
+        checkChildExitScope(false);
+        checkChildExitScope(true);
         checkSetSlice();
         checkTreeMap();
         checkSharedChartItems();
@@ -2005,6 +2153,8 @@ int main(int argc, char** argv) {
         checkEventsHistory(argv[7]);
         checkPaletteControls();
         checkDesktopControls();
+        checkProjectActions();
+        checkLegacyProjectActions();
         checkDashboardControls();
         checkCanvasDrawing();
         checkApplicationLogic();

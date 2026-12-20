@@ -8,6 +8,9 @@ namespace {
 std::shared_ptr<glw::Action> makeAction(const fg::Json& settings, std::function<void(bool)> trigger) {
     auto action = std::make_shared<glw::Action>(glw::LocalizedText(settings["text"].asString()));
     action->setEnabled(settings["enabled"].asBool(true));
+    action->setVisible(settings["visible"].asBool(true));
+    action->setToolTip(glw::LocalizedText(settings["tooltip"].asString()));
+    if (const auto shortcut = glw::Shortcut::parse(settings["shortcut"].asString())) action->setShortcut(*shortcut);
     action->setIcon(resourceIcon(settings["icon"]));
     action->setCheckable(settings["checkable"].asBool());
     action->setChecked(action->checkable() && settings["checked"].asBool());
@@ -35,15 +38,13 @@ FormActions makeActions(const std::vector<FormAction>& definitions, FormEvent fi
     return result;
 }
 
-void bindAction(fg::Registry& reg, const FormAction& def, const FormActions* actions, const UiDispatch& dispatch, FormBindings* bindings) {
+void bindAction(fg::Registry& reg, const FormAction& def) {
     reg.addTransientEvent(def.event(), {{"Checked", "bool"}});
     reg.addHostVariable(def.key(), def.displayName(), "FormAction", [key = def.key()](fg::Instance& instance) {
         if (const auto* state = static_cast<const FormBindings*>(instance.userData()))
             return state->target(key);
         throw fg::ScriptError("Form action is unavailable: " + key);
     }, "Action");
-    if (bindings && actions)
-        attachAction(reg, def.key(), actions->at(def.id), dispatch, *bindings);
 }
 
 void attachAction(fg::Registry& reg, const std::string& key, std::shared_ptr<glw::Action> action, const UiDispatch& dispatch, FormBindings& bindings) {
@@ -56,6 +57,12 @@ void registerActions(fg::Registry& reg) {
     methods.method("Set Enabled", [](ActionReference& ref, bool enabled) {
         ref.apply([enabled](auto& action) { action.setEnabled(enabled); });
     }, {"Enabled"});
+    methods.method("Set Visible", [](ActionReference& ref, bool visible) {
+        ref.apply([visible](auto& action) { action.setVisible(visible); });
+    }, {"Visible"});
+    methods.method("Set Tooltip", [](ActionReference& ref, std::string text) {
+        ref.apply([text = std::move(text)](auto& action) { action.setToolTip(glw::LocalizedText(text)); });
+    }, {"Text"});
     methods.method("Set Checked", [](ActionReference& ref, bool checked) {
         ref.apply([checked](auto& action) { if (action.checkable()) action.setChecked(checked); });
     }, {"Checked"});
@@ -63,14 +70,16 @@ void registerActions(fg::Registry& reg) {
         ref.apply([text = std::move(text)](auto& action) { action.setText(glw::LocalizedText(text)); });
     }, {"Text"});
     methods.method("Trigger", [](ActionReference& ref) { ref.apply([](auto& action) { action.trigger(); }); });
-    const auto read = [](const ActionReference& ref, bool enabled) {
-        auto result = std::make_shared<std::promise<bool>>();
+    const auto read = [](const ActionReference& ref, auto get) {
+        auto result = std::make_shared<std::promise<decltype(get(*ref.action))>>();
         auto future = result->get_future();
-        ref.apply([result, enabled](auto& action) { result->set_value(enabled ? action.enabled() : action.checked()); });
+        ref.apply([result, get](auto& action) { result->set_value(get(action)); });
         return future;
     };
-    methods.method("Is Checked", [read](const ActionReference& ref) { return read(ref, false); });
-    methods.method("Is Enabled", [read](const ActionReference& ref) { return read(ref, true); });
+    methods.method("Is Checked", [read](const ActionReference& ref) { return read(ref, [](auto& a) { return a.checked(); }); });
+    methods.method("Is Enabled", [read](const ActionReference& ref) { return read(ref, [](auto& a) { return a.enabled(); }); });
+    methods.method("Is Visible", [read](const ActionReference& ref) { return read(ref, [](auto& a) { return a.visible(); }); });
+    methods.method("Get Text", [read](const ActionReference& ref) { return read(ref, [](auto& a) { return a.text().source; }); });
 }
 
 namespace {

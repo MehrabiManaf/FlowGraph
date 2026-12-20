@@ -433,13 +433,17 @@
     {
       "id": "Monitor",
       "settings": {
-        "text": "Monitor"
+        "text": "Monitor",
+        "shortcut": "Ctrl+1",
+        "tooltip": "Show monitor (Ctrl+1)"
       }
     },
     {
       "id": "History",
       "settings": {
-        "text": "History"
+        "text": "History",
+        "shortcut": "Ctrl+2",
+        "tooltip": "Show history (Ctrl+2)"
       }
     }
   ],

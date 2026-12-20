@@ -3,6 +3,7 @@
 FlowGUI designs GLWidgets interfaces and runs their event handlers as FlowGraph scripts.
 
 - Open a **FlowGUI Form** in FlowStudio's Project Browser. **Form Designer** edits the form, and **Logic** hosts the FlowGraph graph editor. Drag either tab out of the title bar to float it. Drag the tab back or close its separate window to rejoin the two tabs.
+- **Edit → Undo** and **Redo** (Ctrl+Z and Ctrl+Y) follow one timeline across Designer and Logic. Importing a form and its graphs is a single step. Right-click an action in **Project → Actions** to remove it once its references have been removed.
 - **flowgui** opens the startup form of a saved `.flowui` project. It shares its form loader, control catalog and execution engine with Designer Preview.
 
 ## Build
@@ -60,7 +61,9 @@ In Logic, drag the timer from **My Script → Form Controls** to a **Target** pi
 
 An interval of `0` makes a timer eligible on every pass of the script worker. A repeating timer fires again as soon as its previous invocation has finished, and a one-shot timer fires once on the next available pass.
 
-Use **Application → Exit** in Logic to close the running form. For example, connect the **Clicked** event of a Close button to **Exit**. In FlowStudio, this ends the Preview session. The standalone `flowgui` runner returns the node's **Exit Code** to the operating system.
+Use **Application → Close Form** to close the form that owns the running event. Closing the main form ends the application. Shared application actions run in the main form’s context.
+
+Use **Application → Exit** to stop the entire application from any form, including a custom dialog. It closes all project windows and stops pending events and timers. The standalone runner returns **Exit Code** to the operating system. In FlowStudio, only Preview ends and the editor stays open.
 
 Select an item and press Delete on the canvas or in **Inspector**, or choose **Form → Delete Item**. Designer asks for confirmation when deleting a layout with children or when the selection has bindings in Logic. Its nodes and connections stay in Logic, where references to the deleted item report errors. Control events are registered as transient, and host events registered through the standard FlowGraph API remain permanent.
 
@@ -109,7 +112,7 @@ Open `examples/ControlDashboard.flowui` in Designer. It uses a fixed toolbar row
 - **Text Edit** accepts multiple lines and supports read-only mode and line numbers. Use `Append Line` for a log, or `Get Text` and `Set Text` for editable content.
 - **List View** displays keyed items. Define initial items in Details or populate the list with `Set Items` and `Add Item`. Selection and activation report the item's key and text.
 - **Tree View** displays keyed nodes with optional parents. Set the initial tree in Details or use `Add Node` in Logic. Supply an existing parent key for a child or leave it empty for a root. `Remove Node` removes the branch. Logic can expand a node or select it by key.
-- **Menu Bar** is available in **Palette → Controls**. Use the menu bar's **+** button on the canvas to add a menu. Open a menu to add actions, submenus and separators, or click an item to edit its text. **Details → Menus** also exposes action keys and their enabled and checked states. **Details → Appearance → Show in title bar** moves the selected menu bar to the title bar in Preview and in the standalone form. **Action Triggered** reports the unique action key and checked state. Logic can use **Set Action Enabled** and **Set Action Checked**.
+- **Menu Bar** is available in **Palette → Controls**. Use the menu bar's **+** button on the canvas to add a menu. Open a menu to add an existing project action, create a new action, or insert a submenu or separator. Click a shared action to edit its definition in Details. **Details → Appearance → Show in title bar** moves the selected menu bar to the title bar in Preview and in the standalone form. Older local entries keep their own **Action Triggered** event and key-based setters.
 - **Layouts** have adjustable spacing. In Grid, **Fixed** reserves an exact track size in logical pixels, and **Row span** and **Column span** join vacant cells. Stack layouts can align their children as a group when there is unused space. An item or nested layout can be shown or hidden from Logic.
 - **Dock Widget** is available in **Palette → Containers**. Drop it on any of the four highlighted sides of a layout. Drag its tab or its Inspector entry to move it, or drop a dock inside an existing one to create a nested dock. Set its title, initial side, share, visibility and whether it can be closed in Details. Dock panels can float and re-dock during Preview and in the standalone form. Logic can show or hide the panel with **Set Visible**, select it with **Activate**, and change its title with **Set Title**.
 
@@ -160,13 +163,15 @@ Press Enter to commit a changed series or slice key. Keep keys stable when chang
 
 ## Build a desktop dashboard
 
-Open [Signal Desk](examples/SignalDesk.flowui) and press **F5**. Drag the slider to change the gauge and append samples. Use **View → History**, the **History** toolbar button or the search field’s context menu to switch pages. All three invoke the same action.
+Open [Signal Desk](examples/SignalDesk.flowui) and press **F5**. Drag the slider to change the gauge and append samples. Use **View → History**, the **History** toolbar button or the search field’s context menu to switch pages. All three invoke the same action. Press **Ctrl+1** for Monitor or **Ctrl+2** for History.
 
 - Enable **Search mode** on **Line Edit** for a magnifier and a clear button. The control raises **Text Changed** while typing or clearing, and **Submitted** on Enter. Use **Get Text**, **Set Text**, **Clear** and **Focus** from Logic. Programmatic changes are silent.
 - **Splitter** starts with two independent panes. Add more with **+** under **Panes**. Drag a divider in Designer to save the proportions, or specify relative weights. Double-click to split the adjacent pair equally. In Logic, **Set Pane Share** takes a zero-based pane index and a percentage. **Resized** fires when the user finishes changing the split.
 - **Group Box** frames a nested layout. Turn off **Show title** for a plain frame. **Overlay** puts its children in the same area in Inspector order. The last child appears on top. Adjust each child’s Slot alignment, margins and size to position it.
 - Turn off **Show tabs** on **Tab View** for a stacked widget. Designer keeps its tabs for editing. Select an initial page and use **Set Active Tab** with a page ID to switch at runtime. The other pages keep their state.
-- **Root Layout → Actions → +** defines a shared action with text, an embedded SVG icon, enabled and checked state, and a **Triggered** event. Choose it in the **Action** list of a menu or toolbar entry. Local entries still send **Action Triggered** to their own bar. Shared entries run the shared handler once.
+- **Project → Actions → +** defines one action for the entire application. Select it to edit its caption, SVG icon, tooltip, shortcut, initial visibility, enabled state and check behavior in Details. Choose **Triggered → Edit Logic** to handle it once. The **Checked** pin contains the state after the click.
+- Choose an existing action from the **+** menu on a toolbar or inside a menu. A control’s **Context Menu** section lists the same actions. Changing the action in Logic with **Set Enabled**, **Set Visible**, **Set Text**, **Set Tooltip** or **Set Checked** affects all forms. **Trigger** runs the action, while **Set Checked** only updates its state.
+- Shortcuts such as `Ctrl+S` and `F5` work across form windows. A shortcut must be unique in its project. Hidden or disabled actions ignore shortcuts. To remove an action, first remove its uses in forms and Logic.
 - **Toolbar** accepts actions and separators. Use **Vertical** and **Show text** to control presentation. After creating shared actions, select a control and enable any of them under **Context Menu** to open them on right-click.
 - **Status Bar** shows its **Idle text** between temporary messages. **Show Message** uses milliseconds, with zero keeping the message until **Clear Message**. The **Show Notification** node displays a nonblocking message over the form. A new message replaces the previous one and an empty message clears it.
 
@@ -186,8 +191,8 @@ Open [Workspace](examples/Components/Workspace.flowui) and press **F5**. Click t
 
 1. In **Project → Forms**, use **+** to create a form, or choose **File → Import Form**. Click a row to open a Designer tab. Right-click it to rename, duplicate, export, delete or choose the startup form. The star marks the form opened by **F5** and `flowgui`.
 2. Drag a form from Project onto a layout or the Inspector. Designer renders its controls without starting scripts or timers. Select the embedded form and use **Details → Form** to change the definition it uses. Each running copy has its own controls and timers. All copies share application variables. An event addresses controls in its own copy first. For another form, it addresses the most recently opened live copy.
-3. Handle **Form → Message** in the child to receive text from **Send Message** on the embedded target. **Send to Parent** triggers the target's **Message** event. **Exit** stops that instance and reports its code through **Exited**.
-4. Choose a form on the **Form** input of **Open Form** or **Show Custom Dialog**. Child windows send messages to **Form → Message** in the parent. A dialog waits for **Accepted** or **Cancelled**. The dialog graph can call **Exit** with code zero to accept and any other code to cancel.
+3. Handle **Form → Message** in the child to receive text from **Send Message** on the embedded target. **Send to Parent** triggers the target's **Message** event. **Close Form** stops that instance and reports its code through **Exited**.
+4. Choose a form on the **Form** input of **Open Form** or **Show Custom Dialog**. Child windows send messages to **Form → Message** in the parent. **Open Form** continues immediately through **Opened**. In the child form’s root **Details → Events**, use **Closed** to handle the close in the opening form. The event receives **Exit Code** from **Close Form**, or zero for the title-bar close button. It runs once per window while the opener is still alive. **Show Custom Dialog** waits for **Accepted** or **Cancelled** instead. In the dialog, **Close Form** with zero accepts and any other code cancels.
 5. **Save** writes a single application script and the form layouts into one `.flowui` file. Export includes the shared script and the forms required by that script or the selected layout. Import remaps form references and renames conflicting variables, functions and types. External plugins and any files opened explicitly by scripts still need to be deployed. Run `flowgui --check MyProject.flowui` to validate the application and catch circular embedding.
 
 ## Draw on a Canvas or create an Image

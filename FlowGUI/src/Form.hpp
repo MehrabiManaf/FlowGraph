@@ -2,6 +2,7 @@
 #pragma once
 #include <FlowGraph/Runtime.hpp>
 #include <GLWidgets/Widgets/Docking.hpp>
+#include <GLWidgets/Widgets/Action.hpp>
 #include <GLWidgets/Platform/Platform.hpp>
 #include <GLWidgets/Widgets/ScrollArea.hpp>
 #include <GLWidgets/Widgets/Widget.hpp>
@@ -132,8 +133,13 @@ struct FormAction {
     fg::Json settings = fg::Json::object();
     std::string key() const { return "Action." + id; }
     std::string event() const { return key() + ".Triggered"; }
-    std::string displayName() const { return settings["text"].asString(id); }
+    std::string displayName() const {
+        const auto text = glw::withoutMnemonic(settings["text"].asString());
+        return text.empty() ? id : text;
+    }
 };
+std::vector<FormAction> readActions(const fg::Json& entries);
+fg::Json writeActions(const std::vector<FormAction>& definitions);
 using FormActions = std::map<std::string, std::shared_ptr<glw::Action>>;
 FormActions makeActions(const std::vector<FormAction>& definitions, FormEvent fire = {});
 struct FormTimer {
@@ -156,6 +162,7 @@ struct FormBindings {
     std::map<std::string, fg::Value, std::less<>> timers;
     std::function<fg::Value(const std::string&)> otherControl;
     std::function<void(const fg::RunResult&)> completed;
+    bool exitApplication = false; // Set and consumed only on the script thread.
     fg::Value target(const std::string& key) const;
     std::function<void(std::string, std::int64_t)> notify;
     std::function<void(std::string, bool, Answer)> openForm;
@@ -208,7 +215,7 @@ void bindItem(fg::Registry&, const FormItem&, glw::Widget* widget = nullptr, con
 void attachItem(fg::Registry&, const FormItem&, glw::Widget&, const UiDispatch&, FormBindings&, const std::string& key);
 void attachAction(fg::Registry&, const std::string& key, std::shared_ptr<glw::Action>, const UiDispatch&, FormBindings&);
 void bindTimer(fg::Registry&, const FormTimer&);
-void bindAction(fg::Registry&, const FormAction&, const FormActions* = nullptr, const UiDispatch& = {}, FormBindings* = nullptr);
+void bindAction(fg::Registry&, const FormAction&);
 struct Form {
     static constexpr int maxTracks = 64;
     static constexpr int maxItems = maxTracks * maxTracks;
@@ -238,6 +245,8 @@ struct Form {
     std::optional<LayoutKind> parentLayoutKind(const std::string& id) const;
     void forEachControl(const std::function<void(const FormItem&)>& visitor) const;
     bool usesAction(const std::string& id) const;
+    void validateActions(const std::vector<FormAction>& definitions) const;
+    void remapActions(const std::map<std::string, std::string>& ids);
     void normalizeRadioGroups(const std::string& preferred = {});
     void forEachItem(const std::function<void(const FormItem&)>& visitor) const;
     const FormItem* titleBarMenu() const;
@@ -251,6 +260,7 @@ struct Form {
 // Form IDs are document-local and independent of the editable window titles.
 struct FormProject {
     std::map<std::string, Form> forms;
+    std::vector<FormAction> actions;
     std::string startup;
     fg::Script logic;
     static FormProject blank();

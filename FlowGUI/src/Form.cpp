@@ -472,6 +472,55 @@ void visitActionReferences(const Form& form, Visit visit) {
 }
 }
 
+std::vector<FormAction> readActions(const fg::Json& entries) {
+    if ((!entries.isNull() && !entries.isArray()) || entries.size() > Form::maxItems)
+        throw std::runtime_error("Invalid action list.");
+    std::vector<FormAction> definitions;
+    std::set<std::string> ids;
+    for (const auto& entry : entries.items()) {
+        auto id = entry["id"].asString();
+        if (!validId(id) || !ids.insert(id).second || !entry["settings"].isObject())
+            throw std::runtime_error("Invalid or duplicate action ID.");
+        definitions.push_back({std::move(id), entry["settings"]});
+    }
+    return definitions;
+}
+
+fg::Json writeActions(const std::vector<FormAction>& definitions) {
+    auto entries = fg::Json::array();
+    for (const auto& action : definitions) {
+        auto entry = fg::Json::object();
+        entry.set("id", action.id);
+        entry.set("settings", action.settings);
+        entries.push(std::move(entry));
+    }
+    return entries;
+}
+
+void Form::validateActions(const std::vector<FormAction>& definitions) const {
+    visitActionReferences(*this, [&](const auto& id) {
+        if (std::ranges::find(definitions, id, &FormAction::id) == definitions.end())
+            throw std::runtime_error("Unknown action: " + id);
+    });
+}
+
+void Form::remapActions(const std::map<std::string, std::string>& ids) {
+    if (ids.empty()) return;
+    const auto menu = [&](auto& self, fg::Json& rows) -> void {
+        for (auto& row : rows.items()) {
+            if (row.has("action") && !row["action"].asString().empty()) row.set("action", ids.at(row["action"].asString()));
+            if (row.has("items")) self(self, row["items"]);
+        }
+    };
+    forEachControl([&](const auto& item) {
+        auto& settings = find(item.id)->control()->properties;
+        if (settings.has("contextActions"))
+            for (auto& id : settings["contextActions"].items()) id = ids.at(id.asString());
+        if ((item.control()->type == "MenuBar" || item.control()->type == "ToolBar") && settings.has("menus"))
+            menu(menu, settings["menus"]);
+    });
+}
+
 Form Form::load(const std::string& path, const ControlCatalog& catalog) {
     std::ifstream input(fg::file::path(path), std::ios::binary);
     if (!input) throw std::runtime_error("Cannot open " + path);
@@ -546,19 +595,8 @@ Form Form::fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage
         if (json.has("logic")) throw std::runtime_error("Project forms must use the application script.");
         form.logic.name = json["name"].asString();
     } else form.logic = readFormLogic(json["logic"]);
-    const auto& actions = json["actions"];
-    if ((!actions.isNull() && !actions.isArray()) || actions.size() > maxItems)
-        throw std::runtime_error("Invalid form action list.");
-    std::set<std::string> actionIds;
-    for (const auto& entry : actions.items()) {
-        auto id = entry["id"].asString();
-        if (!validId(id) || !actionIds.insert(id).second || !entry["settings"].isObject())
-            throw std::runtime_error("Invalid or duplicate form action ID.");
-        form.actions.push_back({std::move(id), entry["settings"]});
-    }
-    visitActionReferences(form, [&](const auto& id) {
-        if (!actionIds.contains(id)) throw std::runtime_error("Unknown form action: " + id);
-    });
+    form.actions = readActions(json["actions"]);
+    if (storage == Storage::Standalone) form.validateActions(form.actions);
     const auto& timers = json["timers"];
     if ((!timers.isNull() && !timers.isArray()) || timers.size() > maxTimers)
         throw std::runtime_error("Invalid form timer list.");
@@ -614,16 +652,7 @@ fg::Json Form::toJson(Storage storage) const {
     json.set("layout", writeLayout(root));
     if (storage == Storage::Project) json.set("name", logic.name);
     else json.set("logic", logic.toJson());
-    if (!actions.empty()) {
-        auto entries = fg::Json::array();
-        for (const auto& action : actions) {
-            auto entry = fg::Json::object();
-            entry.set("id", action.id);
-            entry.set("settings", action.settings);
-            entries.push(std::move(entry));
-        }
-        json.set("actions", std::move(entries));
-    }
+    if (!actions.empty()) json.set("actions", writeActions(actions));
     if (!timers.empty()) {
         auto entries = fg::Json::array();
         for (const auto& timer : timers) {

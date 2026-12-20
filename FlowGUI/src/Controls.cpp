@@ -1595,11 +1595,29 @@ void attachItem(fg::Registry& reg, const FormItem& item, glw::Widget& widget, co
 void registerFormNodes(fg::Registry& reg, bool standalone) {
     if (standalone) {
         reg.addEvent("Form.Opened");
+        reg.addEvent("Form.Closed", {{"Exit Code", "int"}});
         reg.addEvent("Form.Message", {{"Message", "string"}});
     }
     registerDialogs(reg);
     registerActions(reg);
     fg::standard::registerExitNode(reg);
+    // Saved forms already use std.exit for Close Form. Keep its local semantics.
+    auto& close = *reg.mutableNode("std.exit");
+    auto exit = close;
+    close.title = "Close Form";
+    close.keywords = "close window dialog accept cancel";
+    close.doc = "Closes the current event's form. The main form ends the application or Preview. "
+                "A window opened by Open Form raises Closed with its exit code. "
+                "In a custom dialog, 0 accepts and any other code cancels. An embedded form reports Exited.";
+    exit.id = "form.exit";
+    exit.doc = "Stops the entire application and closes all its forms and dialogs. "
+               "In FlowStudio this ends only Preview. The standalone runner returns Exit Code.";
+    exit.run = [](fg::NodeCtx& c) {
+        const auto code = static_cast<int>(c.inInt(0));
+        if (auto* form = static_cast<FormBindings*>(c.instance().userData())) form->exitApplication = true;
+        c.exit(code);
+    };
+    reg.addNode(std::move(exit));
     reg.registerClass<glw::ChartPoint>("ChartPoint", "Charts").property("X", &glw::ChartPoint::x).property("Y", &glw::ChartPoint::y);
     reg.registerClass<ChartItem>("ChartItem", "Charts").property("Key", &ChartItem::id).property("Label", &ChartItem::label)
         .property("Value", &ChartItem::value).property("Color", &ChartItem::color).property("Parent", &ChartItem::parent);

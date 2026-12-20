@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <type_traits>
 #include <map>
 #include <utility>
 #include <filesystem>
@@ -341,7 +342,7 @@ public:
     glw::Size leastSize() const override {
         const auto& child = *children().front();
         auto least = child.leastSize();
-        least.width = std::max(least.width, child.desiredSize().width);
+        if (!data_.content.starts_with("form:")) least.width = std::max(least.width, child.desiredSize().width);
         return {least.width + padding().horizontal(), least.height + padding().vertical()};
     }
 private:
@@ -731,6 +732,7 @@ public:
         setOnChanged([this, live](const auto&) { validate(live); });
         setOnSubmit([this](const auto&) { if (!validate(true)) selectAll(); });
     }
+    const std::string& editKey() const { return editKey_; }
     void choose(std::string value) {
         setText(std::move(value));
         validate(true);
@@ -758,6 +760,8 @@ private:
         if (invalid_) context.painter.strokeRoundedRect({1, 1, size().width - 2, size().height - 2},
             style().cornerRadius, 2, context.ui.theme.textEdit.error);
     }
+    inline static size_t nextKey_ = 0;
+    const std::string editKey_ = "property:" + std::to_string(++nextKey_);
     std::string accepted_;
     Parse parse_;
     std::function<void(fg::Json)> apply_;
@@ -972,6 +976,27 @@ private:
     glw::Label* unit_;
 };
 
+class ActionRow final : public glw::ToolButton {
+public:
+    ActionRow(std::shared_ptr<glw::Action> action, std::function<void()> remove)
+        : ToolButton(std::move(action), true), remove_(std::move(remove)) {
+        for (const auto& child : children())
+            if (auto* label = dynamic_cast<glw::Label*>(child.get())) label->setElide(true);
+    }
+    glw::Size leastSize() const override {
+        const auto height = ToolButton::leastSize().height;
+        return {height, height};
+    }
+private:
+    void onPreviewMouse(glw::MouseEvent& event) override {
+        if (event.type != glw::MouseEventType::Press || event.button != glw::platform::MouseButton::Right) return;
+        event.handled = true;
+        glw::showContextMenu(*this, event.position, {{.text = tr("Remove"), .onTriggered = remove_,
+                                                     .icon = fged::gl::studioIcon("delete")}});
+    }
+    std::function<void()> remove_;
+};
+
 class ToolPanelScroll final : public glw::ScrollArea {
 public:
     glw::Size leastSize() const override {
@@ -1067,6 +1092,13 @@ public:
     }
 
     std::shared_ptr<glw::Action> deleteAction() const { return deleteAction_; }
+    void restored() {
+        if (const auto current = formTabs_->current(); current && pageAt(*current).id == callbacks_.activeForm()) {
+            pageAt(*current).selection = selection_;
+            pageAt(*current).shownTabs = shownTabs_;
+        }
+        refreshPage();
+    }
 private:
     struct FormPage final : glw::ScrollArea {
         explicit FormPage(std::string key)
@@ -1120,12 +1152,16 @@ private:
         }
         if (edit) callbacks_.editProject(std::move(edit));
         else callbacks_.activateForm(id);
+        refreshPage();
+    }
+
+    void refreshPage() {
         // Inactive pages keep selection and scroll, never edit callbacks into another form.
         while (!canvasHost_->children().empty()) canvasHost_->removeChild(*canvasHost_->children().back());
         showForm(callbacks_.activeForm());
         refreshProject();
         refreshStructure();
-        select(form_.find(selection_) ? selection_ : std::string{});
+        select(form_.find(selection_) || actionRows_.contains(selection_) ? selection_ : std::string{});
     }
 
     void openForm(std::string id) { defer([this, id] { activatePage(id); }); }
@@ -1235,6 +1271,27 @@ private:
             section->addContent(std::move(handle));
         }
         column->add(std::move(section));
+        auto group = std::make_unique<EditorSection>(EditorSection::Props{
+            .title = tr("Actions"), .expanded = actionsExpanded_, .onToggled = [this](bool open) { actionsExpanded_ = open; }});
+        group->setAlignment(glw::Alignment::Stretch, glw::Alignment::Start);
+        auto add = std::make_shared<glw::Action>(tr("Add action"), [this] { addAction(); });
+        add->setIcon(fged::gl::studioIcon("add"));
+        group->addAction(std::move(add));
+        actionRows_.clear();
+        for (const auto& def : project.actions) {
+            auto action = std::make_shared<glw::Action>(glw::LocalizedText(def.settings["text"].asString(def.id)),
+                [this, key = def.key()] { defer([this, key] { select(key); }); });
+            auto icon = resourceIcon(def.settings["icon"]);
+            action->setIcon(icon.empty() ? glw::Icon::fromSvg(
+                R"(<svg viewBox="0 0 20 20"><path fill="#ebac47" d="M11 1 3 12h6l-1 7 9-12h-6l2-6z"/></svg>)") : std::move(icon));
+            action->setToolTip(glw::LocalizedText(def.displayName() + "  " + def.settings["shortcut"].asString()));
+            action->setChecked(def.key() == selection_);
+            actionRows_.emplace(def.key(), action);
+            group->addContent(std::make_unique<ActionRow>(std::move(action), [this, id = def.id, alive = std::weak_ptr<int>(alive_)] {
+                if (!alive.expired()) removeAction(id);
+            }));
+        }
+        column->add(std::move(group));
         projectPanel_->setContent(std::move(column));
     }
 
@@ -1389,7 +1446,9 @@ private:
     }
 
     void select(std::string id) {
+        if (auto previous = actionRows_.find(selection_); previous != actionRows_.end()) previous->second->setChecked(false);
         selection_ = std::move(id);
+        if (auto current = actionRows_.find(selection_); current != actionRows_.end()) current->second->setChecked(true);
         if (const auto view = canvasItems_.find(selection_); view != canvasItems_.end()) {
             for (auto* child = view->second; child->parent(); child = child->parent())
                 if (auto* tabs = dynamic_cast<FormTabView*>(child->parent()))
@@ -1412,6 +1471,10 @@ private:
 
     void requestDelete() {
         if (selection_.empty()) return;
+        if (selection_.starts_with("Action.")) {
+            removeAction(selection_.substr(7));
+            return;
+        }
         const auto id = selection_;
         auto candidate = form_;
         const auto* item = form_.find(id);
@@ -1735,67 +1798,112 @@ private:
         });
     }
 
-    void actionFields(glw::Widget& body) {
-        auto& group = section(body, "Actions");
-        auto add = std::make_shared<glw::Action>(tr("Add action"), [this] {
-            auto changed = form_;
-            if (changed.actions.size() >= Form::maxItems) return;
+    using MenuPath = std::vector<std::size_t>;
+
+    const std::vector<FormAction>& actions() const {
+        return callbacks_.project ? callbacks_.project->actions : form_.actions;
+    }
+
+    std::vector<glw::MenuItem> actionChoices(const std::string& bar, const MenuPath& path) {
+        std::vector<glw::MenuItem> items;
+        const auto use = [this, bar, path, alive = std::weak_ptr<int>(alive_)](std::string action) {
+            return [this, bar, path, alive, action] {
+                if (!alive.expired()) addMenuRow(bar, path, "action", action);
+            };
+        };
+        for (const auto& action : actions()) {
+            items.push_back({.text = glw::LocalizedText(action.settings["text"].asString(action.id)),
+                .onTriggered = use(action.id), .shortcut = glw::LocalizedText(action.settings["shortcut"].asString()),
+                .icon = resourceIcon(action.settings["icon"])});
+        }
+        if (!items.empty()) items.push_back(glw::MenuItem::separatorItem());
+        items.push_back({.text = tr("Add action"), .onTriggered = use({}), .icon = menuItemIcon("action")});
+        return items;
+    }
+
+    void addAction(const std::string& bar = {}, MenuPath path = {}) {
+        defer([this, bar, path] {
             FormAction action;
             size_t suffix = 1;
             do { action.id = "Action" + std::to_string(suffix++); }
-            while (std::ranges::find(changed.actions, action.id, &FormAction::id) != changed.actions.end() ||
+            while (std::ranges::find(actions(), action.id, &FormAction::id) != actions().end() ||
                    callbacks_.isIdReserved(action.key()));
             action.settings.set("text", action.id);
-            changed.actions.push_back(std::move(action));
-            if (save(std::move(changed))) refreshItemDetails({});
-        });
-        add->setIcon(fged::gl::studioIcon("add"));
-        group.addAction(std::move(add));
-        for (const auto& action : form_.actions) {
-            const auto id = action.id;
-            auto& panel = group.addContent(std::make_unique<EditorSection>(EditorSection::Props{
-                .title = glw::LocalizedText(action.displayName()), .expanded = true}));
-            auto remove = std::make_shared<glw::Action>(tr("Remove"), [this, id] {
-                if (form_.usesAction(id)) {
-                    glw::showMessage(*this, tr("Action in use"), tr("Remove this action from menus and toolbars first."), {tr("Close")});
-                    return;
-                }
-                auto changed = form_;
-                std::erase_if(changed.actions, [&](const auto& action) { return action.id == id; });
-                if (save(std::move(changed))) refreshItemDetails({});
+            callbacks_.editProject([&](FormProject& project, std::string& active) {
+                project.actions.push_back(action);
+                if (!bar.empty()) appendMenuRow(project.forms.at(active), bar, path, "action", action.id);
             });
-            remove->setIcon(fged::gl::studioIcon("delete"));
-            panel.addAction(std::move(remove));
-            auto& fields = panel.addContent(std::make_unique<PropertyGrid>());
-            const auto update = [this, id, &panel](const char* field, fg::Json value) {
-                auto changed = form_;
-                const auto found = std::ranges::find(changed.actions, id, &FormAction::id);
-                if (found == changed.actions.end()) return;
-                found->settings.set(field, value);
-                if (!save(std::move(changed))) return;
-                if (std::string_view(field) == "text") panel.setTitle(glw::LocalizedText(value.asString()));
-                if (std::string_view(field) == "icon" || std::string_view(field) == "checkable") refreshItemDetails({});
-                else refreshLater();
-            };
-            const auto field = [&](const ControlType::Property& prop) {
-                propertyField(fields, prop, action.settings[prop.key], [update, key = prop.key](fg::Json value) {
-                    update(key, std::move(value));
-                });
-            };
-            field({"text", "Text", ""});
-            resourceField(fields, action.settings["icon"], [update](fg::Json icon) { update("icon", std::move(icon)); });
-            field({"enabled", "Enabled", true});
-            field({"checkable", "Checkable", false});
-            if (action.settings["checkable"].asBool()) field({"checked", "Initially checked", false});
-            eventField(fields, action.key(), "Triggered");
-        }
+            actionsExpanded_ = true;
+            refreshProject();
+            refresh();
+            select(action.key());
+        });
+    }
+
+    void removeAction(const std::string& id) {
+        defer([this, id] {
+            callbacks_.editProject([&](FormProject& project, std::string&) {
+                for (const auto& [key, form] : project.forms)
+                    if (form.usesAction(id)) throw std::runtime_error("Action in use by " + form.logic.name + ".");
+                const auto key = "Action." + id;
+                for (const auto& graph : project.logic.graphs)
+                    for (const auto& node : graph.nodes)
+                        if (node.def == "hostvar:" + key || node.def == "event:" + key + ".Triggered")
+                            throw std::runtime_error("Action in use by " + graph.name + ".");
+                std::erase_if(project.actions, [&](const auto& action) { return action.id == id; });
+            });
+            refreshProject();
+            refresh();
+            select({});
+        });
+    }
+
+    void actionFields(glw::Widget& body, const FormAction& action) {
+        const auto id = action.id;
+        auto& panel = section(body, "Action");
+        auto& fields = panel.addContent(std::make_unique<PropertyGrid>());
+        const auto update = [this, id](const char* field, fg::Json value) {
+            callbacks_.editAction(id, field, std::move(value));
+            const auto rebuild = std::string_view(field) == "icon" || std::string_view(field) == "checkable";
+            defer([this, key = "Action." + id, rebuild] {
+                refreshProject();
+                refresh();
+                if (rebuild && selection_ == key) select(key);
+            });
+        };
+        const auto field = [&](const ControlType::Property& prop) {
+            propertyField(fields, prop, action.settings[prop.key], [update, key = prop.key](fg::Json value) {
+                update(key, std::move(value));
+            });
+        };
+        field({"text", "Text", ""});
+        resourceField(fields, action.settings["icon"], [update](fg::Json icon) { update("icon", std::move(icon)); });
+        auto shortcut = std::make_unique<PropertyEdit>(action.settings["shortcut"].asString(),
+            [this, id](const std::string& text) -> std::optional<fg::Json> {
+                const auto key = glw::Shortcut::parse(text);
+                if (!key) return {};
+                if (!key->empty()) {
+                    for (const auto& other : actions())
+                        if (other.id != id && glw::Shortcut::parse(other.settings["shortcut"].asString()) == key) return {};
+                }
+                return fg::Json(text);
+            }, [update](fg::Json key) { update("shortcut", std::move(key)); }, false);
+        shortcut->setPlaceholder(glw::LocalizedText("Ctrl+S"));
+        shortcut->setToolTip(tr("Enter a unique shortcut such as Ctrl+S or F5."));
+        fields.addRow(tr("Shortcut"), std::move(shortcut));
+        field({"tooltip", "Tooltip", ""});
+        field({"visible", "Initially visible", true});
+        field({"enabled", "Enabled", true});
+        field({"checkable", "Checkable", false});
+        if (action.settings["checkable"].asBool()) field({"checked", "Initially checked", false});
+        eventField(propertySection(body, "Events"), action.key(), "Triggered");
     }
 
     void contextFields(glw::Widget& body, const FormItem& item) {
-        if (form_.actions.empty()) return;
+        if (actions().empty()) return;
         auto& fields = section(body, "Context Menu", false).addContent(std::make_unique<PropertyGrid>());
         const auto& entries = item.control()->properties["contextActions"].items();
-        for (const auto& action : form_.actions) {
+        for (const auto& action : actions()) {
             const auto key = action.id;
             const bool selected = std::ranges::any_of(entries, [&](const auto& value) { return value.asString() == key; });
             fields.addRow(glw::LocalizedText(action.displayName()), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
@@ -1849,7 +1957,7 @@ private:
                 const auto item = std::ranges::find(changed.timers, id, &FormTimer::id);
                 if (item == changed.timers.end()) return false;
                 (*item).*field = std::move(value);
-                return save(std::move(changed));
+                return save(std::move(changed), std::is_same_v<decltype(value), std::string> ? "timer-name:" + id : std::string{});
             };
             fields.addRow(tr("Name"), std::make_unique<glw::LineEdit>(glw::LineEdit::Props{
                 .text = timer.name, .placeholder = glw::LocalizedText(id),
@@ -1875,6 +1983,11 @@ private:
         auto body = std::make_unique<glw::Widget>();
         stack(*body);
         const auto* item = form_.find(id);
+        if (!item && id.starts_with("Action.")) {
+            const auto action = std::ranges::find(actions(), id, &FormAction::key);
+            if (action != actions().end()) actionFields(*body, *action);
+            return body;
+        }
         if (!item) {
             auto& theme = propertySection(*body, "Form theme");
             choiceField(theme, tr("Colors"), form_.colors, formColors, [this](auto value) {
@@ -1890,8 +2003,8 @@ private:
             layoutFields(*body, {}, form_.root);
             auto& events = propertySection(*body, "Events");
             eventField(events, "Form", "Opened");
+            eventField(events, "Form", "Closed");
             eventField(events, "Form", "Message");
-            actionFields(*body);
             timerFields(*body);
             return body;
         }
@@ -1905,7 +2018,7 @@ private:
             .onChanged = [this, id](const std::string& name) {
                 auto changed = form_;
                 changed.find(id)->name = name;
-                if (save(std::move(changed))) refreshName(id);
+                if (save(std::move(changed), "name:" + id)) refreshName(id);
             }
         }));
         const bool caption = control && (control->type == "Button" || control->type == "Label" || control->type == "CheckBox" ||
@@ -1921,7 +2034,7 @@ private:
                     auto* edited = changed.find(id);
                     if (!edited || title == edited->title) return;
                     edited->title = title;
-                    if (!save(std::move(changed))) return;
+                    if (!save(std::move(changed), "title:" + id)) return;
                     refreshName(id);
                     if (!type) {
                         if (form_.find(id)->dock || form_.layout(id)->panelExpanded || form_.layout(id)->groupBox || hasPages(*form_.parentLayoutKind(id))) refreshLater();
@@ -2198,7 +2311,7 @@ private:
                     if (save(std::move(changed))) refreshLater();
                 });
             menuFields(body, item);
-            eventField(propertySection(body, "Events"), item.id, "Action Triggered");
+            if (hasLocalActions(item)) eventField(propertySection(body, "Events"), item.id, "Action Triggered");
             return;
         }
         if (type.type == "MenuBar") {
@@ -2217,7 +2330,7 @@ private:
                         if (save(std::move(changed))) refreshItemDetails(id);
                     }}));
             menuFields(body, item);
-            eventField(propertySection(body, "Events"), item.id, "Action Triggered");
+            if (hasLocalActions(item)) eventField(propertySection(body, "Events"), item.id, "Action Triggered");
             return;
         }
         if (type.type == "Spacer" || type.type == "StatusBar") return;
@@ -2280,7 +2393,7 @@ private:
                 editor->setOnChanged([this, id = item.id, view = editor.get()] {
                     auto changed = form_;
                     changed.find(id)->control()->properties.set("text", view->text());
-                    if (save(std::move(changed))) refreshLater();
+                    if (save(std::move(changed), "text:" + id)) refreshLater();
                 });
                 appearance.addRow(tr("Initial text"), std::move(editor));
                 continue;
@@ -2315,7 +2428,6 @@ private:
         for (const auto& event : type.events) eventField(event.advanced ? *advanced : *events, item.id, event.name);
     }
 
-    using MenuPath = std::vector<std::size_t>;
 
     static glw::Icon menuItemIcon(std::string_view kind) {
         if (kind == "separator") return glw::Icon::fromPainter([](glw::paint::Painter& painter, const glw::Rect& rect, glw::Color ink) {
@@ -2415,13 +2527,21 @@ private:
         return false;
     }
 
-    void addMenuRow(const std::string& id, const MenuPath& path, std::string_view kind) {
+    void addMenuRow(const std::string& id, const MenuPath& path, std::string_view kind, const std::string& action = {}) {
+        if (kind == "action" && action.empty() && callbacks_.project) {
+            addAction(id, path);
+            return;
+        }
         auto changed = form_;
+        if (appendMenuRow(changed, id, path, kind, action) && save(std::move(changed))) refreshItemDetails(id);
+    }
+
+    bool appendMenuRow(Form& changed, const std::string& id, const MenuPath& path, std::string_view kind, const std::string& action) {
         auto* item = changed.find(id);
-        if (!item || path.size() >= Form::maxDepth) return;
+        if (!item || path.size() >= Form::maxDepth) return false;
         auto& menus = editableMenus(*item);
         auto* parent = menuRow(menus, path);
-        if (!path.empty() && !parent) return;
+        if (!path.empty() && !parent) return false;
         auto& entries = parent ? (*parent)["items"] : menus;
         if (!entries.isArray()) entries = fg::Json::array();
         auto row = fg::Json::object();
@@ -2431,13 +2551,14 @@ private:
             std::string key;
             do { key = "action" + std::to_string(n++); } while (hasMenuKey(menus, key));
             row.set("id", key);
-            row.set("text", translate(tr("Action {number}").arg("number", std::to_string(n - 1))));
+            if (!action.empty()) row.set("action", action);
+            else row.set("text", translate(tr("Action {number}").arg("number", std::to_string(n - 1))));
         } else if (kind != "separator") {
             row.set("text", translate(path.empty() ? tr("Menu") : tr("Submenu")));
             row.set("items", fg::Json::array());
         }
         entries.push(std::move(row));
-        if (save(std::move(changed))) refreshItemDetails(id);
+        return true;
     }
 
     void removeMenuRow(const std::string& id, MenuPath path) {
@@ -2506,9 +2627,10 @@ private:
             auto child = path;
             child.push_back(i);
             const auto kind = entry["kind"].asString("action");
-            const auto shared = std::ranges::find(form_.actions, entry["action"].asString(), &FormAction::id);
-            if (shared != form_.actions.end()) {
-                items.push_back({.text = glw::LocalizedText(shared->displayName()), .onTriggered = [this, id] { select(id); },
+            const auto shared = std::ranges::find(actions(), entry["action"].asString(), &FormAction::id);
+            if (shared != actions().end()) {
+                items.push_back({.text = glw::LocalizedText(shared->displayName()), .onTriggered = [this, key = shared->key()] { select(key); },
+                                 .shortcut = glw::LocalizedText(shared->settings["shortcut"].asString()),
                                  .icon = resourceIcon(shared->settings["icon"])});
             } else if (kind == "submenu") {
                 items.push_back({.text = glw::LocalizedText(entry["text"].asString()), .items = designMenuItems(id, child, entry),
@@ -2529,7 +2651,8 @@ private:
                     if (!alive.expired()) addMenuRow(id, path, kind);
                 }, .icon = menuItemIcon(kind)});
             };
-            add("Add action", "action");
+            if (actions().empty()) add("Add action", "action");
+            else items.push_back({.text = tr("Add action"), .items = actionChoices(id, path), .icon = menuItemIcon("action")});
             add("Add separator", "separator");
             add("Add submenu", "submenu");
         }
@@ -2580,20 +2703,23 @@ private:
             separator->setIcon(menuItemIcon("separator"));
             panel.addAction(std::move(separator));
         }
-        auto add = std::make_shared<glw::Action>(toolbar ? tr("Add action") : tr("Add menu"), [this, id = item.id, toolbar] {
-            addMenuRow(id, {}, toolbar ? "action" : "menu");
-        });
+        auto add = std::make_shared<glw::Action>(toolbar ? tr("Add action") : tr("Add menu"));
         add->setIcon(fged::gl::studioIcon("add"));
-        panel.addAction(std::move(add));
+        auto& button = panel.addAction(add);
+        add->setOnTriggered([this, id = item.id, toolbar, &button] {
+            if (toolbar && !actions().empty())
+                glw::showMenu(button, {0, 0, button.size().width, button.size().height}, actionChoices(id, {}));
+            else addMenuRow(id, {}, toolbar ? "action" : "menu");
+        });
         const auto& rows = menuRows(item);
         for (std::size_t i = 0; i < rows.size(); ++i) menuRowFields(panel, item.id, {i}, rows[i]);
     }
 
     void menuRowFields(EditorSection& parent, const std::string& id, const MenuPath& path, const fg::Json& row) {
         const auto kind = path.size() == 1 && form_.find(id)->control()->type == "MenuBar" ? std::string("menu") : row["kind"].asString("action");
-        const auto shared = std::ranges::find(form_.actions, row["action"].asString(), &FormAction::id);
+        const auto shared = std::ranges::find(actions(), row["action"].asString(), &FormAction::id);
         const auto title = kind == "separator" ? tr("Separator") :
-            glw::LocalizedText(shared == form_.actions.end() ? row["text"].asString() : shared->displayName());
+            glw::LocalizedText(shared == actions().end() ? row["text"].asString() : shared->displayName());
         auto& entry = parent.addContent(std::make_unique<EditorSection>(EditorSection::Props{.title = title, .expanded = true}));
         auto remove = std::make_shared<glw::Action>(tr("Remove"), [this, id, path] { removeMenuRow(id, path); });
         remove->setIcon(fged::gl::studioIcon("delete"));
@@ -2622,17 +2748,24 @@ private:
                 edit(key, std::move(value));
             });
         };
-        if (kind == "action" && !form_.actions.empty()) {
-            std::vector<glw::LocalizedText> names{tr("Local action")};
-            std::vector<std::string> ids{""};
-            for (const auto& action : form_.actions) {
+        if (kind == "action" && !actions().empty()) {
+            std::vector<glw::LocalizedText> names;
+            std::vector<std::string> ids;
+            if (shared == actions().end()) { names.push_back(tr("Local action")); ids.push_back(""); }
+            for (const auto& action : actions()) {
                 names.emplace_back(action.displayName());
                 ids.push_back(action.id);
             }
             fields.addRow(tr("Action"), std::make_unique<glw::ComboBox>(glw::ComboBox::Props{
-                .items = std::move(names), .current = shared == form_.actions.end() ? 0u : 1u + std::size_t(shared - form_.actions.begin()),
+                .items = std::move(names), .current = shared == actions().end() ? 0u : std::size_t(shared - actions().begin()),
                 .onChanged = [edit, ids = std::move(ids)](size_t index) { edit("action", ids[index]); }}));
-            if (shared != form_.actions.end()) return;
+            if (shared != actions().end()) {
+                fields.addRow(tr("Details"), std::make_unique<glw::Button>(tr("Edit action"), [this, key = shared->key()] {
+                    defer([this, key] { select(key); });
+                }));
+                eventField(fields, shared->key(), "Triggered");
+                return;
+            }
         }
         field({"text", "Text", ""});
         if (kind != "menu") {
@@ -2665,7 +2798,8 @@ private:
                         if (!alive.expired()) addMenuRow(id, path, type);
                     }, .icon = menuItemIcon(type)});
                 };
-                choice("Add action", "action");
+                if (actions().empty()) choice("Add action", "action");
+                else choices.push_back({.text = tr("Add action"), .items = actionChoices(id, path), .icon = menuItemIcon("action")});
                 choice("Add separator", "separator");
                 choice("Add submenu", "submenu");
                 glw::showMenu(button, {0, 0, button.size().width, button.size().height}, std::move(choices));
@@ -2904,7 +3038,7 @@ private:
             if (source.starts_with("form:")) return formThumbnail(*callbacks_.project, source.substr(5));
         }
         const auto& type = findControl(catalog_, item.control()->type);
-        if (type.createWithActions) return type.createWithActions(item, {}, makeActions(form_.actions));
+        if (type.createWithActions) return type.createWithActions(item, {}, makeActions(actions()));
         return type.create(item, {});
     }
 
@@ -2993,9 +3127,11 @@ private:
         app_.post([this, alive = std::weak_ptr<int>(alive_)] { if (!alive.expired()) refresh(); });
     }
 
-    bool save(Form changed) {
+    bool save(Form changed, std::string key = {}) {
         try {
-            callbacks_.persist(changed);
+            if (auto* ui = details_->root(); key.empty() && ui)
+                if (auto* field = dynamic_cast<PropertyEdit*>(ui->focusWidget())) key = field->editKey();
+            callbacks_.persist(changed, key);
             form_ = std::move(changed);
             return true;
         } catch (const std::exception& e) {
@@ -3130,6 +3266,11 @@ private:
             type = &*found;
             prefix = type->type;
             added.content = Control{type->type};
+            if (callbacks_.project && (prefix == "MenuBar" || prefix == "ToolBar")) {
+                auto entries = fg::Json::array();
+                if (prefix == "MenuBar") entries = fg::Json::parse(R"([{"text":"&File","items":[]}])");
+                added.control()->properties.set("menus", std::move(entries));
+            }
             if (component) {
                 added.control()->properties.set("source", data.content);
                 if (embedded) {
@@ -3170,6 +3311,8 @@ private:
     glw::TabView* formTabs_ = nullptr;
     bool syncingTabs_ = false;
     bool formsExpanded_ = true;
+    bool actionsExpanded_ = true;
+    FormActions actionRows_;
     glw::ScrollArea* projectPanel_ = nullptr;
     glw::Widget* canvasHost_ = nullptr;
     LayoutSurface* canvas_ = nullptr;
@@ -3190,11 +3333,25 @@ private:
 
 }
 
+bool hasLocalActions(const FormItem& item) {
+    const auto& rows = item.control()->properties["menus"];
+    if (!rows.isArray()) return true; // Legacy bars have a default local Open command.
+    const auto contains = [](auto& self, const fg::Json& entries) -> bool {
+        for (const auto& row : entries.items()) {
+            if (row.has("id") && row["action"].asString().empty()) return true;
+            if (self(self, row["items"])) return true;
+        }
+        return false;
+    };
+    return contains(contains, rows);
+}
+
 DesignerWorkspace makeDesigner(glw::Application& app, Form& form, const ControlCatalog& catalog, DesignerCallbacks callbacks) {
     auto design = std::make_unique<Designer>(app, form, catalog, std::move(callbacks));
     auto rootLayout = design->rootLayoutAction();
     auto deleteItem = design->deleteAction();
     auto import = design->importAction();
-    return {std::move(design), std::move(rootLayout), std::move(deleteItem), std::move(import)};
+    auto restored = [view = design.get()] { view->restored(); };
+    return {std::move(design), std::move(rootLayout), std::move(deleteItem), std::move(import), std::move(restored)};
 }
 }

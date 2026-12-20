@@ -112,7 +112,8 @@ void fileNode(fg::Registry& reg, Kind kind, const char* id, const char* title) {
 void registerDialogs(fg::Registry& reg) {
     for (const bool modal : {false, true}) {
         auto linked = dialogNode(modal ? "form.dialog.custom" : "form.open", modal ? "Show Custom Dialog" : "Open Form",
-            "Opens a form in this project. A custom dialog waits for OK or Cancel.");
+            modal ? "Waits for OK or Cancel. Close Form accepts with code 0 and cancels otherwise."
+                  : "Opens a non-modal window and continues through Opened. Handle the child form's Closed event to receive its exit code.");
         linked.pins = {fg::execIn(), fg::dataIn("Form", "string"), fg::execOut(modal ? "Accepted" : "Opened")};
         if (modal) linked.pins.push_back(fg::execOut("Cancelled"));
         linked.pins.push_back(fg::execOut("Failed"));

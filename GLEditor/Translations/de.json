@@ -1,6 +1,9 @@
 {
   "language": "de",
   "texts": {
+    "Exit": ["Exit", "Beenden"],
+    "Closed": ["Closed", "Geschlossen"],
+    "Close Form": ["Close Form", "Formular schließen"],
     "Project": ["Project", "Projekt"],
     "Forms": ["Forms", "Formulare"],
     "Duplicate Form": ["Duplicate Form", "Formular duplizieren"],
@@ -97,6 +100,9 @@
     "Add page": ["Add page", "Seite hinzufügen"],
     "Initial page": ["Initial page", "Startseite"],
     "Resized": ["Resized", "Größe geändert"],
+    "Edit action": ["Edit action", "Aktion bearbeiten"],
+    "Shortcut": ["Shortcut", "Tastenkürzel"],
+    "Enter a unique shortcut such as Ctrl+S or F5.": ["Enter a unique shortcut such as Ctrl+S or F5.", "Geben Sie ein eindeutiges Tastenkürzel wie Ctrl+S oder F5 ein."],
     "Actions": ["Actions", "Aktionen"],
     "Action in use": ["Action in use", "Aktion in Verwendung"],
     "Remove this action from menus and toolbars first.": ["Remove this action from menus and toolbars first.", "Entfernen Sie diese Aktion zuerst aus Menüs und Symbolleisten."],

@@ -1,6 +1,9 @@
 {
   "language": "ko",
   "texts": {
+    "Exit": ["Exit", "종료"],
+    "Closed": ["Closed", "닫힘"],
+    "Close Form": ["Close Form", "폼 닫기"],
     "Project": ["Project", "프로젝트"],
     "Forms": ["Forms", "폼"],
     "Duplicate Form": ["Duplicate Form", "폼 복제"],
@@ -97,6 +100,9 @@
     "Add page": ["Add page", "페이지 추가"],
     "Initial page": ["Initial page", "초기 페이지"],
     "Resized": ["Resized", "크기 변경 시"],
+    "Edit action": ["Edit action", "작업 편집"],
+    "Shortcut": ["Shortcut", "바로 가기 키"],
+    "Enter a unique shortcut such as Ctrl+S or F5.": ["Enter a unique shortcut such as Ctrl+S or F5.", "Ctrl+S 또는 F5와 같이 중복되지 않는 단축키를 입력하세요."],
     "Actions": ["Actions", "작업"],
     "Action in use": ["Action in use", "사용 중인 작업"],
     "Remove this action from menus and toolbars first.": ["Remove this action from menus and toolbars first.", "먼저 메뉴와 도구 모음에서 이 작업을 제거하세요."],

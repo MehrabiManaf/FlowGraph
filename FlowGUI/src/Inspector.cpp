@@ -208,6 +208,10 @@ void Inspector::refresh(const Form& form, const std::string& selected, const std
 }
 
 void Inspector::selectItem(const std::string& id) {
+    if (id.starts_with("Action.")) {
+        list().setCurrent(std::nullopt);
+        return;
+    }
     const auto node = model_->find(id);
     if (!node || current() == node) return;
     updating_ = true;

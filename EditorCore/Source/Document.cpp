@@ -49,8 +49,7 @@ void Document::replaced(const std::string& path, const std::string& title) {
     title_ = title;
     undo_.clear();
     redo_.clear();
-    undoLabels_.clear();
-    redoLabels_.clear();
+    lastKey_.clear();
     debugger_.clearBreakpoints();
     scriptOpened();
     recompile();
@@ -110,26 +109,38 @@ bool Document::save(const std::string& path, std::string* error) {
         return false;
     }
     path_ = target;
-    markDirty(false);
+    markSaved();
     titleChanged();
     return true;
 }
 
-void Document::edit(const std::string& label, const std::function<void(fg::Script&)>& fn, EditKind kind, const std::string& coalesceKey) {
+void Document::remember(const std::string& label, const std::string& key, std::function<void()> swapHost, bool script) {
     const auto now = std::chrono::steady_clock::now();
-    const bool coalesce = !coalesceKey.empty() && coalesceKey == lastKey_ && now - lastEdit_ < kCoalesceTime && !undo_.empty();
-    if (!coalesce) {
-        undo_.push_back(script_.toText(0));
-        undoLabels_.push_back(label);
-        if (undo_.size() > kMaxUndo) {
-            undo_.erase(undo_.begin());
-            undoLabels_.erase(undoLabels_.begin());
-        }
+    const bool merge = !key.empty() && key == lastKey_ && now - lastEdit_ < kCoalesceTime && !undo_.empty()
+        && bool(undo_.back().swapHost) == bool(swapHost) && undo_.back().script.empty() != script;
+    if (!merge) {
+        undo_.push_back({label, script ? script_.toText(0) : std::string{}, std::move(swapHost)});
+        if (undo_.size() > kMaxUndo) undo_.erase(undo_.begin());
     }
     redo_.clear();
-    redoLabels_.clear();
-    lastKey_ = coalesceKey;
+    lastKey_ = key;
     lastEdit_ = now;
+}
+
+void Document::recordHostEdit(const std::string& label, std::function<void()> swapState,
+                              const std::string& key, const fg::Script* replacement) {
+    remember(label, key, std::move(swapState), replacement != nullptr);
+    markDirty(true);
+    if (replacement) {
+        script_ = *replacement;
+        fg::stampHostEvents(script_, registry());
+        refresh();
+    }
+    undoStateChanged();
+}
+
+void Document::edit(const std::string& label, const std::function<void(fg::Script&)>& fn, EditKind kind, const std::string& coalesceKey) {
+    remember(label, coalesceKey, {}, true);
     fn(script_);
     fg::stampHostEvents(script_, registry());       // remember the signature of the host events the script handles
     markDirty(true);
@@ -139,8 +150,10 @@ void Document::edit(const std::string& label, const std::function<void(fg::Scrip
 }
 
 void Document::synchronizeHostEdit(const std::function<void(fg::Script&)>& fn) {
-    const auto update = [&](std::vector<std::string>& history) {
-        for (auto& text : history) {
+    const auto update = [&](std::vector<Step>& history) {
+        for (auto& step : history) {
+            auto& text = step.script;
+            if (text.empty()) continue;
             auto snapshot = fg::Script::parse(text);
             fn(snapshot);
             text = snapshot.toText(0);
@@ -156,35 +169,28 @@ void Document::synchronizeHostEdit(const std::function<void(fg::Script&)>& fn) {
     undoStateChanged();
 }
 
-void Document::undo() {
-    if (undo_.empty()) return;
-    redo_.push_back(script_.toText(0));
-    redoLabels_.push_back(undoLabels_.back());
-    script_ = fg::Script::parse(undo_.back());
-    undo_.pop_back();
-    undoLabels_.pop_back();
+void Document::restore(std::vector<Step>& from, std::vector<Step>& to) {
+    if (from.empty()) return;
+    auto& step = from.back();
+    const bool replacedScript = !step.script.empty();
+    if (replacedScript) {
+        auto previous = fg::Script::parse(step.script);
+        step.script = script_.toText(0);
+        script_ = std::move(previous);
+    }
+    if (step.swapHost) step.swapHost();
+    to.push_back(std::move(step));
+    from.pop_back();
     lastKey_.clear();
     markDirty(true);
     recompile();
-    scriptReplaced();
+    if (replacedScript) scriptReplaced();
     changed(true);
     undoStateChanged();
 }
 
-void Document::redo() {
-    if (redo_.empty()) return;
-    undo_.push_back(script_.toText(0));
-    undoLabels_.push_back(redoLabels_.back());
-    script_ = fg::Script::parse(redo_.back());
-    redo_.pop_back();
-    redoLabels_.pop_back();
-    lastKey_.clear();
-    markDirty(true);
-    recompile();
-    scriptReplaced();
-    changed(true);
-    undoStateChanged();
-}
+void Document::undo() { restore(undo_, redo_); }
+void Document::redo() { restore(redo_, undo_); }
 
 const fg::CompiledGraph* Document::compiledGraph(const std::string& name) const {
     return program_ ? program_->findGraph(name) : nullptr;

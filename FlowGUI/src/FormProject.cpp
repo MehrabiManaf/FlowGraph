@@ -12,7 +12,8 @@ namespace flowgui {
 std::string formKey(const std::string& id, const std::string& key) {
     // The original standalone form keeps its bindings, independently of later startup changes.
     if (id.empty() || id == "F1") return key;
-    if (key.starts_with("Timer.") || key.starts_with("Action.")) {
+    if (key.starts_with("Action.")) return key;
+    if (key.starts_with("Timer.")) {
         const auto pos = key.find('.') + 1;
         return key.substr(0, pos) + id + "/" + key.substr(pos);
     }
@@ -70,7 +71,6 @@ void mapKeys(Bindings& keys, const Form& form, const std::string& from, const st
     add("Form");
     form.forEachItem([&](const FormItem& item) { add(item.id); });
     for (const auto& timer : form.timers) add(timer.key());
-    for (const auto& action : form.actions) add(action.key());
 }
 
 std::string binding(const fg::Node& node) {
@@ -78,6 +78,35 @@ std::string binding(const fg::Node& node) {
     if (!node.def.starts_with("event:") && !node.def.starts_with("fn:")) return {};
     auto name = node.def.substr(node.def.find(':') + 1);
     return name.substr(0, name.find('.', name.starts_with("Timer.") || name.starts_with("Action.") ? name.find('.') + 1 : 0));
+}
+
+// Older projects qualified each action by the owning form. Import definitions once
+// and move every reference (including event nodes) to its stable application key.
+Bindings importActions(std::vector<FormAction>& target, std::vector<FormAction> source, Bindings& keys,
+                       const std::string& owner = {}) {
+    Bindings ids;
+    for (auto& action : source) {
+        const auto old = action.id;
+        const auto prefix = owner.empty() || owner == "F1" ? "" : owner + "/";
+        for (int suffix = 2; std::ranges::find(target, action.id, &FormAction::id) != target.end(); ++suffix)
+            action.id = old + "_" + std::to_string(suffix);
+        ids.emplace(old, action.id);
+        keys.emplace("Action." + prefix + old, action.key());
+        target.push_back(std::move(action));
+    }
+    return ids;
+}
+
+void rebind(fg::Script& script, const Bindings& keys) {
+    for (auto& graph : script.graphs) {
+        for (auto& node : graph.nodes) {
+            const auto key = binding(node);
+            if (auto it = keys.find(key); it != keys.end()) {
+                if (node.def.starts_with("fn:") && key == "Form") continue; // e.g. Form.Asset Path
+                node.def.replace(node.def.find(':') + 1, key.size(), it->second);
+            }
+        }
+    }
 }
 
 void merge(fg::Script& app, fg::Script added, const Bindings& keys) {
@@ -102,14 +131,8 @@ void merge(fg::Script& app, fg::Script added, const Bindings& keys) {
             if (graph.kind == fg::GraphKind::Function) added.renameFunction(old, next);
             else graph.name = next;
         }
-        for (auto& node : graph.nodes) {
-            const auto key = binding(node);
-            if (auto it = keys.find(key); it != keys.end()) {
-                if (node.def.starts_with("fn:") && key == "Form") continue; // e.g. Form.Asset Path
-                node.def.replace(node.def.find(':') + 1, key.size(), it->second);
-            }
-        }
     }
+    rebind(added, keys);
     for (auto& v : added.variables) app.variables.push_back(std::move(v));
     for (auto& type : added.structs) app.structs.push_back(std::move(type));
     for (auto& graph : added.graphs) app.graphs.push_back(std::move(graph));
@@ -130,6 +153,7 @@ void FormProject::absorb(const std::string& id) {
     auto& form = forms.at(id);
     Bindings keys;
     mapKeys(keys, form, {}, id);
+    form.remapActions(importActions(actions, std::exchange(form.actions, {}), keys));
     auto script = std::exchange(form.logic, fg::Script{});
     form.logic.name = script.name;
     if (forms.size() == 1 || id == startup) {
@@ -180,6 +204,15 @@ const Form& FormProject::resolve(const std::string& source) const {
 }
 
 void FormProject::validate() const {
+    if (actions.size() > Form::maxItems) throw std::runtime_error("Too many actions.");
+    std::set<std::string> actionIds;
+    std::set<std::pair<glw::platform::Key, glw::platform::KeyModifiers>> shortcuts;
+    for (const auto& action : actions) {
+        if (action.id.empty() || !actionIds.insert(action.id).second) throw std::runtime_error("Invalid or duplicate action ID.");
+        const auto shortcut = glw::Shortcut::parse(action.settings["shortcut"].asString());
+        if (!shortcut || (!shortcut->empty() && !shortcuts.emplace(shortcut->key, shortcut->modifiers).second))
+            throw std::runtime_error("Invalid or duplicate shortcut for " + action.displayName());
+    }
     if (!forms.contains(startup)) throw std::runtime_error("Choose a startup form.");
     linkedForms(logic, [&](const auto& key) { resolve(key); });
     std::set<std::string> names, visiting;
@@ -203,6 +236,8 @@ void FormProject::validate() const {
             throw std::runtime_error("Invalid form ID.");
         if (form.logic.name.find_first_not_of(" \t\r\n") == id.npos || !names.insert(form.logic.name).second)
             throw std::runtime_error("Each form needs a unique name.");
+        if (!form.actions.empty()) throw std::runtime_error("Project actions must be defined at application level.");
+        form.validateActions(actions);
         if (!form.logic.graphs.empty() || !form.logic.variables.empty() || !form.logic.structs.empty())
             throw std::runtime_error("Project forms must use the application script.");
         if (walk(walk, id, 1) > Form::maxDepth) throw std::runtime_error("Forms are nested too deeply.");
@@ -248,6 +283,7 @@ FormProject FormProject::subset(const std::string& id) const {
     result.nextId_ = nextId_;
     result.startup = id;
     result.logic = logic;
+    result.actions = actions;
     std::vector<std::string> pending{id};
     // Include the definitions referenced by the application script, even when they are not inline.
     linkedForms(logic, [&](const auto& key) { pending.push_back(key.substr(5)); });
@@ -276,7 +312,9 @@ std::string FormProject::import(FormProject other) {
     std::map<std::string, std::string> ids;
     for (auto& [key, form] : other.forms) ids.emplace(key, add(std::move(form)));
     Bindings keys;
+    const auto actionIds = importActions(actions, std::move(other.actions), keys);
     for (const auto& [key, id] : ids) {
+        forms.at(id).remapActions(actionIds);
         mapKeys(keys, forms.at(id), key, id);
         remap(forms.at(id), [&](const std::string& source) { return "form:" + ids.at(source.substr(5)); });
     }
@@ -295,18 +333,26 @@ FormProject FormProject::load(const std::string& path, const ControlCatalog& cat
     auto json = readDocument(path);
     if (json["format"].asString() == "flowgraph-project") {
         const auto version = json["version"].asInt();
-        if ((version != 1 && version != 2) || !json["forms"].isArray())
+        if ((version != 1 && version != 2 && version != 3) || !json["forms"].isArray())
             throw std::runtime_error("Unrecognized FlowGUI project version.");
         project.startup = json["startup"].asString();
         project.nextId_ = std::max<std::int64_t>(1, json["nextId"].asInt(1));
-        if (version == 2) project.logic = readFormLogic(json["logic"]);
-        const auto storage = version == 2 ? Form::Storage::Project : Form::Storage::Standalone;
+        Bindings actionKeys;
+        if (version == 3) project.actions = readActions(json["actions"]);
+        if (version >= 2) project.logic = readFormLogic(json["logic"]);
+        const auto storage = version >= 2 ? Form::Storage::Project : Form::Storage::Standalone;
         for (const auto& entry : json["forms"].items()) {
             const auto id = entry["id"].asString();
             if (!project.forms.emplace(id, Form::fromJson(entry, catalog, storage)).second)
                 throw std::runtime_error("Duplicate form ID.");
             if (version == 1) project.absorb(id);
+            if (version == 2) {
+                auto& form = project.forms.at(id);
+                form.validateActions(form.actions);
+                form.remapActions(importActions(project.actions, std::exchange(form.actions, {}), actionKeys, id));
+            }
         }
+        if (!actionKeys.empty()) rebind(project.logic, actionKeys);
     } else {
         // Import legacy files once. Shared children become a single definition, with separate instances at runtime.
         std::map<fs::path, std::string> loaded;
@@ -336,7 +382,8 @@ void FormProject::save(const std::string& path) const {
     validate();
     auto json = fg::Json::object();
     json.set("format", "flowgraph-project");
-    json.set("version", 2);
+    json.set("version", actions.empty() ? 2 : 3);
+    if (!actions.empty()) json.set("actions", writeActions(actions));
     json.set("logic", logic.toJson());
     json.set("startup", startup);
     json.set("nextId", nextId_);
