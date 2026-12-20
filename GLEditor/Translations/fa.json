@@ -1,6 +1,14 @@
 {
   "language": "fa",
   "texts": {
+    "Window size": ["Window size", "اندازهٔ پنجره"],
+    "Fixed size": ["Fixed size", "اندازهٔ ثابت"],
+    "In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.": ["In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.", "در پنل پروژه روی نام فرم کلیک کنید تا در یک زبانه باز شود. ستاره فرم آغازین را نشان می‌دهد. با + کنار «فرم‌ها» فرم بسازید و با کلیک راست روی نام فرم، فرم آغازین را تغییر دهید."],
+    "All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.": ["All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.", "همهٔ فرم‌ها از گراف منطق و متغیرهای مشترک استفاده می‌کنند. در پنل پروژه یک فرمان بسازید تا هم منو و هم دکمهٔ نوار ابزار یک رویداد را اجرا کنند."],
+    "Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.": ["Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.", "در درخت اجزا، چیدمان اصلی را انتخاب کنید تا پوسته و اندازهٔ پنجرهٔ فرم را تنظیم کنید. با «اندازهٔ ثابت»، عرض و ارتفاع پنجره هنگام اجرا تغییر نمی‌کنند."],
+    "Current Form": ["Current Form", "فرم جاری"],
+    "Reset slot": ["Reset slot", "بازنشانی جایگاه"],
+    "Dockable": ["Dockable", "قابل داک شدن"],
     "Exit": ["Exit", "خروج"],
     "Closed": ["Closed", "فرم بسته شد"],
     "Close Form": ["Close Form", "بستن فرم"],

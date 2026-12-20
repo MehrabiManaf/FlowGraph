@@ -10,6 +10,8 @@
 #include <FlowGraphGLEditor/Icons.hpp>
 #include <FlowGraph/Encoding.hpp>
 #include <GLWidgets/Widgets/ImageView.hpp>
+#include <GLWidgets/Charts/Chart.hpp>
+#include <GLWidgets/Widgets/WindowFrame.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Action.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
@@ -656,6 +658,12 @@ private:
                 tabHidden_(id, false);
                 return;
             }
+            if (tabs->toolbarOnly() && event.button == glw::platform::MouseButton::Left &&
+                glw::Rect{0, tabs->barHeight(), tabs->size().width, tabs->size().height - tabs->barHeight()}.contains(point)) {
+                event.handled = true;
+                select_(id);
+                return;
+            }
             if (!glw::Rect{0, 0, tabs->size().width, tabs->barHeight()}.contains(point)) continue;
             event.handled = true;
             if (event.button == glw::platform::MouseButton::Left) {
@@ -998,7 +1006,17 @@ private:
 };
 
 class ToolPanelScroll final : public glw::ScrollArea {
+    std::optional<glw::Point> restore_;
 public:
+    void replace(std::unique_ptr<glw::Widget> content, bool keepPosition) {
+        if (!keepPosition) restore_.reset();
+        else if (!restore_) restore_ = offset();
+        setContent(std::move(content));
+    }
+    void arrangeContent(const glw::Rect& rect) override {
+        ScrollArea::arrangeContent(rect);
+        if (restore_) setOffset(*std::exchange(restore_, std::nullopt));
+    }
     glw::Size leastSize() const override {
         const auto own = ScrollArea::leastSize();
         const auto* panel = content();
@@ -1017,7 +1035,7 @@ public:
     Designer(glw::Application& app, Form& form, const ControlCatalog& catalog, DesignerCallbacks callbacks)
         : app_(app), form_(form), catalog_(catalog), callbacks_(std::move(callbacks)) {
         if (callbacks_.project) {
-            auto tabs = std::make_unique<glw::TabView>();
+            auto tabs = std::make_unique<FormTabs>();
             formTabs_ = tabs.get();
             setCenter(std::move(tabs));
             showForm(callbacks_.activeForm());
@@ -1100,16 +1118,71 @@ public:
         refreshPage();
     }
 private:
+    struct FormTabs final : glw::TabView {
+        const glw::DockStyle& inactiveTabStyle() const override {
+            return root() ? root()->context().theme.dock : style();
+        }
+        void paint(glw::PaintContext& context) override {
+            // Let the Designer show through the strip. Raised stacks already do this
+            // and paint the selected tab as part of their surface.
+            if (style().islandBevel.relief > 0) {
+                TabView::paint(context);
+                return;
+            }
+            const float top = std::max(0.0f, style().tabHeight - 1.0f); // keep the separator
+            context.painter.pushClip({0, top, size().width, std::max(0.0f, size().height - top)});
+            TabView::paint(context);
+            context.painter.popClip();
+        }
+    };
+
     struct FormPage final : glw::ScrollArea {
+        struct CanvasHost final : glw::Widget {
+            glw::Size leastSize() const override {
+                return fixed ? minimumSize() : Widget::leastSize();
+            }
+            bool fixed = false;
+        };
         explicit FormPage(std::string key)
             : ScrollArea(Props{.horizontal = glw::ScrollBarPolicy::Auto, .fitViewport = true}), id(std::move(key)) {
-            auto host = std::make_unique<glw::Widget>();
+            auto host = std::make_unique<CanvasHost>();
             host->setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 0.0f));
             setContent(std::move(host));
+        }
+        void setWindowSize(std::optional<glw::Size> size) {
+            auto& host = static_cast<CanvasHost&>(*content());
+            host.fixed = size.has_value();
+            host.setMinimumSize(size.value_or(glw::Size{}));
+            host.setMaximumSize(size.value_or(glw::Size{glw::unbounded, glw::unbounded}));
+            const auto alignment = size ? glw::Alignment::Center : glw::Alignment::Stretch;
+            host.setAlignment(alignment, alignment);
+            host.setClipsChildren(host.fixed);
         }
         std::string id, selection;
         std::map<std::string, std::string> shownTabs;
     };
+
+    void updateTheme() {
+        if (!canvasHost_) return;
+        const auto next = std::pair{form_.colors.value_or(app_.colorScheme()), form_.style.value_or(app_.style())};
+        if (next == appliedTheme_) return;
+        appliedTheme_ = next;
+        auto theme = std::make_shared<glw::Theme>(glw::Theme::of(next.first, next.second));
+        // The document tabs and their backing panel are a single surface. Keep the
+        // actual controls and inner docks in the unmodified form theme.
+        if (formTabs_) {
+            auto tabs = std::make_shared<glw::Theme>(*theme);
+            tabs->dock.tabsJoined = true;
+            tabs->dock.selectedTab = tabs->dock.background;
+            formTabs_->setThemeOverride(std::move(tabs));
+        }
+        canvasHost_->setThemeOverride(std::move(theme));
+    }
+    void onStyleChanged() override {
+        DockArea::onStyleChanged();
+        updateTheme();
+    }
+    std::optional<std::pair<glw::ColorScheme, glw::ThemeStyle>> appliedTheme_;
     FormPage& pageAt(size_t i) const { return static_cast<FormPage&>(*formTabs_->content(i)); }
 
     void defer(std::function<void()> fn) {
@@ -1135,6 +1208,7 @@ private:
         else formTabs_->setCurrent(i);
         formTabs_->setClosable(formTabs_->count() > 1);
         auto& current = pageAt(i);
+        if (canvasHost_ != current.content()) appliedTheme_.reset();
         canvasHost_ = current.content();
         selection_ = current.selection;
         shownTabs_ = current.shownTabs;
@@ -1446,6 +1520,9 @@ private:
     }
 
     void select(std::string id) {
+        const auto owner = callbacks_.activeForm ? callbacks_.activeForm() : std::string{};
+        const bool keepPosition = selection_ == id && owner == detailsForm_;
+        detailsForm_ = owner;
         if (auto previous = actionRows_.find(selection_); previous != actionRows_.end()) previous->second->setChecked(false);
         selection_ = std::move(id);
         if (auto current = actionRows_.find(selection_); current != actionRows_.end()) current->second->setChecked(true);
@@ -1460,7 +1537,7 @@ private:
         deleteAction_->setEnabled(!selection_.empty());
         inspector_->selectItem(selection_);
         widthEditor_ = heightEditor_ = nullptr;
-        details_->setContent(details(selection_));
+        details_->replace(details(selection_), keepPosition);
         filterPanel(*details_, detailsQuery_);
     }
 
@@ -1993,13 +2070,35 @@ private:
             choiceField(theme, tr("Colors"), form_.colors, formColors, [this](auto value) {
                 auto changed = form_;
                 changed.colors = value;
-                save(std::move(changed));
+                if (save(std::move(changed))) refreshLater();
             });
             choiceField(theme, tr("Style"), form_.style, formStyles, [this](auto value) {
                 auto changed = form_;
                 changed.style = value;
-                save(std::move(changed));
+                if (save(std::move(changed))) refreshLater();
             });
+            auto& window = propertySection(*body, "Window size");
+            window.addRow(tr("Fixed size"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
+                .checked = form_.fixedSize.has_value(), .onToggled = [this](bool fixed) {
+                    auto changed = form_;
+                    if (fixed) changed.fixedSize = glw::WindowOptions{}.size;
+                    else changed.fixedSize.reset();
+                    if (save(std::move(changed))) refreshItemDetails({});
+                }}));
+            if (form_.fixedSize) {
+                for (const auto axis : {&glw::Size::width, &glw::Size::height}) {
+                    window.addRow(axis == &glw::Size::width ? tr("Width") : tr("Height"),
+                        std::make_unique<glw::SpinBox>(glw::SpinBox::Props{
+                            .value = (*form_.fixedSize).*axis, .minimum = Form::minWindow.*axis,
+                            .maximum = Form::maxWindow.*axis, .decimals = 0,
+                            .onChanged = [this, axis](double value) {
+                                if (!form_.fixedSize) return;
+                                auto changed = form_;
+                                (*changed.fixedSize).*axis = static_cast<float>(value);
+                                if (save(std::move(changed))) refreshLater();
+                            }}));
+                }
+            }
             layoutFields(*body, {}, form_.root);
             auto& events = propertySection(*body, "Events");
             eventField(events, "Form", "Opened");
@@ -2056,7 +2155,7 @@ private:
                     if (save(std::move(changed))) refreshLater();
                 }}));
         if (item->dock) dockFields(*body, *item);
-        else if (!page && item != form_.titleBarMenu()) slotFields(section(*body, "Slot"), *item);
+        else if (!page && item != form_.titleBarMenu() && !toolbarSide(*item)) slotFields(section(*body, "Slot"), *item);
         if (!page) propertySection(*body, "Behavior").addRow(tr("Initially visible"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
             .checked = item->placement.visible, .onToggled = [this, id](bool value) {
                 auto changed = form_;
@@ -2111,8 +2210,10 @@ private:
     void setDockTabHidden(const std::string& id, bool hidden) {
         auto changed = form_;
         auto* item = changed.find(id);
-        if (!item || item->dock->tabBarHidden == hidden) return;
-        item->dock->tabBarHidden = hidden;
+        if (!item) return;
+        if (toolbarSide(*item)) item->control()->properties.set("hideTab", hidden);
+        else if (item->dock) item->dock->tabBarHidden = hidden;
+        else return;
         if (save(std::move(changed))) refreshItemDetails(id);
     }
 
@@ -2181,13 +2282,17 @@ private:
         if (parent == LayoutKind::Grid) spanFields(body, item);
         auto& outer = section(panel.content(), "Outer margins", false).addContent(std::make_unique<PropertyGrid>());
         marginFields(outer, item.id, item.placement.margin, true);
-        panel.addContent(std::make_unique<glw::Button>(tr("Reset size"), [this, id = item.id, parent] {
-            auto slot = form_.find(id)->placement;
-            slot.widthLimits = slot.heightLimits = {};
-            slot.setMode(true, parent, SlotMode::Automatic);
-            slot.setMode(false, parent, SlotMode::Automatic);
-            applySlot(id, slot);
-        }));
+        auto reset = std::make_shared<glw::Action>(tr("Reset slot"), [this, id = item.id] {
+            auto changed = form_;
+            auto& slot = changed.find(id)->placement;
+            const bool visible = slot.visible;
+            slot = {};
+            slot.visible = visible;
+            if (save(std::move(changed))) refreshItemDetails(id);
+        });
+        reset->setIcon(fged::gl::studioIcon("undo"));
+        reset->setToolTip(tr("Reset slot"));
+        panel.addAction(std::move(reset));
     }
 
     void eventField(PropertyGrid& body, std::string id, const char* event) {
@@ -2304,7 +2409,24 @@ private:
     void controlFields(glw::Widget& body, const FormItem& item, const Control& control, const ControlType& type) {
         if (type.type == "ToolBar") {
             auto& fields = propertySection(body, "Appearance");
-            for (const auto& prop : {ControlType::Property{"showText", "Show text", false}, ControlType::Property{"vertical", "Vertical", false}})
+            const auto side = toolbarSide(item);
+            fields.addRow(tr("Dockable"), std::make_unique<glw::CheckBox>(glw::CheckBox::Props{
+                .checked = side.has_value(), .onToggled = [this, id = item.id](bool enabled) {
+                    auto changed = form_;
+                    changed.find(id)->control()->properties.set("docked", enabled);
+                    if (save(std::move(changed))) refreshItemDetails(id);
+                }}));
+            if (side) {
+                choiceField(fields, tr("Initial side"), *side, dockSides, [this, id = item.id](glw::DockSide value) {
+                    auto changed = form_;
+                    const auto& choice = *std::ranges::find(dockSides, value, &FormChoice<glw::DockSide>::value);
+                    changed.find(id)->control()->properties.set("side", choice.key);
+                    if (save(std::move(changed))) refreshLater();
+                });
+            }
+            const ControlType::Property mode = side ? ControlType::Property{"hideTab", "Hide tab bar", true}
+                                                    : ControlType::Property{"vertical", "Vertical", false};
+            for (const auto& prop : {ControlType::Property{"showText", "Show text", false}, mode})
                 propertyField(fields, prop, control.properties[prop.key], [this, id = item.id, key = prop.key](fg::Json value) {
                     auto changed = form_;
                     changed.find(id)->control()->properties.set(key, value);
@@ -3038,8 +3160,9 @@ private:
             if (source.starts_with("form:")) return formThumbnail(*callbacks_.project, source.substr(5));
         }
         const auto& type = findControl(catalog_, item.control()->type);
-        if (type.createWithActions) return type.createWithActions(item, {}, makeActions(actions()));
-        return type.create(item, {});
+        auto view = type.createWithActions ? type.createWithActions(item, {}, makeActions(actions())) : type.create(item, {});
+        if (auto* chart = dynamic_cast<glw::Chart*>(view.get())) chart->setAnimated(false);
+        return view;
     }
 
     std::unique_ptr<glw::Widget> layoutView(const std::string& id, const FormLayout& layout,
@@ -3082,7 +3205,7 @@ private:
             surface->setMinimumSize({layout.margins.horizontal() + 58, layout.margins.vertical() + 38});
         std::unique_ptr<glw::Widget> center = std::move(surface);
         if (layout.scroll) center = makeScrollArea(*layout.scroll, std::move(center));
-        if (layout.docks.empty()) {
+        if (!hasDockPanels(layout)) {
             dropSurface->add(std::move(center));
             return dropSurface;
         }
@@ -3099,6 +3222,17 @@ private:
                             .closable = false, .animatePageChange = false},
                             nullptr, dock.dock->side, dock.dock->share).setTabBarHidden(dock.dock->tabBarHidden);
         }
+        for (const auto& item : layout.items) {
+            const auto side = toolbarSide(item);
+            if (!side) continue;
+            auto bar = itemBody(item, titleMenu, true);
+            auto& tools = dynamic_cast<glw::ToolBar&>(*bar);
+            tools.setWrapping(true);
+            canvasItems_[item.id] = &tools;
+            area->addPanel({.id = item.id, .title = glw::LocalizedText(item.displayTitle()), .content = std::move(bar),
+                            .closable = false, .animatePageChange = false}, nullptr, *side, 0.05f)
+                .setTabBarHidden(item.control()->properties["hideTab"].asBool(true));
+        }
         if (inDock) dropSurface->add(frameNestedDockArea(std::move(area)));
         else dropSurface->add(std::move(area));
         return dropSurface;
@@ -3111,9 +3245,27 @@ private:
         canvasItems_.clear();
         std::erase_if(shownTabs_, [this](const auto& tab) { return !form_.find(tab.first); });
         while (!canvasHost_->children().empty()) canvasHost_->removeChild(*canvasHost_->children().back());
+        updateTheme();
+        static_cast<FormPage*>(canvasHost_->parent())->setWindowSize(form_.fixedSize);
         const auto* titleMenu = form_.titleBarMenu();
-        if (titleMenu) canvasHost_->add(designMenuView(*titleMenu, true));
-        canvasHost_->add(layoutView({}, form_.root, titleMenu, false));
+        auto layout = layoutView({}, form_.root, titleMenu, false);
+        if (form_.fixedSize) {
+            auto& frame = canvasHost_->add(std::make_unique<glw::WindowFrame>(std::move(layout), false));
+            frame.setStretch(1);
+            auto& title = frame.titleBar();
+            title.setTitle(glw::LocalizedText(form_.logic.name));
+            // A preview of the chrome must never move, minimize or close FlowStudio.
+            const auto passive = [](auto& self, glw::Widget& widget) -> void {
+                widget.setHitTestVisible(false);
+                widget.setWindowArea(glw::platform::HitArea::Client);
+                for (auto& child : widget.children()) self(self, *child);
+            };
+            passive(passive, title);
+            if (titleMenu) title.setStart(designMenuView(*titleMenu, true));
+        } else {
+            if (titleMenu) canvasHost_->add(designMenuView(*titleMenu, true));
+            canvasHost_->add(std::move(layout));
+        }
         for (const auto& [key, surface] : surfaces_) surface->setSelected(key == selection_);
     }
 
@@ -3317,7 +3469,8 @@ private:
     glw::Widget* canvasHost_ = nullptr;
     LayoutSurface* canvas_ = nullptr;
     std::string inspectorQuery_, detailsQuery_;
-    glw::ScrollArea* details_ = nullptr;
+    ToolPanelScroll* details_ = nullptr;
+    std::string detailsForm_;
     Inspector* inspector_ = nullptr;
     std::map<std::string, SlotFrame*> items_;
     SlotAxisEditor *widthEditor_ = nullptr, *heightEditor_ = nullptr;

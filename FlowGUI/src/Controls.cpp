@@ -1606,9 +1606,23 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
     auto exit = close;
     close.title = "Close Form";
     close.keywords = "close window dialog accept cancel";
-    close.doc = "Closes the current event's form. The main form ends the application or Preview. "
-                "A window opened by Open Form raises Closed with its exit code. "
+    close.doc = "Closes Current Form and ends this event, or requests closing the newest open window of the selected form "
+                "and continues through Then. Closing the last window ends the application. "
                 "In a custom dialog, 0 accepts and any other code cancels. An embedded form reports Exited.";
+    close.pins = {fg::execIn(), fg::execOut(), fg::dataIn("Form", "string", fg::Value("")),
+                  fg::dataIn("Exit Code", "int", fg::Value(0))};
+    close.run = [](fg::NodeCtx& c) {
+        const auto form = static_cast<FormBindings*>(c.instance().userData());
+        const auto target = c.inString(0);
+        const auto code = static_cast<int>(c.inInt(1));
+        if (target.empty() || (form && target == "form:" + form->formId)) {
+            c.exit(code);
+            return;
+        }
+        if (!form || !form->closeForm) throw fg::ScriptError("Closing another form requires a running project.");
+        form->closeForm(target, code);
+        c.next(0);
+    };
     exit.id = "form.exit";
     exit.doc = "Stops the entire application and closes all its forms and dialogs. "
                "In FlowStudio this ends only Preview. The standalone runner returns Exit Code.";
@@ -1626,6 +1640,7 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
         .method("Set Visible", [](ControlReference& target, bool visible) {
             target.update<glw::Widget>([visible](glw::Widget& widget) {
                 if (auto* dock = dynamic_cast<FormDockContent*>(&widget)) dock->setPanelVisible(visible);
+                else if (auto* bar = dynamic_cast<FormToolBar*>(&widget); bar && bar->setPanelVisible) bar->setPanelVisible(visible);
                 else widget.setVisible(visible);
             });
         }, {"Visible"})

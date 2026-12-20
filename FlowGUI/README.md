@@ -26,7 +26,9 @@ build/bin/flowgui FlowGUI/examples/Dashboard.flowui
 
 Choose **FlowGUI Form** in the Project Browser or **File → New Project** in the Designer to start with an empty Vertical Layout. Drag a control or layout from **Palette** onto the canvas or into **Inspector**. To move an existing item, drag it from either view. In Inspector, aim at the middle of a layout row to place the item inside, or at a row edge to place it before or after that row. Dropping into a grid uses the first available cell that fits the item. Drop on another item in the same grid to swap compatible cells. Select an item in **Inspector** or on the canvas to edit its **Property** and **Value** columns in **Details**.
 
-Select **Root Layout** and open **Details → Form theme** to choose **Colors** and **Style** independently. **Inherit** uses the host setting when the window opens. Preview and the standalone runner apply the saved appearance to the form. The design canvas keeps FlowStudio's theme.
+Select **Root Layout** and open **Details → Form theme** to choose **Colors** and **Style** independently. **Inherit** follows the host setting. The canvas and selected tab follow the active form’s appearance. The tab bar, inactive tabs and surrounding panels keep the Designer theme. Preview and the standalone runner use the saved settings. Charts stay still while you edit and animate normally in Preview.
+
+Under **Root Layout → Window size**, turn on **Fixed size** to set the window width and height in logical pixels, including the title bar. The canvas shows the window at that size and scrolls when it does not fit. The startup window and windows opened by **Open Form** cannot be resized or maximized with this option enabled. By default, windows are resizable. A **Custom Dialog** uses these dimensions for its content inside the dialog controls. Embedded forms use their layout slot.
 
 ## Build a nested layout
 
@@ -49,7 +51,7 @@ Select an item on the canvas or in **Inspector**. Drag a side grip to change one
 | Fixed | Starts at the current size. Enter a dimension or drag a grip to change it. |
 | Fill | Uses available space. In a horizontal layout, **Weight** distributes width. In a vertical layout it distributes height. |
 
-Choose **Automatic** to release a single dimension. **Reset size** restores both defaults and clears size limits. It preserves alignment, outer margins and grid spans. Expand **Size limits** to enable individual minimum or maximum dimensions. **Outer margins** add space around just this item.
+Choose **Automatic** to release a single dimension. Use **Reset slot** in the **Slot** header to restore the default size, limits, alignment, stretch, margins and grid spans. It keeps the item in its cell and preserves its visibility. Expand **Size limits** to enable individual minimum or maximum dimensions. **Outer margins** add space around just this item.
 
 The **Grid Rows** and **Grid Columns** sections show each track's sizing and weight side by side. **Automatic** fits tracks whose items stay at their content size and grows tracks with expanding content. **Fit to Content** reserves the preferred content size when room permits. **Weighted** divides the space left after reserving content-sized tracks and gaps. Weights 1 and 3 produce one quarter and three quarters of that space when both tracks can meet their minimum sizes. A track that hits its minimum is held there and the other weighted tracks share the remaining space. For a grid, set weights on rows and columns. A fixed track can limit the visible size of its contents.
 
@@ -61,7 +63,9 @@ In Logic, drag the timer from **My Script → Form Controls** to a **Target** pi
 
 An interval of `0` makes a timer eligible on every pass of the script worker. A repeating timer fires again as soon as its previous invocation has finished, and a one-shot timer fires once on the next available pass.
 
-Use **Application → Close Form** to close the form that owns the running event. Closing the main form ends the application. Shared application actions run in the main form’s context.
+Use **Application → Close Form** and leave **Form** set to **Current Form** to close the instance running this event and end the event. Select another form to request that its most recently opened window close and continue through **Then**. If that form has no open window, **Then** still runs.
+
+Closing the startup window leaves the other forms running. Shared actions then use the oldest remaining window. The application ends when its last window closes or when Logic calls **Exit**.
 
 Use **Application → Exit** to stop the entire application from any form, including a custom dialog. It closes all project windows and stops pending events and timers. The standalone runner returns **Exit Code** to the operating system. In FlowStudio, only Preview ends and the editor stays open.
 
@@ -172,7 +176,7 @@ Open [Signal Desk](examples/SignalDesk.flowui) and press **F5**. Drag the slider
 - **Project → Actions → +** defines one action for the entire application. Select it to edit its caption, SVG icon, tooltip, shortcut, initial visibility, enabled state and check behavior in Details. Choose **Triggered → Edit Logic** to handle it once. The **Checked** pin contains the state after the click.
 - Choose an existing action from the **+** menu on a toolbar or inside a menu. A control’s **Context Menu** section lists the same actions. Changing the action in Logic with **Set Enabled**, **Set Visible**, **Set Text**, **Set Tooltip** or **Set Checked** affects all forms. **Trigger** runs the action, while **Set Checked** only updates its state.
 - Shortcuts such as `Ctrl+S` and `F5` work across form windows. A shortcut must be unique in its project. Hidden or disabled actions ignore shortcuts. To remove an action, first remove its uses in forms and Logic.
-- **Toolbar** accepts actions and separators. Use **Vertical** and **Show text** to control presentation. After creating shared actions, select a control and enable any of them under **Context Menu** to open them on right-click.
+- **Toolbar** accepts actions and separators. By default it occupies a regular layout slot. Use **Vertical** and **Show text** to control presentation. Enable **Dockable** to give it a movable panel in its containing layout. Choose **Initial side** and whether to **Hide tab bar**. The dock determines the orientation. After creating shared actions, select a control and enable any of them under **Context Menu** to open them on right-click.
 - **Status Bar** shows its **Idle text** between temporary messages. **Show Message** uses milliseconds, with zero keeping the message until **Clear Message**. The **Show Notification** node displays a nonblocking message over the form. A new message replaces the previous one and an empty message clears it.
 
 ## Edit values and plot samples
@@ -192,7 +196,7 @@ Open [Workspace](examples/Components/Workspace.flowui) and press **F5**. Click t
 1. In **Project → Forms**, use **+** to create a form, or choose **File → Import Form**. Click a row to open a Designer tab. Right-click it to rename, duplicate, export, delete or choose the startup form. The star marks the form opened by **F5** and `flowgui`.
 2. Drag a form from Project onto a layout or the Inspector. Designer renders its controls without starting scripts or timers. Select the embedded form and use **Details → Form** to change the definition it uses. Each running copy has its own controls and timers. All copies share application variables. An event addresses controls in its own copy first. For another form, it addresses the most recently opened live copy.
 3. Handle **Form → Message** in the child to receive text from **Send Message** on the embedded target. **Send to Parent** triggers the target's **Message** event. **Close Form** stops that instance and reports its code through **Exited**.
-4. Choose a form on the **Form** input of **Open Form** or **Show Custom Dialog**. Child windows send messages to **Form → Message** in the parent. **Open Form** continues immediately through **Opened**. In the child form’s root **Details → Events**, use **Closed** to handle the close in the opening form. The event receives **Exit Code** from **Close Form**, or zero for the title-bar close button. It runs once per window while the opener is still alive. **Show Custom Dialog** waits for **Accepted** or **Cancelled** instead. In the dialog, **Close Form** with zero accepts and any other code cancels.
+4. Choose a form on the **Form** input of **Open Form** or **Show Custom Dialog**. Child windows send messages to **Form → Message** in the parent. **Open Form** continues immediately through **Opened**. In the child form’s root **Details → Events**, use **Closed** to handle the close in the opening form. The event receives **Exit Code** from **Close Form**, or zero for the title-bar close button. If the opener has closed, the oldest remaining window receives the event. Closing the last window ends the session. **Show Custom Dialog** waits for **Accepted** or **Cancelled** instead. In the dialog, **Close Form** with zero accepts and any other code cancels.
 5. **Save** writes a single application script and the form layouts into one `.flowui` file. Export includes the shared script and the forms required by that script or the selected layout. Import remaps form references and renames conflicting variables, functions and types. External plugins and any files opened explicitly by scripts still need to be deployed. Run `flowgui --check MyProject.flowui` to validate the application and catch circular embedding.
 
 ## Draw on a Canvas or create an Image

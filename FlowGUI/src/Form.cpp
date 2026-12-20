@@ -589,6 +589,17 @@ Form Form::fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage
     FormReader reader{catalog};
     form.colors = readChoice(json["colors"], formColors);
     form.style = readChoice(json["style"], formStyles);
+    if (json.has("fixedSize")) {
+        const auto& size = json["fixedSize"];
+        const auto dimension = [&](const char* key, float minimum, float maximum) {
+            const auto& value = size[key];
+            if (!value.isInt() || value.asInt() < minimum || value.asInt() > maximum)
+                throw std::runtime_error(std::string("Invalid fixed window ") + key);
+            return static_cast<float>(value.asInt());
+        };
+        form.fixedSize = glw::Size{dimension("width", minWindow.width, maxWindow.width),
+                                   dimension("height", minWindow.height, maxWindow.height)};
+    }
     form.root = reader.readLayout(json["layout"], 1);
     form.normalizeRadioGroups();
     if (storage == Storage::Project) {
@@ -649,6 +660,12 @@ fg::Json Form::toJson(Storage storage) const {
     json.set("version", formVersion);
     writeChoice(json, "colors", colors, formColors);
     writeChoice(json, "style", style, formStyles);
+    if (fixedSize) {
+        auto size = fg::Json::object();
+        size.set("width", static_cast<int>(fixedSize->width));
+        size.set("height", static_cast<int>(fixedSize->height));
+        json.set("fixedSize", std::move(size));
+    }
     json.set("layout", writeLayout(root));
     if (storage == Storage::Project) json.set("name", logic.name);
     else json.set("logic", logic.toJson());

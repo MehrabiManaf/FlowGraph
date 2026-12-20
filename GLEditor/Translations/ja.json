@@ -1,6 +1,14 @@
 {
   "language": "ja",
   "texts": {
+    "Window size": ["Window size", "ウィンドウサイズ"],
+    "Fixed size": ["Fixed size", "サイズを固定"],
+    "In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.": ["In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.", "プロジェクトでフォームをクリックするとタブが開きます。星印は起動時のフォームです。「フォーム」の横の + で追加し、右クリックで最初に開くフォームを変更できます。"],
+    "All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.": ["All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.", "すべてのフォームはロジックのグラフと変数を共有します。プロジェクトでアクションを作成すると、メニューとツールバーのボタンから同じイベントを呼び出せます。"],
+    "Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.": ["Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.", "インスペクターでルートレイアウトを選び、フォームのテーマとウィンドウサイズを設定します。「サイズを固定」を有効にすると、実行中は幅と高さを変更できません。"],
+    "Current Form": ["Current Form", "現在のフォーム"],
+    "Reset slot": ["Reset slot", "スロットをリセット"],
+    "Dockable": ["Dockable", "ドッキング可能"],
     "Exit": ["Exit", "終了"],
     "Closed": ["Closed", "閉じたとき"],
     "Close Form": ["Close Form", "フォームを閉じる"],

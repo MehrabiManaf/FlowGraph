@@ -162,6 +162,8 @@ struct FormBindings {
     std::map<std::string, fg::Value, std::less<>> timers;
     std::function<fg::Value(const std::string&)> otherControl;
     std::function<void(const fg::RunResult&)> completed;
+    std::string formId;
+    std::function<void(std::string, int)> closeForm;
     bool exitApplication = false; // Set and consumed only on the script thread.
     fg::Value target(const std::string& key) const;
     std::function<void(std::string, std::int64_t)> notify;
@@ -230,6 +232,9 @@ struct Form {
     std::vector<FormAction> actions;
     std::optional<glw::ColorScheme> colors;
     std::optional<glw::ThemeStyle> style;
+    // Logical window dimensions including the title bar. Unset keeps the host's resizable window.
+    std::optional<glw::Size> fixedSize;
+    static constexpr glw::Size minWindow{160, 100}, maxWindow{16384, 16384};
     static Form blank();
     static Form load(const std::string& path, const ControlCatalog& catalog);
     enum class Storage { Standalone, Project };
@@ -286,9 +291,22 @@ void checkProject(const FormProject&, const std::string& path, const std::string
 std::unique_ptr<glw::Widget> makeProjectView(std::shared_ptr<const FormProject>, const std::string& path,
     const std::string& plugins, UiDispatch, std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr);
 std::unique_ptr<glw::Widget> formThumbnail(const FormProject&, const std::string& id);
+// Non-modal windows belong to the running application, independently of who opened them.
+struct FormWindows {
+    struct Entry {
+        glw::Window* window;
+        std::shared_ptr<FormBindings> bindings;
+        int code = 0;
+    };
+    std::vector<Entry> open;
+    std::function<void(int)> ended;
+    std::optional<int> exitCode;
+    void closeAll(int code = 0);
+};
 glw::Window& openProjectWindow(glw::Application&, const glw::WindowOptions&, std::shared_ptr<const FormProject>,
                               const std::string& id, const std::string& path, const std::string& plugins,
-                              std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr, std::function<void(int)> onExit = {});
+                              std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr, std::function<void(int)> onExit = {},
+                              std::shared_ptr<FormWindows> windows = {});
 glw::Window& openFormWindow(glw::Application&, const std::string& path, const std::string& plugins,
                            std::function<void(int)> onExit = {});
 glw::Window& openFormWindow(glw::Application&, const glw::WindowOptions&, const Form&, const std::string& path,

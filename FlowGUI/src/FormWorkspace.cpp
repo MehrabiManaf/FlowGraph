@@ -338,6 +338,7 @@ public:
         editor_ = std::make_unique<fged::gl::Studio>(app_, runtime_, std::move(options));
         rebuildChoices();
         editor_->document().literalChoices = [this](const std::string& type, const std::string& pin) {
+            if (pin == "Form" && type == "std.exit") return &closeChoices_;
             return pin == "Form" && (type == "form.open" || type == "form.dialog.custom") ? &choices_ : nullptr;
         };
         editor_->document().undoStateChanged.connect([this, undo, redo] {
@@ -508,21 +509,21 @@ private:
     }
 
     void openPreview(DocumentPage& owner, bool currentForm = false) {
-        if (previewWindow_) {
+        if (preview_ && !preview_->open.empty()) {
             if (editor_->runSession().state() == fged::core::RunState::Paused) editor_->runSession().resume();
-            app_.docking().raiseWindow(previewWindow_->ui());
+            app_.docking().raiseWindow(preview_->open.back().window->ui());
             return;
         }
         try {
             auto project = std::make_shared<FormProject>(snapshot());
             const auto entry = currentForm ? active_ : project->startup;
-            previewWindow_ = &openProjectWindow(app_, {.title = glw::LocalizedText(project->forms.at(entry).logic.name)},
-                project, entry, path_, plugins_, &previewExecutor_);
+            preview_ = std::make_shared<FormWindows>();
+            openProjectWindow(app_, {.title = glw::LocalizedText(project->forms.at(entry).logic.name)},
+                project, entry, path_, plugins_, &previewExecutor_,
+                [this, alive = std::weak_ptr<int>(alive_), session = std::weak_ptr(preview_)](int) {
+                    if (!alive.expired() && preview_ == session.lock()) closePreview();
+                }, preview_);
             if (!editor_->attach(previewExecutor_.lock())) throw std::runtime_error("Could not attach the debugger to Preview.");
-            previewWindow_->setOnCloseRequested([this, alive = std::weak_ptr<int>(alive_)] {
-                if (!alive.expired()) closePreview();
-                return true;
-            });
             editor_->refreshProfileTarget();
         } catch (const std::exception& e) {
             closePreview();
@@ -531,15 +532,15 @@ private:
     }
 
     void closePreview() {
-        auto* window = std::exchange(previewWindow_, nullptr);
-        if (!window) return;
+        auto session = std::move(preview_);
+        if (!session) return;
         auto executor = previewExecutor_.lock();
         if (executor) executor->abortAll();
         previewExecutor_.reset();
         editor_->detach();
         editor_->refreshProfileTarget();
         if (executor) executor->stop();
-        window->close();
+        session->closeAll();
     }
 
     void activate(DocumentPage& page) {
@@ -713,6 +714,8 @@ private:
         choices_.clear();
         for (const auto& [id, form] : project_.forms)
             choices_.emplace_back("form:" + id, form.logic.name);
+        closeChoices_ = choices_;
+        closeChoices_.insert(closeChoices_.begin(), {"", app_.context().translator.resolve(tr("Current Form"))});
     }
 
     void activateForm(const std::string& id) {
@@ -767,7 +770,7 @@ private:
     glw::Settings& settings_;
     FormProject project_;
     std::string active_;
-    fged::core::Document::Choices choices_;
+    fged::core::Document::Choices choices_, closeChoices_;
     Form form_;
     std::string path_;
     std::string plugins_;
@@ -787,7 +790,7 @@ private:
     std::map<std::string, glw::DockPanel> hiddenDesignerPanels_;
     std::map<std::string, std::shared_ptr<glw::Action>> designerPanelActions_;
     std::shared_ptr<glw::Action> fullScreenAction_;
-    glw::Window* previewWindow_ = nullptr;
+    std::shared_ptr<FormWindows> preview_;
     std::weak_ptr<fg::AsyncExecutor> previewExecutor_;
 };
 }

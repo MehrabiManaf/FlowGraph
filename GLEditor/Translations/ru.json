@@ -1,6 +1,14 @@
 {
   "language": "ru",
   "texts": {
+    "Window size": ["Window size", "Размер окна"],
+    "Fixed size": ["Fixed size", "Фиксированный размер"],
+    "In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.": ["In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.", "Нажмите на форму в панели проекта, чтобы открыть её вкладку. Звездой отмечена стартовая форма. Нажмите + рядом с разделом форм, чтобы добавить форму, или выберите стартовую форму в контекстном меню."],
+    "All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.": ["All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.", "Все формы используют общий граф логики и его переменные. Создайте действие в проекте, чтобы пункт меню и кнопка панели инструментов вызывали одно событие."],
+    "Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.": ["Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.", "В инспекторе выберите корневой макет и задайте тему и размер окна формы. Фиксированный размер запрещает менять ширину и высоту во время работы."],
+    "Current Form": ["Current Form", "Текущая форма"],
+    "Reset slot": ["Reset slot", "Сбросить размещение"],
+    "Dockable": ["Dockable", "Закрепляемая"],
     "Exit": ["Exit", "Выход"],
     "Closed": ["Closed", "Закрыта"],
     "Close Form": ["Close Form", "Закрыть форму"],

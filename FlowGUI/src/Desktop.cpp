@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlSupport.hpp"
 #include <GLWidgets/Widgets/MenuBar.hpp>
-#include <GLWidgets/Widgets/ToolBar.hpp>
+#include "FormLayoutView.hpp"
 
 namespace flowgui {
 namespace {
@@ -175,7 +175,7 @@ ControlType menuBarType() {
 }
 
 ControlType toolBarType() {
-    return barType<glw::ToolBar>("ToolBar", "FormToolBar", "Toolbar",
+    return barType<FormToolBar>("ToolBar", "FormToolBar", "Toolbar",
         fg::Json::parse(R"([{"kind":"action","id":"open","text":"Open"}])"));
 }
 } // namespace controls

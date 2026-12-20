@@ -767,6 +767,8 @@ void checkDialogs() {
 void checkPanelAndTheme() {
     using namespace flowgui;
     auto form = Form::blank();
+    check(!form.fixedSize, "new forms should be resizable");
+    form.fixedSize = glw::Size{640, 425};
     form.colors = glw::ColorScheme::Midnight;
     form.style = glw::ThemeStyle::Fluid;
     FormLayout body{.kind = LayoutKind::Vertical, .panelExpanded = false};
@@ -781,6 +783,12 @@ void checkPanelAndTheme() {
     form.save("Panel-roundtrip.flowui");
     const auto restored = Form::load("Panel-roundtrip.flowui", standardControls());
     check(restored.colors == form.colors && restored.style == form.style, "lost form theme");
+    check(restored.fixedSize == form.fixedSize, "lost fixed window dimensions");
+    auto invalid = restored.toJson();
+    invalid["fixedSize"].set("height", -1);
+    bool rejected = false;
+    try { Form::fromJson(invalid, standardControls()); } catch (const std::runtime_error&) { rejected = true; }
+    check(rejected, "invalid fixed window dimensions accepted");
     UiQueue queue;
     std::weak_ptr<fg::AsyncExecutor> worker;
     auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &worker);
@@ -929,6 +937,30 @@ void checkMenusAndDocks() {
     const auto removed = edited.remove("StatusDock");
     check(removed && removed->controls == std::vector<std::string>{"Status"} && !edited.find("StatusDock"),
           "deleting a dock must remove its controls from the form model");
+}
+
+void checkDockableToolbar() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {
+        {.id = "Tools", .content = Control{"ToolBar", fg::Json::parse(R"({"docked":true,"side":"start","hideTab":false})")}},
+        {.id = "Plain", .content = Control{"ToolBar"}}
+    };
+    form.save("Toolbar.flowui");
+    const auto restored = Form::load("Toolbar.flowui", standardControls());
+    check(toolbarSide(*restored.find("Tools")) == glw::DockSide::Start && !toolbarSide(*restored.find("Plain")),
+          "the toolbar mode and initial side must survive saving");
+    UiQueue queue;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher());
+    auto& area = dynamic_cast<FormDockArea&>(*view->children().front());
+    auto* tabs = area.tabsOf("Tools");
+    check(tabs && tabs->toolbarOnly() && !tabs->tabBarHidden() && !area.tabsOf("Plain"),
+          "only a dockable toolbar should use a toolbar stack");
+    auto& bar = dynamic_cast<FormToolBar&>(*tabs->panelContent(0));
+    bar.setPanelVisible(false);
+    check(!area.tabsOf("Tools"), "hiding a dockable toolbar should release its space");
+    bar.setPanelVisible(true);
+    check(area.tabsOf("Tools") && area.tabsOf("Tools")->panelContent(0) == &bar, "a toolbar must reopen with its actions");
 }
 
 void checkReusableTargets() {
@@ -1642,6 +1674,7 @@ void checkFormComposition(const std::string& plugins) {
     auto& closed = project.logic.addEventGraph("Closed");
     auto close = closed.addNode("event:" + formKey(part, "Form.Closed")).id;
     auto finish = closed.addNode("std.exit").id;
+    closed.nodes.back().defaults["Form"] = "form:" + main;
     closed.connections = {{close, "Then", finish, "In"}, {close, "Exit Code", finish, "Exit Code"}};
     project.save("Packaged.flowui");
     auto packaged = FormProject::load("Packaged.flowui", standardControls());
@@ -1669,6 +1702,7 @@ void checkFormComposition(const std::string& plugins) {
     const auto& graphs = exported.logic.graphs;
     check(graphs.at(graphs.size() - 2).nodes.back().defaults.at("Form").str() == link, "graph link not remapped");
     check(graphs.back().nodes.front().def == "event:" + formKey(link.substr(5), "Form.Closed"), "Closed event owner not remapped");
+    check(graphs.back().nodes.back().defaults.at("Form").str() == "form:" + imported, "Close Form target not remapped");
     dest.save("Combined.flowui");
     check(FormProject::load("Combined.flowui", standardControls()).startup == imported, "wrong startup form after save");
 
@@ -2142,6 +2176,7 @@ int main(int argc, char** argv) {
         checkPanelAndTheme();
         checkBasicControls();
         checkMenusAndDocks();
+        checkDockableToolbar();
         checkReusableTargets();
         checkDeletedTarget();
         checkAppendSinglePoint();

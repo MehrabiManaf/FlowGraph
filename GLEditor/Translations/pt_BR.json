@@ -1,6 +1,14 @@
 {
   "language": "pt_BR",
   "texts": {
+    "Window size": ["Window size", "Tamanho da janela"],
+    "Fixed size": ["Fixed size", "Tamanho fixo"],
+    "In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.": ["In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.", "Em Projeto, clique em um formulário para abrir sua aba. A estrela indica o formulário inicial. Use + ao lado de Formulários para adicionar um ou clique com o botão direito para escolher qual abrir primeiro."],
+    "All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.": ["All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.", "Todos os formulários compartilham o grafo de lógica e suas variáveis. Crie uma ação em Projeto para que um menu e um botão da barra de ferramentas acionem o mesmo evento."],
+    "Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.": ["Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.", "Selecione o layout raiz no Inspetor para escolher o tema e o tamanho da janela do formulário. Tamanho fixo bloqueia a largura e a altura durante a execução."],
+    "Current Form": ["Current Form", "Formulário atual"],
+    "Reset slot": ["Reset slot", "Redefinir posição e tamanho"],
+    "Dockable": ["Dockable", "Acoplável"],
     "Exit": ["Exit", "Sair"],
     "Closed": ["Closed", "Fechado"],
     "Close Form": ["Close Form", "Fechar formulário"],

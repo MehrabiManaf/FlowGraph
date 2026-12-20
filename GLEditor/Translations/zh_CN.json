@@ -1,6 +1,14 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Window size": ["Window size", "窗口大小"],
+    "Fixed size": ["Fixed size", "固定大小"],
+    "In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.": ["In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.", "在项目面板中单击窗体即可打开对应的选项卡。星号标记启动窗体。单击窗体旁的 + 可新建窗体，右键单击窗体可将其设为启动窗体。"],
+    "All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.": ["All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.", "所有窗体共享同一张逻辑图及其变量。在项目中创建操作，就能让菜单项和工具栏按钮触发同一事件。"],
+    "Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.": ["Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.", "在检查器中选择根布局，设置窗体的主题和窗口大小。启用固定大小后，运行时无法更改窗口的宽度和高度。"],
+    "Current Form": ["Current Form", "当前窗体"],
+    "Reset slot": ["Reset slot", "重置布局槽"],
+    "Dockable": ["Dockable", "允许停靠"],
     "Exit": ["Exit", "退出"],
     "Closed": ["Closed", "已关闭"],
     "Close Form": ["Close Form", "关闭窗体"],

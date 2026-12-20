@@ -1,6 +1,14 @@
 {
   "language": "de",
   "texts": {
+    "Window size": ["Window size", "Fenstergröße"],
+    "Fixed size": ["Fixed size", "Feste Größe"],
+    "In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.": ["In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first.", "Klicke im Projekt auf ein Formular, um es als Tab zu öffnen. Der Stern kennzeichnet das Startformular. Mit + neben Formulare erstellst du ein Formular, per Rechtsklick legst du das Startformular fest."],
+    "All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.": ["All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event.", "Alle Formulare teilen sich den Logikgraphen und seine Variablen. Erstelle im Projekt eine Aktion, damit ein Menü und eine Schaltfläche in der Symbolleiste dasselbe Ereignis auslösen."],
+    "Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.": ["Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs.", "Wähle im Inspektor das Stammlayout, um Design und Fenstergröße des Formulars festzulegen. Feste Größe sperrt Breite und Höhe zur Laufzeit."],
+    "Current Form": ["Current Form", "Aktuelles Formular"],
+    "Reset slot": ["Reset slot", "Slot zurücksetzen"],
+    "Dockable": ["Dockable", "Andockbar"],
     "Exit": ["Exit", "Beenden"],
     "Closed": ["Closed", "Geschlossen"],
     "Close Form": ["Close Form", "Formular schließen"],

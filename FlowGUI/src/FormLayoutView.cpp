@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "FormLayoutView.hpp"
+#include "FormChoices.hpp"
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/Label.hpp>
@@ -31,6 +32,12 @@ private:
 };
 
 std::unique_ptr<glw::Widget> placedItem(const FormItem& item, LayoutKind parent, const ItemView& create) {
+    // Preserve the item's slot and inspector order when toggling docking.
+    if (toolbarSide(item)) {
+        auto placeholder = std::make_unique<glw::Widget>();
+        placeholder->setVisible(false);
+        return placeholder;
+    }
     auto view = create(item);
     const auto& place = item.placement;
     // Content-sized controls start at the top of their grid row.
@@ -333,6 +340,20 @@ void buildGrid(glw::Widget& owner, const FormLayout& layout, const ItemView& cre
 
 }
 
+std::optional<glw::DockSide> toolbarSide(const FormItem& item) {
+    const auto* bar = item.control();
+    if (!bar || bar->type != "ToolBar" || !bar->properties["docked"].asBool()) return {};
+    const auto key = bar->properties["side"].asString();
+    for (const auto& side : dockSides) if (key == side.key) return side.value;
+    return bar->properties["vertical"].asBool() ? glw::DockSide::Start : glw::DockSide::Top;
+}
+
+bool hasDockPanels(const FormLayout& layout) {
+    return !layout.docks.empty() || std::ranges::any_of(layout.items, [](const FormItem& item) {
+        return toolbarSide(item).has_value();
+    });
+}
+
 void buildLayout(glw::Widget& owner, const FormLayout& layout, const ItemView& create) {
     owner.setPadding(layout.margins);
     if (layout.kind == LayoutKind::Overlay) {
@@ -472,9 +493,16 @@ FormDockArea::FormDockArea() {
 FormDockArea::~FormDockArea() { setOnPanelClosed({}); }
 
 void FormDockArea::addDock(const FormItem& item, std::unique_ptr<glw::Widget> content) {
-    const auto& placement = *item.dock;
+    DockPlacement placement;
+    if (auto side = toolbarSide(item)) {
+        auto& bar = dynamic_cast<FormToolBar&>(*content);
+        bar.setWrapping(true);
+        bar.setVisible(true); // The panel owns visibility, including when it is reopened.
+        bar.setPanelVisible = [this, id = item.id](bool visible) { setDockVisible(id, visible); };
+        placement = {*side, 0.05f, false, item.control()->properties["hideTab"].asBool(true)};
+    } else placement = *item.dock;
     placements_.emplace(item.id, placement);
-    glw::DockPanel panel{.id = item.id, .title = glw::LocalizedText(item.title), .content = std::move(content),
+    glw::DockPanel panel{.id = item.id, .title = glw::LocalizedText(item.displayTitle()), .content = std::move(content),
                          .closable = placement.closable};
     if (item.placement.visible)
         addPanel(std::move(panel), nullptr, placement.side, placement.share).setTabBarHidden(placement.tabBarHidden);

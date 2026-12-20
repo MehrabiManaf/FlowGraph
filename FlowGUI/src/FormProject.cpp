@@ -31,8 +31,8 @@ fg::Json readDocument(const std::string& path) {
     return fg::Json::parse(bytes.str());
 }
 
-bool opensForm(const fg::Node& node) {
-    return node.def == "form.open" || node.def == "form.dialog.custom";
+bool referencesForm(const fg::Node& node) {
+    return node.def == "form.open" || node.def == "form.dialog.custom" || node.def == "std.exit";
 }
 
 // Inline references participate in layout recursion. Windows and dialogs are created on demand.
@@ -43,7 +43,7 @@ void references(const Form& form, Visit visit) {
     });
     for (const auto& graph : form.logic.graphs)
         for (const auto& node : graph.nodes)
-            if (opensForm(node) && node.defaults.contains("Form")) {
+            if (referencesForm(node) && node.defaults.contains("Form")) {
                 const auto value = node.defaults.at("Form").str();
                 if (!value.empty()) visit(value, false);
             }
@@ -59,7 +59,7 @@ void remap(Form& form, Translate translate) {
     });
     for (auto& graph : form.logic.graphs)
         for (auto& node : graph.nodes)
-            if (opensForm(node) && node.defaults.contains("Form")) {
+            if (referencesForm(node) && node.defaults.contains("Form")) {
                 auto& value = node.defaults.at("Form");
                 if (!value.str().empty()) value = fg::Value(translate(value.str()));
             }
@@ -142,7 +142,7 @@ template<class Visit>
 void linkedForms(const fg::Script& script, Visit visit) {
     for (const auto& graph : script.graphs)
         for (const auto& node : graph.nodes)
-            if (opensForm(node) && node.defaults.contains("Form")) {
+            if (referencesForm(node) && node.defaults.contains("Form")) {
                 const auto key = node.defaults.at("Form").str();
                 if (!key.empty()) visit(key);
             }
@@ -320,7 +320,7 @@ std::string FormProject::import(FormProject other) {
     }
     for (auto& graph : other.logic.graphs)
         for (auto& node : graph.nodes)
-            if (opensForm(node) && node.defaults.contains("Form")) {
+            if (referencesForm(node) && node.defaults.contains("Form")) {
                 auto& value = node.defaults.at("Form");
                 if (!value.str().empty()) value = fg::Value("form:" + ids.at(value.str().substr(5)));
             }

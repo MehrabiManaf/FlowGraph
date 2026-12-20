@@ -479,6 +479,12 @@ static void addPanelTour(std::vector<PracticeStep>& steps, bool form) {
         panel(Page::Designer, "form-canvas", tr("Build a form"),
             tr("Designer shows the form as you build it. Logic is where you decide what happens when someone uses it."),
             {Demo::Click, tr("Form"), tr("Logic")});
+        panel(Page::Designer, "form-project", tr("Project"),
+            tr("In Project, click a form to open its tab. The star marks the startup form. Use + beside Forms to add a form, or right-click one to change which form opens first."),
+            {Demo::Add, tr("Forms"), tr("New Form")});
+        panel(Page::Designer, "form-project", tr("Actions"),
+            tr("All forms share one Logic graph and its variables. Create an action in Project to let a menu and a toolbar button trigger the same event."),
+            {Demo::Add, tr("Actions"), tr("Add action")});
         panel(Page::Designer, "form-palette", tr("Palette"),
             tr("Drag controls from the Palette onto the form. Add a layout to group controls or to arrange them in rows and columns."),
             {Demo::Drag, tr("Button"), tr("Form"), tr("Controls")});
@@ -488,6 +494,9 @@ static void addPanelTour(std::vector<PracticeStep>& steps, bool form) {
         panel(Page::Designer, "form-details", tr("Details"),
             tr("Select an item to edit its properties in Details. Use Edit Logic next to an event to open its handler."),
             {Demo::Click, tr("Clicked"), tr("Edit Logic")});
+        panel(Page::Designer, "form-details", tr("Root Layout"),
+            tr("Select Root Layout in Inspector to choose this form's theme and window size. Fixed size locks the width and height when the form runs."),
+            {Demo::Click, tr("Root Layout"), tr("Window size")});
         panel(Page::Designer, "form-toolbar", tr("Toolbar"),
             tr("The Designer toolbar opens Preview, selects the root layout or removes the selected item."),
             {Demo::Key, tr("Preview"), "F5"});
