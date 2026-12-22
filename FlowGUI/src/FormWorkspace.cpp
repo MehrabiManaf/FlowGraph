@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Designer.hpp"
 #include "FormWorkspace.hpp"
+#include "FormWindows.hpp"
 #include "FileIo.hpp"
 #include <FlowGraphGLEditor/Icons.hpp>
 #include <FlowGraphEditorCore/RunSession.hpp>
@@ -160,6 +161,7 @@ public:
                 std::vector<glw::MenuItem> fileMenu, std::unique_ptr<glw::ToolBar> toolbar, const FormWorkspaceOptions& host) {
         for (const auto& error : configureRuntime(runtime_, path_, plugins_)) std::cerr << error << '\n';
         const auto& catalog = standardControls();
+        pluginForms_ = PluginForms(runtime_);
         for (const auto& [id, form] : project_.forms) registerProjectForm(runtime_.registry(), id, form, project_.forms.size() > 1);
         for (const auto& action : project_.actions) bindAction(runtime_.registry(), action);
         labelEvents();
@@ -172,8 +174,13 @@ public:
                     const auto& label = item.displayTitle().empty() ? item.id : item.displayTitle();
                     renamed |= runtime_.registry().renameHostVariable(formKey(active_, item.id), title(form_, label));
                 });
-                if (renamed) labelEvents();
-                if (refreshActionEvents(active_, form) || renamed) editor_->document().refresh();
+                const bool actionsChanged = refreshActionEvents(active_, form);
+                // Adding and removing items has its own binding callbacks. Ordinary property
+                // edits should not rebuild the event catalogue for every form in the project.
+                if (renamed || actionsChanged || key.starts_with("events:")) {
+                    labelEvents(&form);
+                    editor_->document().refresh();
+                }
             },
             .itemAdded = [this](const FormItem& item) {
                 auto named = item;
@@ -192,7 +199,8 @@ public:
                 });
             },
             .remove = [this](Form changed, const RemovedItem& removed) { remove(std::move(changed), removed); },
-            .pluginComponents = pluginComponents(runtime_),
+            .pluginForms = &pluginForms_,
+            .embeddedEvents = &embeddedEvents_,
             .project = &project_,
             .activeForm = [this] { return active_; },
             .activateForm = [this](const std::string& id) { activateForm(id); },
@@ -509,9 +517,9 @@ private:
     }
 
     void openPreview(DocumentPage& owner, bool currentForm = false) {
-        if (preview_ && !preview_->open.empty()) {
+        if (preview_ && preview_->latest()) {
             if (editor_->runSession().state() == fged::core::RunState::Paused) editor_->runSession().resume();
-            app_.docking().raiseWindow(preview_->open.back().window->ui());
+            app_.docking().raiseWindow(preview_->latest()->ui());
             return;
         }
         try {
@@ -552,7 +560,13 @@ private:
         // An undo can restore a reference that is absent from the current graph.
         for (const auto& graph : script.graphs)
             for (const auto& node : graph.nodes)
-                if (const auto id = controlBindingId(node.def); !id.empty()) reservedIds_.emplace(id);
+                if (const auto id = controlBindingId(node.def); !id.empty()) {
+                    reservedIds_.emplace(id);
+                    if (node.def.starts_with("event:")) {
+                        const auto it = embeddedEvents_.find(node.def.substr(6));
+                        if (it != embeddedEvents_.end() && !it->second.origin.empty()) reservedIds_.emplace(it->second.origin);
+                    }
+                }
     }
 
     template<class Resource, class Bind>
@@ -591,6 +605,8 @@ private:
         std::unordered_set<std::string> definitions;
         for (const auto* group : {&removed.controls, &removed.layouts})
             for (const auto& id : *group) definitions.insert(fg::Registry::hostVariablePrefix + formKey(key, id));
+        for (const auto& [name, event] : embeddedEvents_)
+            if (!event.origin.empty() && belongs(event.origin + "." + event.event)) definitions.insert("event:" + name);
         for (const auto* event : runtime_.registry().events())
             if (event->source == controlBindingSource && belongs(event->name) && runtime_.registry().isTransientEvent(event->name))
                 definitions.insert("event:" + event->name);
@@ -671,9 +687,28 @@ private:
         return changed;
     }
 
-    void labelEvents() {
-        for (const auto& [id, form] : project_.forms) refreshActionEvents(id, id == active_ ? form_ : form);
+    void labelEvents(const Form* edited = nullptr) {
+        const auto& current = edited ? *edited : form_;
+        for (const auto& [id, form] : project_.forms) refreshActionEvents(id, id == active_ ? current : form);
         auto& registry = runtime_.registry();
+        auto next = embeddedEvents(project_, pluginForms_, active_, &current);
+        for (const auto& [name, previous] : embeddedEvents_) {
+            const auto it = next.find(name);
+            if (it == next.end() || it->second.parameters != previous.parameters)
+                unbind({"event:" + name});
+        }
+        embeddedEvents_ = std::move(next);
+        for (const auto& [name, event] : embeddedEvents_) {
+            if (!registry.findEvent(name)) bindEmbeddedEvent(registry, name, event);
+            const auto slot = name.substr(0, name.find('.'));
+            const auto* variable = registry.findNode(fg::Registry::hostVariablePrefix + slot);
+            if (auto* node = registry.mutableNode("event:" + name)) {
+                const auto id = slot.substr(slot.rfind('/') + 1);
+                auto title = variable ? variable->title : slot;
+                if (variable && title != id && !title.ends_with(" / " + id)) title += " (" + id + ")";
+                node->title = title + " / " + event.label + "." + event.event;
+            }
+        }
         for (const auto* event : registry.events()) {
             const auto& name = event->name;
             const auto dot = name.rfind('.');
@@ -758,7 +793,9 @@ private:
             }
         }
         const auto timer = std::ranges::find_if(form_.timers, [&](const FormTimer& timer) { return timer.key() == id; });
-        const auto label = timer == form_.timers.end() ? id : timer->displayName();
+        auto label = timer == form_.timers.end() ? id : timer->displayName();
+        if (auto it = embeddedEvents_.find(definition.substr(6)); it != embeddedEvents_.end())
+            label += " / " + it->second.control + " " + it->second.event;
         const auto action = std::ranges::find(project_.actions, id, &FormAction::key);
         const auto name = doc.script().uniqueGraphName(action != project_.actions.end() ? action->displayName() : title(form_, label));
         fg::NodeId entry = 0;
@@ -768,6 +805,8 @@ private:
 
     glw::Application& app_;
     glw::Settings& settings_;
+    PluginForms pluginForms_;
+    EmbeddedEvents embeddedEvents_;
     FormProject project_;
     std::string active_;
     fged::core::Document::Choices choices_, closeChoices_;

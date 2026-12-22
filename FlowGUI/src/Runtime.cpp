@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "FormLayoutView.hpp"
+#include "FormWindows.hpp"
+#include "EmbeddedEvents.hpp"
 #include "ControlSupport.hpp"
 #include <mutex>
 #include <GLWidgets/Charts/Chart.hpp>
@@ -22,12 +24,6 @@
 #include <unordered_set>
 
 namespace flowgui {
-void FormWindows::closeAll(int code) {
-    if (exitCode) return;
-    exitCode = code;
-    for (auto& entry : open) entry.window->close();
-}
-
 namespace {
 struct TimerReference {
     std::string name;
@@ -69,7 +65,7 @@ void bindTimer(fg::Registry& registry, const FormTimer& timer) {
 void registerProjectForm(fg::Registry& reg, const std::string& id, const Form& form, bool qualifyTitles) {
     const auto prefix = qualifyTitles ? form.logic.name + " / " : std::string{};
     reg.addTransientEvent(formKey(id, "Form.Opened"));
-    reg.addTransientEvent(formKey(id, "Form.Closed"), {{"Exit Code", "int"}});
+    reg.addTransientEvent(formKey(id, "Form.Closed"), {{"Exit Code", "int"}, {"Instance", "FormInstance"}});
     reg.addTransientEvent(formKey(id, "Form.Message"), {{"Message", "string"}});
     form.forEachItem([&](const FormItem& item) {
         auto named = item;
@@ -94,6 +90,7 @@ std::vector<std::string> configureRuntime(fg::Runtime& runtime, const std::strin
     runtime.registry().addFunction("Form.Asset Path", [folder](const std::string& name) {
         return fg::file::utf8((folder / fg::file::path(name)).lexically_normal());
     }, {"Path"}).makePure().withResultName("Filename");
+    loadPluginUi(runtime, errors);
     return errors;
 }
 
@@ -101,19 +98,9 @@ namespace {
 namespace fs = std::filesystem;
 using Ancestors = std::vector<std::pair<fs::path, std::string>>;
 
-fs::path resolveForm(const fg::Runtime& runtime, const std::string& path, const std::string& source) {
+fs::path resolveForm(const PluginForms& controls, const std::string& path, const std::string& source) {
     if (source.empty()) throw std::runtime_error("Choose a .flowui file for the user control.");
-    if (source.starts_with("plugin:")) {
-        const auto controls = pluginComponents(runtime);
-        const auto slash = source.find('/');
-        if (slash == std::string::npos || std::ranges::find(controls, source) == controls.end())
-            throw std::runtime_error("Missing plugin control: " + source);
-        const auto& plugins = runtime.loadedPlugins();
-        auto index = std::ranges::find(plugins, source.substr(7, slash - 7)) - plugins.begin();
-        if (std::size_t(index) >= plugins.size()) throw std::runtime_error("Unknown control provider.");
-        auto base = fg::file::path(runtime.loadedPluginFiles()[std::size_t(index)]);
-        return base.replace_extension(".controls") / fg::file::path(source.substr(slash + 1));
-    }
+    if (source.starts_with("plugin:")) return fg::file::path(controls.filename(source));
     const auto base = path.empty() ? fs::current_path() : fs::absolute(fg::file::path(path)).parent_path();
     return (base / fg::file::path(source)).lexically_normal();
 }
@@ -127,7 +114,7 @@ Ancestors ancestry(Ancestors parents, const std::string& path, const std::string
     return parents;
 }
 
-auto compileApplication(fg::Runtime& runtime, const FormProject& project, const std::vector<std::string>& errors) {
+auto compileApplication(fg::Runtime& runtime, const FormProject& project, const std::vector<std::string>& errors, const PluginForms& plugins) {
     for (const auto& [id, form] : project.forms) {
         for (const auto& name : form.requiredPlugins) {
             if (std::ranges::find(runtime.loadedPlugins(), name) != runtime.loadedPlugins().end()) continue;
@@ -136,6 +123,17 @@ auto compileApplication(fg::Runtime& runtime, const FormProject& project, const 
             throw std::runtime_error(message);
         }
         registerProjectForm(runtime.registry(), id, form, project.forms.size() > 1);
+    }
+    // Only the designer needs the full list of available events. A running application
+    // needs bindings for the entries actually used in its graph.
+    std::unordered_set<std::string> handlers;
+    for (const auto& graph : project.logic.graphs)
+        for (const auto& node : graph.nodes)
+            if (node.def.starts_with("event:") && std::ranges::count(node.def, '.') >= 2)
+                handlers.insert(node.def.substr(6));
+    if (!handlers.empty()) {
+        for (const auto& [key, event] : embeddedEvents(project, plugins))
+            if (handlers.contains(key)) bindEmbeddedEvent(runtime.registry(), key, event);
     }
     for (const auto& action : project.actions) bindAction(runtime.registry(), action);
     auto program = runtime.compile(project.logic);
@@ -256,6 +254,7 @@ private:
 // All views of the same project share this program, VM, event queue and debug target.
 struct ProjectRun {
     fg::Runtime runtime;
+    PluginForms pluginForms;
     std::unordered_set<std::string> events;
     std::shared_ptr<fg::AsyncExecutor> executor;
     std::mutex mutex;
@@ -269,7 +268,8 @@ struct ProjectRun {
     ProjectRun(const FormProject& project, const std::string& path, const std::string& plugins,
                std::shared_ptr<FormWindows> session) : windows(std::move(session)) {
         auto errors = configureRuntime(runtime, path, plugins);
-        auto program = compileApplication(runtime, project, errors);
+        pluginForms = PluginForms(runtime);
+        auto program = compileApplication(runtime, project, errors, pluginForms);
         for (const auto& entry : program->events) events.insert(entry.first);
         fg::AsyncExecutor::Options options;
         options.serial = true;
@@ -332,14 +332,15 @@ glw::WindowOptions formWindowOptions(glw::Application& app, const Form& form, gl
 class FormView final : public glw::Widget {
 public:
     // Design surface: build the actual controls without binding a script, allocating a worker or starting timers.
-    FormView(const FormProject& project, const std::string& id, int depth)
-        : app_(nullptr), designProject_(&project), designDepth_(depth) {
+    FormView(const FormProject& project, const std::string& id, int depth, const PluginForms* plugins)
+        : app_(nullptr), designProject_(&project), designPlugins_(plugins), designDepth_(depth) {
         if (depth > Form::maxDepth) throw std::runtime_error("Forms are nested too deeply.");
         const auto& form = project.forms.at(id);
         actions_ = makeActions(project.actions);
         setHitTestVisible(false);
         buildFormLayout(*this, form.root, {}, nullptr, false);
         designProject_ = nullptr;
+        designPlugins_ = nullptr;
     }
     FormView(const Form& form, const std::string& path, const std::string& plugins, const UiDispatch& post,
              const FormItem* titleMenu, std::function<void(int)> onExit, glw::Application* app = nullptr,
@@ -363,22 +364,14 @@ public:
             post([session, target = std::move(target), code] {
                 const auto run = session.lock();
                 if (!run || !run->windows) return;
-                if (target.empty()) {
-                    run->windows->closeAll(code);
-                    return;
-                }
-                for (auto& entry : std::views::reverse(run->windows->open)) {
-                    if (target != "form:" + entry.bindings->formId) continue;
-                    entry.code = code;
-                    entry.window->requestClose();
-                    break;
-                }
+                if (target.empty()) run->windows->closeAll(code);
+                else run->windows->closeNamed(target, code);
             });
         };
-        if (app) bindings_->openForm = [this, dispatch](std::string source, bool modal, FormBindings::Answer answer) {
+        if (app) bindings_->openForm = [this, dispatch](std::string source, bool modal, FormBindings::Opened answer) {
             dispatch([this, source = std::move(source), modal, answer] {
                 try { openLinked(source, modal, answer); }
-                catch (const std::exception& error) { answer({}, error.what()); }
+                catch (const std::exception& error) { answer({}, error.what(), {}); }
             });
         };
         bindings_->notify = [this, dispatch](std::string message, std::int64_t milliseconds) {
@@ -452,9 +445,7 @@ public:
             if (result.exited) {
                 if (auto executor = worker.lock()) executor->removeContext(weak.lock());
                 dispatch([this, onExit, embedded, code = result.exitCode] {
-                    if (run_->windows)
-                        for (auto& entry : run_->windows->open)
-                            if (entry.bindings == bindings_) entry.code = code;
+                    if (run_->windows) run_->windows->setExitCode(bindings_, code);
                     if (!embedded) {
                         if (auto* ui = root(); ui && ui->host()) {
                             if (auto* dialog = dynamic_cast<glw::Dialog*>(ui->content())) dialog->close(code == 0 ? 0 : 1);
@@ -495,28 +486,29 @@ public:
     }
     std::weak_ptr<fg::AsyncExecutor> executor() const { return executor_; }
     std::unique_ptr<glw::MenuBar> takeTitleMenu() { return std::move(titleMenu_); }
-    void trackWindow(glw::Window& window, std::weak_ptr<FormBindings> opener = {}) {
+    std::shared_ptr<FormInstance> trackWindow(glw::Window& window, std::weak_ptr<FormBindings> opener = {}) {
         if (!run_->windows) run_->windows = std::make_shared<FormWindows>();
-        run_->windows->open.push_back({&window, bindings_});
-        opener_ = std::move(opener);
+        return run_->windows->track(window, bindings_, std::move(opener), project_->forms.at(id_).logic.name, post_,
+            [this, alive = std::weak_ptr(alive_)](std::string message) {
+                if (!alive.expired()) fire("Form.Message", {std::move(message)});
+            });
     }
 private:
     void onWindowClosing() override {
         if (!run_ || !run_->windows) return;
         auto& session = *run_->windows;
-        const auto it = std::ranges::find(session.open, bindings_, &FormWindows::Entry::bindings);
-        if (it == session.open.end()) return; // embedded form or dialog
-        const auto code = it->code;
-        session.open.erase(it);
+        auto closed = session.remove(bindings_);
+        if (!closed) return;
         executor_->removeContext(bindings_);
-        if (session.open.empty()) {
-            if (session.ended) std::exchange(session.ended, {})(session.exitCode.value_or(code));
+        if (!session.first()) {
+            // The completion handler can stop the preview executor. Detach the last context first.
+            session.finish(closed->code);
             return;
         }
-        if (session.exitCode) return;
+        if (session.exiting()) return;
         // Keep shared actions and events without an explicit sender bound to a live window.
         if (run_->primary == bindings_) {
-            const auto next = session.open.front().bindings;
+            const auto next = session.first();
             executor_->inspect([&](fg::Executor& worker) {
                 run_->primary = next;
                 worker.instance().setUserData(next.get());
@@ -524,13 +516,12 @@ private:
         }
         const auto event = formKey(id_, "Form.Closed");
         if (run_->events.contains(event)) {
-            auto receiver = opener_.lock();
-            if (!receiver || std::ranges::find(session.open, receiver, &FormWindows::Entry::bindings) == session.open.end())
-                receiver = run_->primary;
-            executor_->postEvent(event, {code}, receiver);
+            auto receiver = closed->opener.lock();
+            if (!session.contains(receiver)) receiver = run_->primary;
+            executor_->postEvent(event, {closed->code, run_->runtime.registry().wrap(closed->instance)}, receiver);
         }
     }
-    void openLinked(const std::string& source, bool modal, const FormBindings::Answer& answer) {
+    void openLinked(const std::string& source, bool modal, const FormBindings::Opened& answer) {
         if (!project_) throw std::runtime_error("No form project is open.");
         const auto& form = project_->resolve(source);
         const auto send = [this, alive = std::weak_ptr<int>(alive_)](std::string message) {
@@ -541,9 +532,7 @@ private:
         if (run_->windows) {
             std::erase_if(parents, [&](const auto& ancestor) {
                 return ancestor.second != id_ && ancestor.second == source.substr(5) &&
-                       std::ranges::none_of(run_->windows->open, [&](const auto& entry) {
-                           return entry.bindings->formId == ancestor.second;
-                       });
+                       !run_->windows->hasForm(ancestor.second);
             });
         }
         auto child = std::make_unique<FormView>(form, path_, plugins_, post_, modal ? nullptr : form.titleBarMenu(),
@@ -555,16 +544,16 @@ private:
                 child->setFixedHeight(form.fixedSize->height);
             } else child->setMinimumSize({320, 150});
             if (!glw::showDialog(*this, {.title = title, .content = std::move(child),
-                    .buttons = {glw::tr("OK"), glw::tr("Cancel")}, .onClosed = [answer](auto choice) { answer(choice, {}); }}))
-                answer({}, "Cannot open a custom dialog here.");
+                    .buttons = {glw::tr("OK"), glw::tr("Cancel")}, .onClosed = [answer](auto choice) { answer(choice, {}, {}); }}))
+                answer({}, "Cannot open a custom dialog here.", {});
             return;
         }
         auto menu = child->takeTitleMenu();
         auto* view = child.get();
         auto& window = app_->openWindow(formWindowOptions(*app_, form, {.title = title}), std::move(child));
-        view->trackWindow(window, bindings_);
+        auto instance = view->trackWindow(window, bindings_);
         if (menu) window.setMenuBar(std::move(menu));
-        answer(0, {});
+        answer(0, {}, std::move(instance));
     }
     void contextMenu(glw::Widget& owner, glw::MouseEvent& event) {
         if (event.type != glw::MouseEventType::Press || event.button != glw::platform::MouseButton::Right ||
@@ -633,7 +622,11 @@ private:
             return placeholder;
         }
         const auto fireEvent = [this, id = item.id, alive = std::weak_ptr<int>(alive_)](std::string_view event, std::vector<fg::Value> args) {
-            if (!alive.expired()) fire(id + "." + std::string(event), std::move(args));
+            if (alive.expired()) return;
+            const auto name = id + "." + std::string(event);
+            // Only the direct host subscribes. A control's own Logic remains independent.
+            if (parentEvent_) parentEvent_(name, args);
+            fire(name, std::move(args));
         };
         std::unique_ptr<glw::Widget> view;
         if (const auto* layout = item.layout()) {
@@ -668,10 +661,17 @@ private:
         } else {
             const auto& type = findControl(standardControls(), item.control()->type);
             const auto source = item.control()->properties["source"].asString();
-            if (designProject_ && item.control()->type == "UserControl" && source.starts_with("form:")) {
-                view = std::make_unique<FormView>(*designProject_, source.substr(5), designDepth_ + 1);
-                view->setVisible(item.placement.visible);
-                return view;
+            if (designProject_ && item.control()->type == "UserControl") {
+                if (source.starts_with("form:"))
+                    view = std::make_unique<FormView>(*designProject_, source.substr(5), designDepth_ + 1, designPlugins_);
+                else if (designPlugins_ && source.starts_with("plugin:")) {
+                    const auto& child = designPlugins_->preview(source);
+                    view = std::make_unique<FormView>(child, child.startup, designDepth_ + 1, designPlugins_);
+                }
+                if (view) {
+                    view->setVisible(item.placement.visible);
+                    return view;
+                }
             }
             const FormEvent handler = designProject_ ? FormEvent{} : FormEvent(fireEvent);
             view = type.createWithActions ? type.createWithActions(item, handler, actions_) : type.create(item, handler);
@@ -685,7 +685,7 @@ private:
                 if (project_ && source.starts_with("form:")) {
                     id = source.substr(5);
                 } else {
-                    filename = fg::file::utf8(resolveForm(run_->runtime, path_, source));
+                    filename = fg::file::utf8(resolveForm(run_->pluginForms, path_, source));
                     nested = std::make_shared<FormProject>(FormProject::load(filename, standardControls()));
                     id = nested->startup;
                 }
@@ -693,6 +693,25 @@ private:
                     [fireEvent](int code) { fireEvent("Exited", {code}); }, app_, ancestors_, true,
                     [fireEvent](std::string text) { fireEvent("Message", {std::move(text)}); }, nested, id,
                     nested == project_ ? run_ : nullptr);
+                const auto prefix = formKey(id_, item.id) + ".";
+                if (std::ranges::any_of(run_->events, [&](const std::string& key) {
+                        return key.starts_with(prefix) && key.find('.', prefix.size()) != key.npos;
+                    })) {
+                    child->parentEvent_ = [this, alive = std::weak_ptr(alive_), prefix, local = nested == project_,
+                                           sender = child.get()](const std::string& name, const std::vector<fg::Value>& values) {
+                        if (alive.expired()) return;
+                        const auto key = prefix + name;
+                        if (!run_->events.contains(key)) return;
+                        auto args = values;
+                        if (local) {
+                            const auto id = formKey(sender->id_, name.substr(0, name.find('.')));
+                            const auto source = sender->bindings_->controls.find(id);
+                            if (source == sender->bindings_->controls.end()) return;
+                            args.push_back(source->second);
+                        }
+                        executor_->postEvent(key, std::move(args), bindings_);
+                    };
+                }
                 slot.send = [child = child.get()](std::string message) { child->fire("Form.Message", {std::move(message)}); };
                 slot.add(std::move(child));
             }
@@ -754,6 +773,7 @@ private:
         const auto key = formKey(id_, event);
         if (run_->events.contains(key)) executor_->postEvent(key, std::move(args), bindings_);
     }
+    std::function<void(const std::string&, const std::vector<fg::Value>&)> parentEvent_;
     std::shared_ptr<ProjectRun> run_;
     std::string id_;
     UiDispatch post_;
@@ -762,9 +782,9 @@ private:
     Ancestors ancestors_;
     std::shared_ptr<const FormProject> project_;
     const FormProject* designProject_ = nullptr;
+    const PluginForms* designPlugins_ = nullptr;
     int designDepth_ = 0;
     bool opened_ = false;
-    std::weak_ptr<FormBindings> opener_;
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     std::shared_ptr<FormUpdates> updates_ = std::make_shared<FormUpdates>();
     std::shared_ptr<FormBindings> bindings_ = std::make_shared<FormBindings>();
@@ -781,8 +801,8 @@ private:
 
 }
 
-std::unique_ptr<glw::Widget> formThumbnail(const FormProject& project, const std::string& id) {
-    return std::make_unique<FormView>(project, id, 1);
+std::unique_ptr<glw::Widget> formThumbnail(const FormProject& project, const std::string& id, const PluginForms* plugins) {
+    return std::make_unique<FormView>(project, id, 1, plugins);
 }
 
 std::unique_ptr<glw::Widget> makeFormView(const Form& form, const std::string& path, const std::string& plugins, UiDispatch dispatch,
@@ -799,13 +819,14 @@ static void checkNested(const FormProject& project, const std::string& path, con
     parents = ancestry(std::move(parents), path);
     fg::Runtime runtime;
     auto errors = configureRuntime(runtime, path, plugins);
-    compileApplication(runtime, project, errors);
+    const PluginForms controls(runtime);
+    compileApplication(runtime, project, errors, controls);
     for (const auto& [id, form] : project.forms) {
         form.forEachControl([&](const FormItem& item) {
             if (item.control()->type != "UserControl") return;
             const auto source = item.control()->properties["source"].asString();
             if (source.starts_with("form:")) return;
-            const auto filename = fg::file::utf8(resolveForm(runtime, path, source));
+            const auto filename = fg::file::utf8(resolveForm(controls, path, source));
             checkNested(FormProject::load(filename, standardControls()), filename, plugins, parents);
         });
     }

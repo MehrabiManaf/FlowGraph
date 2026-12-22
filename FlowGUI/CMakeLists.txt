@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-add_library(FlowGUIRuntime STATIC src/Components.cpp src/Controls.cpp src/Dashboard.cpp src/Desktop.cpp src/Editors.cpp src/DisplayControls.cpp src/Dialogs.cpp src/Form.cpp src/FormProject.cpp src/FormLayoutView.cpp src/InputControls.cpp src/Runtime.cpp)
+add_library(FlowGUIRuntime STATIC src/Components.cpp src/Controls.cpp src/Dashboard.cpp src/Desktop.cpp src/Editors.cpp src/DisplayControls.cpp src/Dialogs.cpp src/Form.cpp src/FormProject.cpp src/FormWindows.cpp src/FormLayoutView.cpp src/InputControls.cpp src/PluginForms.cpp src/Runtime.cpp)
 add_library(FlowGUI::Runtime ALIAS FlowGUIRuntime)
 target_link_libraries(FlowGUIRuntime PUBLIC FlowGraph::Core GLWidgets::GLWidgets)
 target_include_directories(FlowGUIRuntime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -20,13 +20,15 @@ if(FG_BUILD_TESTS)
     endforeach()
     add_test(NAME FlowGUIComponents COMMAND flowgui --check "${CMAKE_CURRENT_SOURCE_DIR}/examples/Components/Workspace.flowui")
     if(TARGET FileSystem)
+        add_subdirectory(examples/SignalPlugin)
         add_executable(FlowGUIFormTests tests/FormTests.cpp)
         target_link_libraries(FlowGUIFormTests PRIVATE FlowGUI::Runtime)
-        add_dependencies(FlowGUIFormTests FileSystem)
+        add_dependencies(FlowGUIFormTests FileSystem Signal SignalUI)
         add_test(NAME FlowGUIFormTests COMMAND FlowGUIFormTests "$<TARGET_FILE_DIR:FileSystem>"
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/FileDashboard.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/NestedDashboard.flowui"
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/ControlDashboard.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/Dashboard.flowui"
-            "${CMAKE_CURRENT_SOURCE_DIR}/examples/Charts.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/Events.flowui")
+            "${CMAKE_CURRENT_SOURCE_DIR}/examples/Charts.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/Events.flowui"
+            "$<TARGET_FILE_DIR:Signal>")
         add_test(NAME FlowGUIFileDashboard COMMAND flowgui --check "${CMAKE_CURRENT_SOURCE_DIR}/examples/FileDashboard.flowui")
     endif()
 endif()

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Designer.hpp"
+#include "DesignerPage.hpp"
 #include "DesignerSearch.hpp"
 #include <GLWidgets/Widgets/SearchField.hpp>
 #include "FormChoices.hpp"
@@ -37,6 +38,7 @@
 #include <cmath>
 #include <type_traits>
 #include <map>
+#include <set>
 #include <utility>
 #include <filesystem>
 
@@ -1118,50 +1120,6 @@ public:
         refreshPage();
     }
 private:
-    struct FormTabs final : glw::TabView {
-        const glw::DockStyle& inactiveTabStyle() const override {
-            return root() ? root()->context().theme.dock : style();
-        }
-        void paint(glw::PaintContext& context) override {
-            // Let the Designer show through the strip. Raised stacks already do this
-            // and paint the selected tab as part of their surface.
-            if (style().islandBevel.relief > 0) {
-                TabView::paint(context);
-                return;
-            }
-            const float top = std::max(0.0f, style().tabHeight - 1.0f); // keep the separator
-            context.painter.pushClip({0, top, size().width, std::max(0.0f, size().height - top)});
-            TabView::paint(context);
-            context.painter.popClip();
-        }
-    };
-
-    struct FormPage final : glw::ScrollArea {
-        struct CanvasHost final : glw::Widget {
-            glw::Size leastSize() const override {
-                return fixed ? minimumSize() : Widget::leastSize();
-            }
-            bool fixed = false;
-        };
-        explicit FormPage(std::string key)
-            : ScrollArea(Props{.horizontal = glw::ScrollBarPolicy::Auto, .fitViewport = true}), id(std::move(key)) {
-            auto host = std::make_unique<CanvasHost>();
-            host->setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 0.0f));
-            setContent(std::move(host));
-        }
-        void setWindowSize(std::optional<glw::Size> size) {
-            auto& host = static_cast<CanvasHost&>(*content());
-            host.fixed = size.has_value();
-            host.setMinimumSize(size.value_or(glw::Size{}));
-            host.setMaximumSize(size.value_or(glw::Size{glw::unbounded, glw::unbounded}));
-            const auto alignment = size ? glw::Alignment::Center : glw::Alignment::Stretch;
-            host.setAlignment(alignment, alignment);
-            host.setClipsChildren(host.fixed);
-        }
-        std::string id, selection;
-        std::map<std::string, std::string> shownTabs;
-    };
-
     void updateTheme() {
         if (!canvasHost_) return;
         const auto next = std::pair{form_.colors.value_or(app_.colorScheme()), form_.style.value_or(app_.style())};
@@ -1431,9 +1389,9 @@ private:
         auto& desktop = category(tr("Menus and bars"));
         auto& charts = category(tr("Charts"));
         auto& indicators = category(tr("Indicators"));
-        if (!callbacks_.pluginComponents.empty()) {
+        if (callbacks_.pluginForms && !callbacks_.pluginForms->files().empty()) {
             auto& providers = palette->add(std::make_unique<EditorSection>(EditorSection::Props{.title = tr("Plugin controls"), .expanded = true}));
-            for (const auto& name : callbacks_.pluginComponents) {
+            for (const auto& [name, path] : callbacks_.pluginForms->files()) {
                 auto label = name.substr(7, name.size() - 7 - std::string_view(".flowui").size());
                 addPaletteItem(providers, {paletteDrag, name}, glw::LocalizedText(label), Glyph::Group);
             }
@@ -1718,7 +1676,7 @@ private:
             .checked = layout.showTabs, .onToggled = [this, id](bool value) {
                 auto changed = form_;
                 changed.layout(id)->showTabs = value;
-                if (save(std::move(changed))) refreshItemDetails(id);
+                if (save(std::move(changed), "events:tabs:" + id)) refreshItemDetails(id);
             }}));
         if (!layout.items.empty()) {
             std::vector<glw::LocalizedText> labels;
@@ -2295,12 +2253,46 @@ private:
         panel.addAction(std::move(reset));
     }
 
-    void eventField(PropertyGrid& body, std::string id, const char* event) {
-        body.addRow(tr(event), std::make_unique<glw::Button>(tr("Edit Logic"), [this, id = std::move(id), event] {
+    void eventField(PropertyGrid& body, std::string id, const char* event, std::string prefix = {}) {
+        body.addRow(tr(event), std::make_unique<glw::Button>(tr("Edit Logic"), [this, id = std::move(id), event = prefix + event] {
             app_.post([this, alive = std::weak_ptr<int>(alive_), id, event] {
                 if (!alive.expired()) callbacks_.editEvent(id, event);
             });
         }));
+    }
+
+    void embeddedEventFields(glw::Widget& body, const FormItem& slot) {
+        if (!callbacks_.embeddedEvents) return;
+        const auto& definitions = *callbacks_.embeddedEvents;
+        const auto key = formKey(callbacks_.activeForm(), slot.id);
+        const auto prefix = key + ".";
+        std::vector<std::string> ids;
+        std::vector<glw::LocalizedText> labels;
+        const auto first = definitions.lower_bound(prefix);
+        auto end = first;
+        for (; end != definitions.end() && end->first.starts_with(prefix); ++end) {
+            const auto& event = end->second;
+            if (!ids.empty() && ids.back() == event.control) continue;
+            ids.push_back(event.control);
+            labels.emplace_back(event.label);
+        }
+        if (ids.empty()) return;
+        auto& fields = propertySection(body, "Control events");
+        auto& selected = eventControls_[key];
+        if (std::ranges::find(ids, selected) == ids.end()) selected = ids.front();
+        const auto current = std::ranges::find(ids, selected) - ids.begin();
+        fields.addRow(tr("Control"), std::make_unique<glw::ComboBox>(glw::ComboBox::Props{
+            .items = std::move(labels), .current = std::size_t(current),
+            .onChanged = [this, key, id = slot.id, ids = std::move(ids)](std::size_t index) {
+                eventControls_[key] = ids.at(index);
+                defer([this, key, id] {
+                    if (selection_ == id && formKey(callbacks_.activeForm(), id) == key) select(id);
+                });
+            }}));
+        for (auto it = first; it != end; ++it) {
+            const auto& event = it->second;
+            if (event.control == selected) eventField(fields, slot.id, event.event, selected + ".");
+        }
     }
 
     void spanFields(PropertyGrid& body, const FormItem& item) {
@@ -2329,13 +2321,7 @@ private:
         add("Column span", &Placement::columnSpan, parent.columns - item.cell.column);
     }
 
-    void refreshItemDetails(const std::string& id) {
-        app_.post([this, id, alive = std::weak_ptr<int>(alive_)] {
-            if (alive.expired()) return;
-            refresh();
-            if (selection_ == id) select(id);
-        });
-    }
+    void refreshItemDetails(const std::string& id) { queueRefresh({}, id); }
 
     static void propertyField(PropertyGrid& body, const ControlType::Property& field, const fg::Json& stored,
                               std::function<void(fg::Json)> apply, bool chartColor = false) {
@@ -2483,11 +2469,12 @@ private:
                     .onChanged = [this, id = item.id, ids](size_t i) {
                         auto changed = form_;
                         changed.find(id)->control()->properties.set("source", "form:" + ids.at(i));
-                        if (save(std::move(changed))) refreshItemDetails(id);
+                        if (save(std::move(changed), "events:source:" + id)) refreshItemDetails(id);
                     }}));
                 appearance.addRow(tr("Design"), std::make_unique<glw::Button>(tr("Open Form"),
                     [this, key = source.substr(5)] { openForm(key); }));
             } else appearance.addRow(tr("Source"), std::make_unique<glw::Label>(glw::LocalizedText(source)));
+            embeddedEventFields(body, item);
         }
         if (type.type == "ComboBox" || type.type == "ListView") namedFields(body, item, itemRows);
         else if (type.type == "TableView") namedFields(body, item, columnRows);
@@ -2543,8 +2530,9 @@ private:
                     if (edited->properties["day"].asInt() > limit) edited->properties.set("day", limit);
                 }
                 if (!save(std::move(changed))) return;
-                if (adjustDay || fieldKey == "autoStart" || fieldKey == "appearance" || fieldKey == "yMode" || fieldKey == "y2Mode") refreshItemDetails(id);
-                else refreshLater();
+                const bool details = adjustDay || fieldKey == "autoStart" || fieldKey == "appearance" ||
+                                     fieldKey == "yMode" || fieldKey == "y2Mode";
+                refreshControl(id, details);
             }, key == "color" && type.type != "ColorPicker");
         }
         for (const auto& event : type.events) eventField(event.advanced ? *advanced : *events, item.id, event.name);
@@ -3062,8 +3050,7 @@ private:
                 }
                 if (!save(std::move(changed))) return;
                 if (std::string_view(column) == "label") rowLabel->setTitle(glw::LocalizedText(label));
-                if (std::string_view(column) == "id" || std::string_view(column) == "parent") refreshItemDetails(id);
-                else refreshLater();
+                refreshControl(id, std::string_view(column) == "id" || std::string_view(column) == "parent");
             };
             const auto add = [&](const ControlType::Property& field) {
                 propertyField(fields, field, row[field.key],
@@ -3117,11 +3104,7 @@ private:
         }
         if (!save(std::move(changed))) return;
         if (!remove) sectionOpen_[chart.section] = true;
-        app_.post([this, id, alive = std::weak_ptr<int>(alive_)] {
-            if (alive.expired()) return;
-            refresh();
-            if (selection_ == id) select(id);
-        });
+        refreshControl(id, true);
     }
 
     std::unique_ptr<glw::Widget> itemView(const FormItem& item, const FormItem* titleMenu, bool inDock, LayoutKind parent) {
@@ -3157,7 +3140,17 @@ private:
         if (item.control()->type == "MenuBar") return designMenuView(item, false);
         if (item.control()->type == "UserControl" && callbacks_.project) {
             const auto source = item.control()->properties["source"].asString();
-            if (source.starts_with("form:")) return formThumbnail(*callbacks_.project, source.substr(5));
+            try {
+                const auto* plugins = callbacks_.pluginForms;
+                if (source.starts_with("form:")) return formThumbnail(*callbacks_.project, source.substr(5), plugins);
+                if (plugins && source.starts_with("plugin:")) {
+                    const auto& project = plugins->preview(source);
+                    return formThumbnail(project, project.startup, plugins);
+                }
+            } catch (const std::exception& error) {
+                // A missing or invalid plugin must not prevent the user from editing the host form.
+                return std::make_unique<glw::Label>(glw::LocalizedText(error.what()));
+            }
         }
         const auto& type = findControl(catalog_, item.control()->type);
         auto view = type.createWithActions ? type.createWithActions(item, {}, makeActions(actions())) : type.create(item, {});
@@ -3239,6 +3232,7 @@ private:
     }
 
     void refresh() {
+        pendingRefresh_.reset();
         items_.clear();
         menus_.clear();
         surfaces_.clear();
@@ -3246,26 +3240,10 @@ private:
         std::erase_if(shownTabs_, [this](const auto& tab) { return !form_.find(tab.first); });
         while (!canvasHost_->children().empty()) canvasHost_->removeChild(*canvasHost_->children().back());
         updateTheme();
-        static_cast<FormPage*>(canvasHost_->parent())->setWindowSize(form_.fixedSize);
         const auto* titleMenu = form_.titleBarMenu();
         auto layout = layoutView({}, form_.root, titleMenu, false);
-        if (form_.fixedSize) {
-            auto& frame = canvasHost_->add(std::make_unique<glw::WindowFrame>(std::move(layout), false));
-            frame.setStretch(1);
-            auto& title = frame.titleBar();
-            title.setTitle(glw::LocalizedText(form_.logic.name));
-            // A preview of the chrome must never move, minimize or close FlowStudio.
-            const auto passive = [](auto& self, glw::Widget& widget) -> void {
-                widget.setHitTestVisible(false);
-                widget.setWindowArea(glw::platform::HitArea::Client);
-                for (auto& child : widget.children()) self(self, *child);
-            };
-            passive(passive, title);
-            if (titleMenu) title.setStart(designMenuView(*titleMenu, true));
-        } else {
-            if (titleMenu) canvasHost_->add(designMenuView(*titleMenu, true));
-            canvasHost_->add(std::move(layout));
-        }
+        static_cast<FormPage*>(canvasHost_->parent())->show(form_, std::move(layout),
+            titleMenu ? designMenuView(*titleMenu, true) : nullptr);
         for (const auto& [key, surface] : surfaces_) surface->setSelected(key == selection_);
     }
 
@@ -3274,9 +3252,42 @@ private:
         inspector_->refresh(form_, selection_, inspectorQuery_);
     }
 
-    // A field can commit on loss of focus just before the canvas receives that click.
-    void refreshLater() {
-        app_.post([this, alive = std::weak_ptr<int>(alive_)] { if (!alive.expired()) refresh(); });
+    // A field may commit on focus loss while a click is still being routed.
+    // Merge edits until the event ends. A structural edit supersedes individual charts.
+    struct RefreshRequest {
+        bool rebuild = false;
+        std::set<std::string> charts, details;
+    };
+    std::optional<RefreshRequest> pendingRefresh_;
+
+    void refreshControl(const std::string& id, bool details) {
+        const auto it = items_.find(id);
+        const bool chart = it != items_.end() && dynamic_cast<glw::Chart*>(it->second->children().front().get());
+        queueRefresh(chart ? id : std::string{}, details ? std::optional(id) : std::nullopt);
+    }
+
+    void refreshLater() { queueRefresh({}, {}); }
+
+    void queueRefresh(const std::string& chart, std::optional<std::string> details) {
+        if (!pendingRefresh_) {
+            pendingRefresh_.emplace();
+            defer([this] {
+                if (!pendingRefresh_) return;
+                auto request = std::move(*pendingRefresh_);
+                pendingRefresh_.reset();
+                if (request.rebuild) refresh();
+                else for (const auto& id : request.charts) {
+                    const auto it = items_.find(id);
+                    const auto* item = form_.find(id);
+                    if (it != items_.end() && item && item->control())
+                        it->second->replacePreview(itemBody(*item, nullptr, false));
+                }
+                if (request.details.contains(selection_)) select(selection_);
+            });
+        }
+        if (chart.empty()) pendingRefresh_->rebuild = true;
+        else pendingRefresh_->charts.insert(chart);
+        if (details) pendingRefresh_->details.insert(*details);
     }
 
     bool save(Form changed, std::string key = {}) {
@@ -3412,7 +3423,7 @@ private:
                 error(*this, translate(tr("A form cannot contain itself.")));
                 return;
             }
-            const bool component = embedded || std::ranges::find(callbacks_.pluginComponents, data.content) != callbacks_.pluginComponents.end();
+            const bool component = embedded || (callbacks_.pluginForms && callbacks_.pluginForms->files().contains(data.content));
             const auto found = std::ranges::find(catalog_, component ? std::string("UserControl") : data.content, &ControlType::type);
             if (found == catalog_.end()) return;
             type = &*found;
@@ -3473,6 +3484,7 @@ private:
     std::string detailsForm_;
     Inspector* inspector_ = nullptr;
     std::map<std::string, SlotFrame*> items_;
+    std::map<std::string, std::string> eventControls_;
     SlotAxisEditor *widthEditor_ = nullptr, *heightEditor_ = nullptr;
     std::map<std::string, DesignMenuBar*> menus_;
     std::map<std::string, LayoutSurface*> surfaces_;
@@ -3484,19 +3496,6 @@ private:
     std::shared_ptr<glw::Action> deleteAction_;
 };
 
-}
-
-bool hasLocalActions(const FormItem& item) {
-    const auto& rows = item.control()->properties["menus"];
-    if (!rows.isArray()) return true; // Legacy bars have a default local Open command.
-    const auto contains = [](auto& self, const fg::Json& entries) -> bool {
-        for (const auto& row : entries.items()) {
-            if (row.has("id") && row["action"].asString().empty()) return true;
-            if (self(self, row["items"])) return true;
-        }
-        return false;
-    };
-    return contains(contains, rows);
 }
 
 DesignerWorkspace makeDesigner(glw::Application& app, Form& form, const ControlCatalog& catalog, DesignerCallbacks callbacks) {

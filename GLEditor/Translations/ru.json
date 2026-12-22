@@ -1823,6 +1823,8 @@
     "Top margin": ["Top margin", "Верхнее поле"],
     "End margin": ["End margin", "Поле в конце"],
     "Bottom margin": ["Bottom margin", "Нижнее поле"],
+    "Control": ["Control", "Элемент управления"],
+    "Control events": ["Control events", "События элементов управления"],
     "Edit Logic": ["Edit Logic", "Редактировать логику"],
     "Clicked": ["Clicked", "Щелчок"],
     "Delete Item": ["Delete Item", "Удалить элемент"],

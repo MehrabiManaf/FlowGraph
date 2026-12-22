@@ -1,0 +1,33 @@
+{
+    "format": "flowgraph-form",
+    "version": 3,
+    "layout": {
+        "kind": "vertical",
+        "items": [
+            {"type": "Button", "id": "Sample", "title": "Read signal"},
+            {"type": "Label", "id": "Readout", "title": "Waiting"}
+        ]
+    },
+    "logic": {
+        "format": "flowgraph",
+        "version": 1,
+        "name": "Signal meter",
+        "graphs": [{
+            "name": "EventGraph",
+            "kind": "event",
+            "nodes": [
+                {"id": 1, "def": "event:Sample.Clicked", "x": 0, "y": 0},
+                {"id": 2, "def": "fn:Signal.Level", "x": 0, "y": 160, "defaults": {"Sample": 75}},
+                {"id": 3, "def": "fn:Signal.Meter Text", "x": 240, "y": 160},
+                {"id": 4, "def": "hostvar:Readout", "x": 250, "y": 60},
+                {"id": 5, "def": "m:FormLabel.Set Text", "x": 500, "y": 0}
+            ],
+            "connections": [
+                {"from": [1, "Then"], "to": [5, "In"]},
+                {"from": [2, "Level"], "to": [3, "Level"]},
+                {"from": [3, "Text"], "to": [5, "Text"]},
+                {"from": [4, "Value"], "to": [5, "Target"]}
+            ]
+        }]
+    }
+}

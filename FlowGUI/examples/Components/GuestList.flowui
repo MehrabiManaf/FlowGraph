@@ -1,0 +1,138 @@
+{
+  "format": "flowgraph-project",
+  "version": 2,
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Guest list",
+    "graphs": [
+      {
+        "name": "First guest",
+        "kind": "event",
+        "nodes": [
+          { "id": 1, "def": "event:Left.Book.Clicked", "x": 0, "y": 0 },
+          { "id": 2, "def": "m:FormButton.Set Text", "x": 260, "y": 0, "defaults": { "Text": "Reserved" } },
+          { "id": 3, "def": "hostvar:Result", "x": 315, "y": 175 },
+          { "id": 4, "def": "m:FormLabel.Set Text", "x": 555, "y": 0, "defaults": { "Text": "First guest confirmed" } },
+          { "id": 5, "def": "event:Left.Guest.Text Changed", "x": 0, "y": 360 },
+          { "id": 6, "def": "hostvar:Result", "x": 0, "y": 510 },
+          { "id": 7, "def": "m:FormLabel.Set Text", "x": 300, "y": 360 }
+        ],
+        "connections": [
+          { "from": [ 1, "Then" ], "to": [ 2, "In" ] },
+          { "from": [ 1, "Sender" ], "to": [ 2, "Target" ] },
+          { "from": [ 2, "Then" ], "to": [ 4, "In" ] },
+          { "from": [ 3, "Value" ], "to": [ 4, "Target" ] },
+          { "from": [ 5, "Then" ], "to": [ 7, "In" ] },
+          { "from": [ 5, "Text" ], "to": [ 7, "Text" ] },
+          { "from": [ 6, "Value" ], "to": [ 7, "Target" ] }
+        ]
+      },
+      {
+        "name": "Second guest",
+        "kind": "event",
+        "nodes": [
+          { "id": 1, "def": "event:Right.Book.Clicked", "x": 0, "y": 0 },
+          { "id": 2, "def": "m:FormButton.Set Text", "x": 260, "y": 0, "defaults": { "Text": "Reserved" } },
+          { "id": 3, "def": "hostvar:Result", "x": 315, "y": 175 },
+          { "id": 4, "def": "m:FormLabel.Set Text", "x": 555, "y": 0, "defaults": { "Text": "Second guest confirmed" } },
+          { "id": 5, "def": "event:Right.Guest.Text Changed", "x": 0, "y": 360 },
+          { "id": 6, "def": "hostvar:Result", "x": 0, "y": 510 },
+          { "id": 7, "def": "m:FormLabel.Set Text", "x": 300, "y": 360 }
+        ],
+        "connections": [
+          { "from": [ 1, "Then" ], "to": [ 2, "In" ] },
+          { "from": [ 1, "Sender" ], "to": [ 2, "Target" ] },
+          { "from": [ 2, "Then" ], "to": [ 4, "In" ] },
+          { "from": [ 3, "Value" ], "to": [ 4, "Target" ] },
+          { "from": [ 5, "Then" ], "to": [ 7, "In" ] },
+          { "from": [ 5, "Text" ], "to": [ 7, "Text" ] },
+          { "from": [ 6, "Value" ], "to": [ 7, "Target" ] }
+        ]
+      },
+      {
+        "name": "Guest card",
+        "kind": "event",
+        "nodes": [
+          { "id": 1, "def": "event:F2/Book.Clicked", "x": 0, "y": 0 },
+          { "id": 2, "def": "hostvar:F2/Status", "x": 0, "y": 145 },
+          { "id": 3, "def": "m:FormLabel.Set Text", "x": 320, "y": 0, "defaults": { "Text": "Confirmed" } }
+        ],
+        "connections": [
+          { "from": [ 1, "Then" ], "to": [ 3, "In" ] },
+          { "from": [ 2, "Value" ], "to": [ 3, "Target" ] }
+        ]
+      }
+    ]
+  },
+  "startup": "F1",
+  "nextId": 3,
+  "forms": [
+    {
+      "format": "flowgraph-form",
+      "version": 3,
+      "layout": {
+        "kind": "vertical",
+        "items": [
+          {
+            "type": "UserControl",
+            "id": "Left",
+            "title": "First guest",
+            "properties": {
+              "source": "form:F2"
+            }
+          },
+          {
+            "type": "UserControl",
+            "id": "Right",
+            "title": "Second guest",
+            "properties": {
+              "source": "form:F2"
+            }
+          },
+          {
+            "type": "Label",
+            "id": "Result",
+            "title": "Enter guest names and reserve their seats.",
+            "properties": {}
+          }
+        ],
+        "spacing": 10
+      },
+      "id": "F1",
+      "name": "Guest list"
+    },
+    {
+      "format": "flowgraph-form",
+      "version": 3,
+      "layout": {
+        "kind": "vertical",
+        "items": [
+          {
+            "type": "LineEdit",
+            "id": "Guest",
+            "title": "Name",
+            "properties": {
+              "placeholder": "Guest name"
+            }
+          },
+          {
+            "type": "Button",
+            "id": "Book",
+            "title": "Reserve",
+            "properties": {}
+          },
+          {
+            "type": "Label",
+            "id": "Status",
+            "title": "Available",
+            "properties": {}
+          }
+        ],
+        "spacing": 10
+      },
+      "id": "F2",
+      "name": "Guest card"
+    }
+  ]
+}

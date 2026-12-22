@@ -195,9 +195,10 @@ Open [Workspace](examples/Components/Workspace.flowui) and press **F5**. Click t
 
 1. In **Project → Forms**, use **+** to create a form, or choose **File → Import Form**. Click a row to open a Designer tab. Right-click it to rename, duplicate, export, delete or choose the startup form. The star marks the form opened by **F5** and `flowgui`.
 2. Drag a form from Project onto a layout or the Inspector. Designer renders its controls without starting scripts or timers. Select the embedded form and use **Details → Form** to change the definition it uses. Each running copy has its own controls and timers. All copies share application variables. An event addresses controls in its own copy first. For another form, it addresses the most recently opened live copy.
-3. Handle **Form → Message** in the child to receive text from **Send Message** on the embedded target. **Send to Parent** triggers the target's **Message** event. **Close Form** stops that instance and reports its code through **Exited**.
-4. Choose a form on the **Form** input of **Open Form** or **Show Custom Dialog**. Child windows send messages to **Form → Message** in the parent. **Open Form** continues immediately through **Opened**. In the child form’s root **Details → Events**, use **Closed** to handle the close in the opening form. The event receives **Exit Code** from **Close Form**, or zero for the title-bar close button. If the opener has closed, the oldest remaining window receives the event. Closing the last window ends the session. **Show Custom Dialog** waits for **Accepted** or **Cancelled** instead. In the dialog, **Close Form** with zero accepts and any other code cancels.
-5. **Save** writes a single application script and the form layouts into one `.flowui` file. Export includes the shared script and the forms required by that script or the selected layout. Import remaps form references and renames conflicting variables, functions and types. External plugins and any files opened explicitly by scripts still need to be deployed. Run `flowgui --check MyProject.flowui` to validate the application and catch circular embedding.
+3. Select the embedded form, open **Details → Control events**, choose a control, and click **Edit Logic** beside an event. Each copy has its own handlers. The event passes its usual values and, for forms in the same project, a **Sender** output. Wire **Sender** to **Target** to update the exact control that raised the event. The embedded form also keeps its own handlers. Try [Guest List](examples/Components/GuestList.flowui), which embeds the same guest card twice.
+4. Handle **Form → Message** in the child to receive text from **Send Message** on the embedded target. **Send to Parent** triggers the target's **Message** event. **Close Form** stops that instance and reports its code through **Exited**.
+5. Choose a form on the **Form** input of **Open Form** or **Show Custom Dialog**. Child windows send messages to **Form → Message** in the parent. **Open Form** continues through **Opened** and returns an **Instance**. Store it in a variable or connect it to **Send Message**, **Is Open**, or **Close Instance**. These nodes address one window even if the same form is open twice. **Send Message** triggers **Form → Message** in the target. A closed instance ignores new messages and close requests. In the child form’s root **Details → Events**, use **Closed** to handle the close in the opening form. The event receives the closed **Instance** and its **Exit Code**. The title-bar close button returns zero. If the opener has closed, the oldest remaining window receives the event. Closing the last window ends the session. **Show Custom Dialog** waits for **Accepted** or **Cancelled** instead. In the dialog, **Close Form** with zero accepts and any other code cancels.
+6. **Save** writes a single application script and the form layouts into one `.flowui` file. Export includes the shared script and the forms required by that script or the selected layout. Import remaps form references and renames conflicting variables, functions and types. External plugins and any files opened explicitly by scripts still need to be deployed. Run `flowgui --check MyProject.flowui` to validate the application and catch circular embedding.
 
 ## Draw on a Canvas or create an Image
 
@@ -215,7 +216,23 @@ For live updates, submit the drawing once or edit individual keys on the Canvas.
 
 ### Distribute controls with a plugin
 
-Put reusable forms in a sibling folder with the plugin's file stem and the suffix `.controls`. For example, put `FileSystem.controls/Picker.flowui` next to `FileSystem.dll`. Once FlowGraph loads the plugin, the **Plugin controls** section of the Palette lists these forms. Dropping one records a link such as `plugin:FileSystem/Picker.flowui`. Install the plugin and its controls folder together on the target machine. These controls use the same form layout and message interface as other user controls and can call plugin nodes from Logic.
+A package can provide shared logic, optional GUI-only nodes, and reusable forms. The [Signal example](examples/SignalPlugin) has this layout on Windows. Use the same names with the platform library extension on Linux and macOS.
+
+~~~text
+plugins/
+  Signal.dll
+  Signal.controls/
+    SignalUI.dll
+    Meter.flowui
+~~~
+
+- **Flow Script and Form Logic** load the top-level module. Define the shared types and processing nodes here with `FG_PLUGIN`. Keep this module independent of windowing libraries.
+- **Form Logic, Preview and flowgui** also load the optional companion named `<name>.controls/<name>UI` with the platform extension, after the shared modules and built-in form nodes. It uses the same `FG_PLUGIN` entry point and ABI checks. Keep other dependencies out of the top-level plugin directory. Point `FLOW_PLUGIN_PATH` at the parent directory containing the shared module.
+- **Designer** lists sibling `.flowui` files under **Palette → Plugin controls**. Drop **Signal/Meter** onto a form to preview its controls without running the graph. In Preview, click **Read signal**. The shared **Level** node supplies a sample and the GUI-only **Meter Text** node formats the label as **75%**.
+
+With tests and the FileSystem plugin enabled, building `FlowGUIFormTests` also builds the Signal example. For a Release build, set `FLOW_PLUGIN_PATH` to the absolute path of `<build>/FlowGUI/examples/SignalPlugin/plugins/Release`. Run `flow FlowGUI/examples/SignalPlugin/Level.flow` to clamp the input 120 and print 100. Open `Meter.flowui` from the same example folder in FlowStudio to edit the component's graph.
+
+The host stores `plugin:Signal/Meter.flowui`. Deploy the module and its `.controls` folder together. The embedded form runs its own logic. The host can handle its control events or exchange messages. Plugin events pass values across runtimes without exposing control references. An existing plugin can supply forms without a companion library.
 
 ## Read a file with a FlowGraph plugin
 

@@ -1823,6 +1823,8 @@
     "Top margin": ["Top margin", "上余白"],
     "End margin": ["End margin", "末尾の余白"],
     "Bottom margin": ["Bottom margin", "下余白"],
+    "Control": ["Control", "コントロール"],
+    "Control events": ["Control events", "コントロールのイベント"],
     "Edit Logic": ["Edit Logic", "ロジックを編集"],
     "Clicked": ["Clicked", "クリックされた"],
     "Delete Item": ["Delete Item", "項目を削除"],

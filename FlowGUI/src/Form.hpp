@@ -155,6 +155,7 @@ struct FormTimer {
     const std::string& displayName() const { return name.empty() ? id : name; }
     static bool validInterval(double milliseconds);
 };
+struct FormInstance;
 struct FormBindings {
     using Answer = std::function<void(std::optional<std::size_t>, std::string)>;
     using ChartPalette = decltype(glw::ChartStyle::series);
@@ -167,7 +168,8 @@ struct FormBindings {
     bool exitApplication = false; // Set and consumed only on the script thread.
     fg::Value target(const std::string& key) const;
     std::function<void(std::string, std::int64_t)> notify;
-    std::function<void(std::string, bool, Answer)> openForm;
+    using Opened = std::function<void(std::optional<std::size_t>, std::string, std::shared_ptr<FormInstance>)>;
+    std::function<void(std::string, bool, Opened)> openForm;
     std::function<void(std::string)> sendToParent;
     std::atomic<std::shared_ptr<const ChartPalette>> chartPalette;
     std::function<void(std::string, std::string, bool, Answer)> message;
@@ -290,19 +292,9 @@ void registerProjectForm(fg::Registry&, const std::string& id, const Form&, bool
 void checkProject(const FormProject&, const std::string& path, const std::string& plugins);
 std::unique_ptr<glw::Widget> makeProjectView(std::shared_ptr<const FormProject>, const std::string& path,
     const std::string& plugins, UiDispatch, std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr);
-std::unique_ptr<glw::Widget> formThumbnail(const FormProject&, const std::string& id);
-// Non-modal windows belong to the running application, independently of who opened them.
-struct FormWindows {
-    struct Entry {
-        glw::Window* window;
-        std::shared_ptr<FormBindings> bindings;
-        int code = 0;
-    };
-    std::vector<Entry> open;
-    std::function<void(int)> ended;
-    std::optional<int> exitCode;
-    void closeAll(int code = 0);
-};
+class PluginForms;
+std::unique_ptr<glw::Widget> formThumbnail(const FormProject&, const std::string& id, const PluginForms* plugins = nullptr);
+struct FormWindows;
 glw::Window& openProjectWindow(glw::Application&, const glw::WindowOptions&, std::shared_ptr<const FormProject>,
                               const std::string& id, const std::string& path, const std::string& plugins,
                               std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr, std::function<void(int)> onExit = {},
@@ -316,7 +308,5 @@ glw::Window& openFormWindow(glw::Application&, const glw::WindowOptions&, const 
 std::unique_ptr<glw::Widget> makeFormView(const Form&, const std::string& path, const std::string& plugins, UiDispatch dispatch,
                                         std::weak_ptr<fg::AsyncExecutor>* debugTarget = nullptr, std::function<void(int)> onExit = {});
 std::vector<std::string> configureRuntime(fg::Runtime&, const std::string& path, const std::string& plugins);
-// A plugin can ship reusable .flowui components alongside its library.
-std::vector<std::string> pluginComponents(const fg::Runtime& runtime);
 void checkForm(const Form&, const std::string& path, const std::string& plugins);
 }

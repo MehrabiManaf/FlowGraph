@@ -1823,6 +1823,8 @@
     "Top margin": ["Top margin", "위쪽 여백"],
     "End margin": ["End margin", "끝 여백"],
     "Bottom margin": ["Bottom margin", "아래쪽 여백"],
+    "Control": ["Control", "컨트롤"],
+    "Control events": ["Control events", "컨트롤 이벤트"],
     "Edit Logic": ["Edit Logic", "로직 편집"],
     "Clicked": ["Clicked", "클릭됨"],
     "Delete Item": ["Delete Item", "항목 삭제"],

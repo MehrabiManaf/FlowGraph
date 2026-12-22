@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
+#include "EmbeddedEvents.hpp"
+#include "FormWindows.hpp"
 #include <fstream>
 #include "FormLayoutView.hpp"
 #include "SlotFrame.hpp"
@@ -1738,6 +1740,148 @@ void checkFormComposition(const std::string& plugins) {
     checkForm(parent, path, "PalettePlugins");
 }
 
+void checkEmbeddedEvents(const std::filesystem::path& examples) {
+    using namespace flowgui;
+    const auto path = (examples / "Components" / "GuestList.flowui").string();
+    auto project = std::make_shared<FormProject>(FormProject::load(path, standardControls()));
+    checkProject(*project, path, {});
+    auto imported = FormProject::blank();
+    imported.import(*project);
+    checkProject(imported, {}, {});
+    project->forms.at("F2").find("Book")->name = "Confirm reservation";
+    const auto events = embeddedEvents(*project, PluginForms{});
+    check(events.at("Left.Book.Clicked").label == "Confirm reservation (Book)" &&
+          events.at("Right.Book.Clicked").origin == "F2/Book", "a rename must preserve event identities");
+
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeProjectView(project, path, {}, queue.dispatcher(), &worker);
+    auto& left = *view->children()[0]->children()[0];
+    auto& right = *view->children()[1]->children()[0];
+    auto& first = dynamic_cast<glw::Button&>(*left.children()[1]);
+    auto& second = dynamic_cast<glw::Button&>(*right.children()[1]);
+    auto& result = dynamic_cast<glw::Label&>(*view->children()[2]);
+    const auto drain = [&] {
+        check(worker.lock()->waitIdle(5000), "embedded form handlers timed out");
+        while (!queue.empty()) queue.applyNext();
+    };
+    FormTestRoot ui;
+    ui.root().setSize({640, 400});
+    ui.mount(std::move(view));
+    ui.root().layout();
+    ui.root().setFocus(left.children()[0].get());
+    ui.root().dispatch(glw::platform::TextInput{1, "Ada"});
+    drain();
+    check(result.text().source == "Ada", "the input value did not reach the receiving form");
+    first.click();
+    drain();
+    check(first.text().source == "Reserved" && second.text().source == "Reserve" &&
+          result.text().source == "First guest confirmed", "Sender must address the clicked copy only");
+    check(dynamic_cast<glw::Label&>(*left.children()[2]).text().source == "Confirmed" &&
+          dynamic_cast<glw::Label&>(*right.children()[2]).text().source == "Available",
+          "the embedded form must still run its own handler");
+    second.click();
+    drain();
+    check(result.text().source == "Second guest confirmed", "second copy did not dispatch its own handler");
+    auto removed = *project;
+    removed.forms.at("F2").remove("Book");
+    check(!embeddedEvents(removed, PluginForms{}).contains("Left.Book.Clicked"), "deleted source still offered");
+}
+
+void checkWindowTargets() {
+    using namespace flowgui;
+    auto project = std::make_shared<FormProject>(FormProject::blank());
+    const auto target = "form:" + project->add(Form::blank());
+    auto& graph = project->logic.addEventGraph("Windows");
+    const auto opened = graph.addNode("event:" + formKey(project->startup, "Form.Opened")).id;
+    const auto open = [&] {
+        auto& node = graph.addNode("form.open");
+        node.defaults["Form"] = target;
+        return node.id;
+    };
+    const auto first = open(), second = open();
+    const auto send = graph.addNode("m:FormInstance.Send Message").id;
+    graph.nodes.back().defaults["Message"] = "first";
+    const auto close = graph.addNode("m:FormInstance.Close Instance").id;
+    graph.nodes.back().defaults["Exit Code"] = 23;
+    graph.connections = {{opened, "Then", first, "In"}, {first, "Opened", second, "In"},
+        {second, "Opened", send, "In"}, {first, "Instance", send, "Target"},
+        {send, "Then", close, "In"}, {first, "Instance", close, "Target"}};
+
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    std::vector<std::shared_ptr<FormInstance>> windows;
+    std::vector<std::string> messages;
+    int code = 0;
+    auto view = makeProjectView(project, {}, {}, queue.dispatcher(), &worker);
+    auto executor = worker.lock();
+    executor->inspect([&](fg::Executor& current) {
+        auto* host = static_cast<FormBindings*>(current.instance().userData());
+        host->openForm = [&](std::string source, bool modal, FormBindings::Opened done) {
+            auto instance = std::make_shared<FormInstance>();
+            instance->name = source;
+            instance->send = [&, index = windows.size()](std::string text) {
+                messages.push_back(std::to_string(index) + text);
+            };
+            instance->close = [&, weak = std::weak_ptr(instance)](int result) {
+                weak.lock()->open = false;
+                code = result;
+            };
+            windows.push_back(instance);
+            done(modal ? 1 : 0, {}, instance);
+        };
+    });
+    executor->postEvent(formKey(project->startup, "Form.Opened"));
+    check(executor->waitIdle(5000), "window test timed out");
+    check(windows.size() == 2 && windows[0]->name == target && windows[1]->name == target &&
+          !windows[0]->open && windows[1]->open && code == 23 && messages == std::vector<std::string>{"0first"},
+          "sending a message and closing a particular window must not target the last one opened");
+}
+
+void checkPluginPackage(const std::string& directory) {
+    using namespace flowgui;
+    fg::Runtime script;
+    check(script.loadPluginsFrom(directory) == 1 && script.registry().findNode("fn:Signal.Level") &&
+          !script.registry().findNode("fn:Signal.Meter Text"), "Flow Script should load only the shared module");
+
+    fg::Runtime gui;
+    configureRuntime(gui, {}, directory);
+    check(gui.registry().findNode("fn:Signal.Level") && gui.registry().findNode("fn:Signal.Meter Text"),
+          "Form Logic must load both modules in dependency order");
+    const PluginForms plugins(gui);
+    const std::string key = "plugin:Signal/Meter.flowui";
+    check(plugins.files().contains(key), "missing plugin palette entry");
+    bool rejected = false;
+    try { plugins.filename("plugin:Signal/../Meter.flowui"); }
+    catch (const std::runtime_error&) { rejected = true; }
+    check(rejected, "only discovered plugin controls can be used");
+    auto host = Form::blank();
+    host.root.items = {{.id = "Meter", .content = Control{"UserControl", fg::Json::parse(R"({"source":"plugin:Signal/Meter.flowui"})")}}};
+    host.root.items.push_back({.id = "Report", .title = "Idle", .content = Control{"Label"}});
+    auto& graph = host.logic.addEventGraph();
+    const auto event = graph.addNode("event:Meter.Sample.Clicked").id;
+    const auto report = graph.addNode("hostvar:Report").id;
+    const auto set = graph.addNode("m:FormLabel.Set Text").id;
+    graph.nodes.back().defaults["Text"] = "Read";
+    graph.connections = {{event, "Then", set, "In"}, {report, "Value", set, "Target"}};
+    checkForm(host, {}, directory);
+    FormTestRoot ui;
+    const auto& meter = plugins.preview(key);
+    auto preview = formThumbnail(meter, meter.startup, &plugins);
+    check(preview->children().size() == 2 && dynamic_cast<glw::Label&>(*preview->children()[1]).text().source == "Waiting",
+          "plugin preview should build the form without running it");
+    UiQueue queue;
+    auto view = makeFormView(host, {}, directory, queue.dispatcher());
+    auto& embedded = *view->children().front()->children().front();
+    dynamic_cast<glw::Button&>(*embedded.children()[0]).click();
+    queue.applyNext();
+    queue.applyNext();
+    check(dynamic_cast<glw::Label&>(*view->children()[1]).text().source == "Read",
+          "the host form did not receive the plugin component event");
+    check(dynamic_cast<glw::Label&>(*embedded.children()[1]).text().source == "75%",
+          "a plugin form must be able to combine common and GUI-only nodes");
+}
+
 void checkDashboardControls() {
     using namespace flowgui;
     auto form = Form::blank();
@@ -2160,7 +2304,7 @@ void checkInputAndDataControls() {
 int main(int argc, char** argv) {
     using namespace flowgui;
     try {
-        check(argc == 8, "expected the plugin directory and the form examples");
+        check(argc == 9, "expected the plugin directory and the form examples");
         checkTrackSizing();
         checkSlotSizing();
         checkSlotDrag();
@@ -2193,7 +2337,10 @@ int main(int argc, char** argv) {
         checkDashboardControls();
         checkCanvasDrawing();
         checkApplicationLogic();
+        checkEmbeddedEvents(std::filesystem::path(argv[3]).parent_path());
         checkFormComposition(argv[1]);
+        checkWindowTargets();
+        checkPluginPackage(argv[8]);
         checkInputAndDataControls();
         auto form = Form::load(argv[5], standardControls());
         check(form.timers.empty(), "forms without timers must have no scheduled events");

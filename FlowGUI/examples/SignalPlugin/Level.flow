@@ -1,0 +1,19 @@
+{
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Signal sample",
+    "doc": "Clamp a sample to the range 0 to 100 with the shared Signal plugin.",
+    "graphs": [{
+        "name": "Signal",
+        "kind": "event",
+        "nodes": [
+            {"id": 1, "def": "event:Main", "x": 0, "y": 0, "props": {"sig": "(Args: array<string>)"}},
+            {"id": 2, "def": "fn:Signal.Level", "x": 0, "y": 140, "defaults": {"Sample": 120}},
+            {"id": 3, "def": "util.print", "x": 300, "y": 0}
+        ],
+        "connections": [
+            {"from": [1, "Then"], "to": [3, "In"]},
+            {"from": [2, "Level"], "to": [3, "String"]}
+        ]
+    }]
+}

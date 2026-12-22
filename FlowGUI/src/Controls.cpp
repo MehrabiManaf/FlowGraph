@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlSupport.hpp"
+#include "EmbeddedEvents.hpp"
 #include "FormLayoutView.hpp"
 
 #include <FlowGraph/StandardApp.hpp>
@@ -1569,6 +1570,69 @@ static const ControlType* itemType(const FormItem& item) {
         item.layout()->kind == LayoutKind::Tabs ? &tabViewType() : item.layout()->panelExpanded ? &panelType() : nullptr;
 }
 
+bool hasLocalActions(const FormItem& item) {
+    const auto& rows = item.control()->properties["menus"];
+    if (!rows.isArray()) return true; // Legacy bars have a default local Open command.
+    const auto contains = [](auto& self, const fg::Json& entries) -> bool {
+        for (const auto& row : entries.items()) {
+            if (row.has("id") && row["action"].asString().empty()) return true;
+            if (self(self, row["items"])) return true;
+        }
+        return false;
+    };
+    return contains(contains, rows);
+}
+
+EmbeddedEvents embeddedEvents(const FormProject& project, const PluginForms& plugins,
+                              const std::string& active, const Form* edited) {
+    EmbeddedEvents result;
+    for (const auto& [owner, stored] : project.forms) {
+        const auto& host = edited && active == owner ? *edited : stored;
+        host.forEachControl([&](const FormItem& slot) {
+            if (slot.control()->type != "UserControl") return;
+            const auto source = slot.control()->properties["source"].asString();
+            const bool local = source.starts_with("form:");
+            const Form* child = nullptr;
+            if (local) {
+                const auto found = project.forms.find(source.substr(5));
+                if (found == project.forms.end()) return;
+                child = edited && active == found->first ? edited : &found->second;
+            } else if (source.starts_with("plugin:")) {
+                try {
+                    const auto& package = plugins.preview(source);
+                    child = &package.forms.at(package.startup);
+                } catch (const std::exception&) {
+                    // Let the preview and project validator report the missing or invalid component.
+                    return;
+                }
+            }
+            if (!child) return;
+            const auto prefix = formKey(owner, slot.id) + ".";
+            child->forEachItem([&](const FormItem& item) {
+                const auto* type = itemType(item);
+                if (!type || type->events.empty()) return;
+                if (item.layout() && item.layout()->kind == LayoutKind::Tabs && !item.layout()->showTabs) return;
+                if ((type->type == "MenuBar" || type->type == "ToolBar") && !hasLocalActions(item)) return;
+                const auto& title = item.displayTitle();
+                const auto label = title.empty() || title == item.id ? item.id : title + " (" + item.id + ")";
+                for (const auto& event : type->events) {
+                    EmbeddedEvent desc{item.id, label, local ? formKey(source.substr(5), item.id) : std::string{},
+                                       event.name, event.parameters};
+                    // Plugin forms own a different registry. Never export a native object across that boundary.
+                    if (local) desc.parameters.emplace_back("Sender", item.dock ? "FormDockWidget" : type->targetType ? type->targetType : "FormControl");
+                    result.emplace(prefix + item.id + "." + event.name, std::move(desc));
+                }
+            });
+        });
+    }
+    return result;
+}
+
+void bindEmbeddedEvent(fg::Registry& reg, const std::string& key, const EmbeddedEvent& event) {
+    BindingSource scope(reg);
+    reg.addTransientEvent(key, event.parameters);
+}
+
 void bindItem(fg::Registry& reg, const FormItem& item, glw::Widget* widget, const UiDispatch& dispatch, FormBindings* bindings) {
     const auto* type = itemType(item);
     BindingSource scope(reg);
@@ -1593,12 +1657,12 @@ void attachItem(fg::Registry& reg, const FormItem& item, glw::Widget& widget, co
 }
 
 void registerFormNodes(fg::Registry& reg, bool standalone) {
+    registerDialogs(reg);
     if (standalone) {
         reg.addEvent("Form.Opened");
-        reg.addEvent("Form.Closed", {{"Exit Code", "int"}});
+        reg.addEvent("Form.Closed", {{"Exit Code", "int"}, {"Instance", "FormInstance"}});
         reg.addEvent("Form.Message", {{"Message", "string"}});
     }
-    registerDialogs(reg);
     registerActions(reg);
     fg::standard::registerExitNode(reg);
     // Saved forms already use std.exit for Close Form. Keep its local semantics.

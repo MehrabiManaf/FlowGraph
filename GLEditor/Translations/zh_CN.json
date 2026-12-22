@@ -1823,6 +1823,8 @@
     "Top margin": ["Top margin", "上边距"],
     "End margin": ["End margin", "末尾边距"],
     "Bottom margin": ["Bottom margin", "下边距"],
+    "Control": ["Control", "控件"],
+    "Control events": ["Control events", "控件事件"],
     "Edit Logic": ["Edit Logic", "编辑逻辑"],
     "Clicked": ["Clicked", "已点击"],
     "Delete Item": ["Delete Item", "删除项"],

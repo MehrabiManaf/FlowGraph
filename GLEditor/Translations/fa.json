@@ -1723,6 +1723,8 @@
     "Top margin": ["Top margin", "حاشیهٔ بالا"],
     "End margin": ["End margin", "حاشیهٔ انتها"],
     "Bottom margin": ["Bottom margin", "حاشیهٔ پایین"],
+    "Control": ["Control", "کنترل"],
+    "Control events": ["Control events", "رویدادهای کنترل‌ها"],
     "Edit Logic": ["Edit Logic", "ویرایش منطق"],
     "Clicked": ["Clicked", "کلیک‌شده"],
     "Delete Item": ["Delete Item", "حذف المان"],

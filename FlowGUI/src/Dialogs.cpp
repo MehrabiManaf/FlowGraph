@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlSupport.hpp"
+#include "FormWindows.hpp"
 
 #include <chrono>
 #include <future>
@@ -11,6 +12,7 @@ using Files = glw::platform::FileDialogResult;
 struct Choice {
     std::optional<std::size_t> index;
     std::string error;
+    std::shared_ptr<FormInstance> instance;
 };
 
 // Only the suspended activation owns the promise. Closing the form or stopping
@@ -110,21 +112,36 @@ void fileNode(fg::Registry& reg, Kind kind, const char* id, const char* title) {
 } // namespace
 
 void registerDialogs(fg::Registry& reg) {
+    auto window = reg.registerClass<FormInstance>("FormInstance", "UI|Forms");
+    window.toString([](const FormInstance& target) { return target.name + (target.open ? "" : " (closed)"); });
+    window.method("Is Open", [](const FormInstance& target) { return target.open.load(); }).pure()
+        .describe("Whether this particular window is still open.");
+    window.method("Send Message", [](FormInstance& target, std::string text) {
+        if (target.open) target.send(std::move(text));
+    }, {"Message"}).describe("Raises Message on this window only. Closed windows ignore messages.");
+    window.method("Close Instance", [](FormInstance& target, int code) {
+        if (target.open) target.close(code);
+    }, {"Exit Code"}).describe("Closes only this window. Other copies of the same form remain open.");
+
     for (const bool modal : {false, true}) {
         auto linked = dialogNode(modal ? "form.dialog.custom" : "form.open", modal ? "Show Custom Dialog" : "Open Form",
             modal ? "Waits for OK or Cancel. Close Form accepts with code 0 and cancels otherwise."
-                  : "Opens a non-modal window and continues through Opened. Handle the child form's Closed event to receive its exit code.");
+                  : "Opens a non-modal window. Connect Instance to Send Message or Close Instance. Closed reports the instance and exit code.");
         linked.pins = {fg::execIn(), fg::dataIn("Form", "string"), fg::execOut(modal ? "Accepted" : "Opened")};
         if (modal) linked.pins.push_back(fg::execOut("Cancelled"));
         linked.pins.push_back(fg::execOut("Failed"));
         linked.pins.push_back(fg::dataOut("Error", "string"));
+        if (!modal) linked.pins.push_back(fg::dataOut("Instance", "FormInstance"));
         linked.run = [modal](fg::NodeCtx& c) {
             awaitDialog<Choice>(c, [&](FormBindings& form, auto done) {
                 if (!form.openForm) throw fg::ScriptError("Opening a form requires a window.");
-                form.openForm(c.inString(0), modal, [done](auto index, std::string error) { done({index, std::move(error)}); });
+                form.openForm(c.inString(0), modal, [done](auto index, std::string error, auto instance) {
+                    done({index, std::move(error), std::move(instance)});
+                });
             }, [&](Choice result) {
                 c.next(!result.error.empty() ? (modal ? 2 : 1) : result.index == 0 ? 0 : 1);
                 c.out(0, std::move(result.error));
+                if (!modal) c.out(1, c.registry().wrap(std::move(result.instance)));
             });
         };
         reg.addNode(std::move(linked));

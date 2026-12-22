@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-#include "Form.hpp"
+#include "EmbeddedEvents.hpp"
 namespace glw { class Action; class DockArea; }
 
 namespace flowgui {
@@ -12,7 +12,8 @@ struct DesignerCallbacks {
     std::function<void(const std::string&, const std::string&)> editEvent;
     std::function<bool(const RemovedItem&)> hasBindings;
     std::function<void(Form, const RemovedItem&)> remove;
-    std::vector<std::string> pluginComponents;
+    const PluginForms* pluginForms = nullptr;
+    const EmbeddedEvents* embeddedEvents = nullptr;
     const FormProject* project = nullptr;
     std::function<std::string()> activeForm;
     std::function<void(const std::string&)> activateForm;
@@ -29,6 +30,5 @@ struct DesignerWorkspace {
     std::function<void()> restored;
 };
 
-bool hasLocalActions(const FormItem& item);
 DesignerWorkspace makeDesigner(glw::Application&, Form&, const ControlCatalog&, DesignerCallbacks);
 }

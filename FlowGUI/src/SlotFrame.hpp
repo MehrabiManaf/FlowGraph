@@ -33,6 +33,18 @@ public:
         add(std::move(view));
     }
 
+    // Recreate just the preview. The slot retains its layout constraints,
+    // selection, and position in the hierarchy.
+    void replacePreview(std::unique_ptr<glw::Widget> view) {
+        view->setMargin({});
+        makePassive(*view);
+        auto* previous = children().front().get();
+        add(std::move(view));
+        removeChild(*previous);
+        invalidateLayout();
+        invalidatePaint();
+    }
+
     void setSelected(bool selected) {
         selected_ = selected;
         invalidatePaint();

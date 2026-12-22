@@ -1823,6 +1823,8 @@
     "Top margin": ["Top margin", "Margem superior"],
     "End margin": ["End margin", "Margem final"],
     "Bottom margin": ["Bottom margin", "Margem inferior"],
+    "Control": ["Control", "Controle"],
+    "Control events": ["Control events", "Eventos dos controles"],
     "Edit Logic": ["Edit Logic", "Editar lógica"],
     "Clicked": ["Clicked", "Clicado"],
     "Delete Item": ["Delete Item", "Excluir item"],

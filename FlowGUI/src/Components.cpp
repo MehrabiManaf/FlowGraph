@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlSupport.hpp"
-#include "FileIo.hpp"
 #include "DrawingCommands.hpp"
 #include <GLWidgets/Widgets/ImageView.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
@@ -8,25 +7,8 @@
 #include <GLWidgets/Widgets/Label.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <cmath>
-#include <filesystem>
 
 namespace flowgui {
-std::vector<std::string> pluginComponents(const fg::Runtime& runtime) {
-    namespace fs = std::filesystem;
-    std::vector<std::string> found;
-    for (size_t i = 0; i < runtime.loadedPlugins().size(); ++i) {
-        const auto folder = fg::file::path(runtime.loadedPluginFiles()[i]).replace_extension(".controls");
-        std::error_code error;
-        for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
-            const auto& path = it->path();
-            if (path.extension() == ".flowui" && it->is_regular_file(error))
-                found.push_back("plugin:" + runtime.loadedPlugins()[i] + "/" + fg::file::utf8(path.filename()));
-        }
-    }
-    std::ranges::sort(found);
-    return found;
-}
-
 namespace controls {
 ControlType componentType() {
     return {.type = "UserControl", .events = {{"Message", {{"Message", "string"}}}, {"Exited", {{"Code", "int"}}}},
