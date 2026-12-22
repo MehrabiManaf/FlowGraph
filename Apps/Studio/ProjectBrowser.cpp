@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ProjectBrowser.hpp"
+#include "ExampleDocuments.hpp"
 #include "FileIo.hpp"
+#include "ProjectCopy.hpp"
 
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
 #include <GLWidgets/Widgets/Button.hpp>
+#include <GLWidgets/Widgets/ComboBox.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
 #include <GLWidgets/Widgets/Label.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/ListView.hpp>
 #include <GLWidgets/Widgets/Panel.hpp>
+#include <GLWidgets/Widgets/ScrollArea.hpp>
+#include <GLWidgets/Widgets/TabView.hpp>
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -132,13 +137,14 @@ private:
 
 class ProjectCard final : public glw::Button {
 public:
-    ProjectCard(ProjectType type, glw::LocalizedText title, glw::LocalizedText description, std::function<void()> open)
-        : Button(title, std::move(open)) {
+    ProjectCard(ProjectType type, glw::LocalizedText title, glw::LocalizedText description,
+                std::function<void()> open, bool compact = false)
+        : Button(title, std::move(open)), compact_(compact) {
         label().setVisible(false);
         setAlignment(glw::Alignment::Stretch, glw::Alignment::Stretch);
-        setMinimumSize({0, 92});
+        setMinimumSize({0, compact ? 52.0f : 92.0f});
         setCursor(glw::platform::Cursor::Pointer);
-        auto row = std::make_unique<ProjectRow>(true);
+        auto row = std::make_unique<ProjectRow>(!compact);
         row->show(projectGlyph(type), std::move(title), std::move(description));
         add(std::move(row));
     }
@@ -158,8 +164,17 @@ private:
                             .pressed = glw::mix(face, palette.accent, .17f)};
         style.border = {.normal = palette.border, .hovered = glw::mix(palette.border, palette.accent, .55f),
                         .pressed = palette.accent, .focused = palette.accent};
-        style.padding = {14, 10, 14, 10};
+        style.padding = compact_ ? glw::Insets{10, 5, 10, 5} : glw::Insets{14, 10, 14, 10};
         setStyle(style);
+    }
+    bool compact_;
+};
+
+// GridLayout measures its row with unbounded height. Only the viewport
+// participates in that measurement, even when a level has many projects.
+class ExampleList final : public glw::ScrollArea {
+    glw::Size measureContent(glw::Size available) override {
+        return ScrollArea::measureContent({available.width, std::min(available.height, 104.0f)});
     }
 };
 
@@ -238,15 +253,6 @@ private:
     std::optional<std::size_t> pressed_;
 };
 
-class Divider final : public glw::Widget {
-public:
-    Divider() { setMinimumSize({0, 1}); }
-private:
-    void paint(glw::PaintContext& context) override {
-        context.painter.fillRect({0, 0, size().width, 1}, context.ui.theme.palette.border);
-    }
-};
-
 std::unique_ptr<glw::Card> panel() {
     auto card = std::make_unique<glw::Card>();
     stack(*card, glw::Orientation::Vertical, 14.0f);
@@ -283,6 +289,69 @@ ProjectBrowser::ProjectBrowser(glw::Application& app, bool formsAvailable)
         glw::Settings studio(folder + "settings.json");
         if (studio.load()) settings_.setStrings("recentProjects", studio.strings("recentFiles"));
     }
+}
+
+std::unique_ptr<glw::Widget> ProjectBrowser::examplePage() {
+    auto page = std::make_unique<glw::Widget>();
+    stack(*page, glw::Orientation::Vertical, 10);
+    page->setPadding(glw::Insets::all(10));
+    auto& level = page->add(std::make_unique<glw::ComboBox>());
+    auto& scroll = page->add(std::make_unique<ExampleList>());
+    scroll.setStretch(1);
+    auto cards = std::make_unique<glw::Widget>();
+    stack(*cards, glw::Orientation::Vertical, 6);
+    std::vector<glw::LocalizedText> levels;
+    const auto group = [&](glw::LocalizedText name) -> glw::Widget& {
+        levels.push_back(std::move(name));
+        auto& list = cards->add(std::make_unique<glw::Widget>());
+        stack(list, glw::Orientation::Vertical, 4);
+        list.setAlignment(glw::Alignment::Stretch, glw::Alignment::Start);
+        list.setVisible(levels.size() == 1);
+        return list;
+    };
+    const auto add = [this](glw::Widget& list, examples::Project project, glw::LocalizedText name,
+                            glw::LocalizedText description) {
+        const auto type = projectType(project.file);
+        auto& card = list.add(std::make_unique<ProjectCard>(type, name, description, [this, project, type] {
+            try {
+                auto path = createProjectCopy(app_.platform().preferencesFolder("FlowGraph", "FlowGraph Studio"),
+                                              "Examples", project.file, std::string(project.document));
+                open(type, std::move(path), {}, false);
+            } catch (const std::exception& error) {
+                warn(error.what());
+            }
+        }, true));
+        card.setToolTip(glw::ToolTip{.title = type == ProjectType::Form ? tr("FlowGUI Form") : tr("Flow Script"),
+                                     .text = std::move(description)});
+    };
+    auto& beginner = group(tr("Beginner"));
+    add(beginner, examples::hello, tr("Hello"), tr("Print a greeting and count to five."));
+    add(beginner, examples::fizzbuzz, "FizzBuzz", tr("Use a loop and branch on multiples of 3 and 5."));
+#ifdef FG_STUDIO_FLOWGUI
+    if (formsAvailable_)
+        add(beginner, examples::TrailJournal, tr("Trail Journal"), tr("Move a slider to track distance walked."));
+#endif
+    auto& intermediate = group(tr("Intermediate"));
+    add(intermediate, examples::fibonacci, tr("Fibonacci"), tr("Trace a recursive function."));
+    add(intermediate, examples::inventory, tr("Inventory"), tr("Update an inventory with arrays and maps."));
+#ifdef FG_STUDIO_FLOWGUI
+    if (formsAvailable_) {
+        add(intermediate, examples::Charts, tr("Live Charts"), tr("Update docked charts with a timer."));
+        add(intermediate, examples::TicketDesks, tr("Ticket Desks"), tr("Share ticket numbers across two windows."));
+#ifdef FG_STUDIO_FILESYSTEM
+        auto& advanced = group(tr("Advanced", "examples.advanced"));
+        add(advanced, examples::DiskAnalyser, tr("Disk Analyser"), tr("Choose a folder to explore disk usage."));
+#endif
+    }
+#endif
+    level.setItems(std::move(levels));
+    level.setOnChanged([&scroll](std::size_t index) {
+        const auto& lists = scroll.content()->children();
+        for (std::size_t i = 0; i < lists.size(); ++i) lists[i]->setVisible(i == index);
+        scroll.setOffset({});
+    });
+    scroll.setContent(std::move(cards));
+    return page;
 }
 
 glw::Window& ProjectBrowser::show(OpenProject openProject, std::function<void(glw::Widget&)> samples, const std::string& error) {
@@ -323,16 +392,18 @@ glw::Window& ProjectBrowser::show(OpenProject openProject, std::function<void(gl
     browse->setMinimumSize({0, 34});
     header->add(std::move(browse));
     existing->add(std::move(header));
-    existing->add(std::make_unique<glw::Label>(glw::Label::Props{.text = tr("Recent Projects"), .fontSize = 14.0f, .muted = true}));
-    existing->add(std::make_unique<Divider>());
+    auto& tabs = existing->add(std::make_unique<glw::TabView>(glw::TabView::Props{.closable = false, .movable = false}));
+    tabs.setStretch(1);
+    auto history = std::make_unique<glw::Widget>();
+    stack(*history, glw::Orientation::Vertical, 0);
 
     auto paths = settings_.strings("recentProjects");
     if (!formsAvailable_) std::erase_if(paths, [](const auto& path) { return projectType(path) == ProjectType::Form; });
-    auto& empty = existing->add(std::make_unique<glw::Label>(
+    auto& empty = history->add(std::make_unique<glw::Label>(
         glw::Label::Props{.text = tr("No recent projects."), .muted = true}));
     empty.setPadding({7, 5, 7, 5});
     empty.setVisible(paths.empty());
-    auto& recent = existing->add(std::make_unique<RecentList>(std::move(paths),
+    auto& recent = history->add(std::make_unique<RecentList>(std::move(paths),
         [this, &empty](RecentList& list, const std::string& path) {
             open(projectType(path), path, [this, &list, &empty, path] {
                 forgetRecent(path);
@@ -343,6 +414,9 @@ glw::Window& ProjectBrowser::show(OpenProject openProject, std::function<void(gl
         }));
     recent.setStretch(1);
     recent.setVisible(!recent.empty());
+    tabs.addTab(tr("Recent Projects"), std::move(history));
+    tabs.addTab(tr("Examples"), examplePage());
+    if (!recent.empty()) tabs.setCurrent(0);
     page->add(std::move(existing));
 
     window_ = &app_.openWindow({.title = tr("FlowStudio — Project Browser"), .size = {850, 480}}, std::move(page));
@@ -393,8 +467,8 @@ void ProjectBrowser::chooseFile() {
         }, window_);
 }
 
-void ProjectBrowser::open(ProjectType type, std::string path, std::function<void()> forgetMissing) {
-    app_.post([this, live = std::weak_ptr(lifetime_), window = window_, type, path = std::move(path),
+void ProjectBrowser::open(ProjectType type, std::string path, std::function<void()> forgetMissing, bool introduction) {
+    app_.post([this, live = std::weak_ptr(lifetime_), window = window_, type, introduction, path = std::move(path),
                forgetMissing = std::move(forgetMissing)] {
         if (live.expired() || !window_ || window_ != window) return;
         const auto missing = [&] {
@@ -408,7 +482,7 @@ void ProjectBrowser::open(ProjectType type, std::string path, std::function<void
             return;
         }
         try {
-            openProject_(type, path);
+            openProject_(type, path, introduction);
             close();
         } catch (const std::exception& error) {
             if (missing()) forgetMissing();

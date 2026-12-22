@@ -213,7 +213,9 @@ public:
     }
 
     void showBrowser(const std::string& error = {}) {
-        browser_.show([this](flowstudio::ProjectType type, const std::string& path) { open(type, path); },
+        browser_.show([this](flowstudio::ProjectType type, const std::string& path, bool introduction) {
+                          open(type, path, introduction);
+                      },
                       [this](glw::Widget& owner) { chooseSample(owner); }, error);
     }
 

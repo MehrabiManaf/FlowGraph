@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include <string_view>
+
+namespace flowstudio::examples {
+struct Project {
+    const char* file;
+    std::string_view document;
+};
+@example_documents@
+}

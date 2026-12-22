@@ -1,6 +1,12 @@
 {
   "format": "flowgraph-form",
   "version": 3,
+  "actions": [
+    {
+      "id": "Action1",
+      "settings": { "text": "Calculate" }
+    }
+  ],
   "layout": {
     "kind": "vertical",
     "margins": {
@@ -12,13 +18,24 @@
     "spacing": 10,
     "items": [
       {
+        "id": "Tools",
+        "type": "ToolBar",
+        "title": "Tools",
+        "properties": {
+          "showText": true,
+          "menus": [
+            { "kind": "action", "id": "Calculate", "action": "Action1" }
+          ]
+        }
+      },
+      {
         "id": "Prompt",
         "type": "Label",
         "title": "How many tickets? Each ticket costs $5.",
         "properties": {}
       },
       {
-        "id": "Quantity",
+        "id": "Tickets",
         "type": "SpinBox",
         "title": "Tickets",
         "properties": {
@@ -31,7 +48,7 @@
         "id": "TotalLabel",
         "type": "Label",
         "title": "Total: $5",
-        "properties": {}
+        "properties": { "contextActions": ["Action1"] }
       }
     ]
   },
@@ -39,7 +56,7 @@
     "format": "flowgraph",
     "version": 1,
     "name": "Ticket Booth",
-    "doc": "Calculate the cost of a group of tickets as the quantity changes.",
+    "doc": "Calculate the ticket total from the toolbar or the total label's context menu.",
     "variables": [
       {
         "name": "TicketPrice",
@@ -54,14 +71,26 @@
         "nodes": [
           {
             "id": 1,
-            "def": "event:Quantity.Value Changed",
+            "def": "event:Action.Action1.Triggered",
             "x": 0,
+            "y": 0
+          },
+          {
+            "id": 6,
+            "def": "hostvar:Tickets",
+            "x": 0,
+            "y": 150
+          },
+          {
+            "id": 7,
+            "def": "m:FormSpinBox.Get Value",
+            "x": 280,
             "y": 0
           },
           {
             "id": 2,
             "def": "func.call",
-            "x": 280,
+            "x": 550,
             "y": 0,
             "props": {
               "function": "CalculateTotal"
@@ -70,19 +99,19 @@
           {
             "id": 3,
             "def": "m:FormLabel.Set Text",
-            "x": 750,
+            "x": 1100,
             "y": 0
           },
           {
             "id": 4,
             "def": "hostvar:TotalLabel",
-            "x": 540,
+            "x": 820,
             "y": 128
           },
           {
             "id": 5,
             "def": "fn:String.Concat",
-            "x": 530,
+            "x": 820,
             "y": 250,
             "defaults": {
               "A": "Total: $"
@@ -90,9 +119,11 @@
           }
         ],
         "connections": [
+          { "from": [1, "Then"], "to": [7, "In"] },
+          { "from": [6, "Value"], "to": [7, "Target"] },
           {
             "from": [
-              1,
+              7,
               "Then"
             ],
             "to": [
@@ -112,8 +143,8 @@
           },
           {
             "from": [
-              1,
-              "Value"
+              7,
+              "Result"
             ],
             "to": [
               2,

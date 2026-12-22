@@ -1794,6 +1794,28 @@ void checkEmbeddedSlots(const flowgui::FormProject& sample) {
     }
 }
 
+void checkDiskAnalyser(const std::filesystem::path& examples, const std::string& plugins) {
+    using namespace flowgui;
+    const auto path = (examples / "DiskAnalyser.flowui").string();
+    auto project = std::make_shared<FormProject>(FormProject::load(path, standardControls()));
+    const std::filesystem::path fixture = "DiskAnalyserFixture";
+    std::filesystem::create_directories(fixture / "Nested");
+    std::ofstream(fixture / "sample.txt", std::ios::binary) << "abc";
+    std::ofstream(fixture / "Nested" / "sample.txt", std::ios::binary) << "abcde";
+    project->forms.at(project->startup).find("RootPath")->control()->properties.set("text", "DiskAnalyserFixture/");
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeProjectView(project, path, plugins, queue.dispatcher(), &worker);
+    auto& analyse = dynamic_cast<glw::Button&>(*view->children().front()->children().back());
+    auto& chart = dynamic_cast<glw::PieChart&>(*view->children().back());
+    analyse.click();
+    check(worker.lock()->waitIdle(5000), "Disk Analyser scan timed out");
+    while (!queue.empty()) queue.applyNext();
+    check(chart.sliceCount() == 2 && chart.slice(0).label.source == "Nested" &&
+          chart.slice(0).children.size() == 1 && chart.slice(0).total() == 5 && chart.slice(1).value == 3,
+          "Disk Analyser should keep files with identical names in their own folders");
+}
+
 void checkEmbeddedEvents(const std::filesystem::path& examples) {
     using namespace flowgui;
     const auto path = (examples / "Components" / "GuestList.flowui").string();
@@ -2392,6 +2414,7 @@ int main(int argc, char** argv) {
         checkDashboardControls();
         checkCanvasDrawing();
         checkApplicationLogic();
+        checkDiskAnalyser(std::filesystem::path(argv[3]).parent_path(), argv[1]);
         checkEmbeddedEvents(std::filesystem::path(argv[3]).parent_path());
         checkFormComposition(argv[1]);
         checkWindowTargets();

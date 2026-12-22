@@ -88,6 +88,7 @@ private:
     fged::core::Document& document_;
     fged::core::RunSession& run_;
 #ifdef FG_STUDIO_FLOWGUI
+    std::string actionId(std::string_view caption = {}) const;
     const flowgui::Form* form_;
 #endif
     bool formProject_;
@@ -175,6 +176,18 @@ std::vector<PracticeStep> Practice::steps() {
     return steps;
 }
 
+#ifdef FG_STUDIO_FLOWGUI
+// Project actions are shared across forms. Match the learner's generated key
+// by its display text, including after removing and recreating an action.
+std::string Practice::actionId(std::string_view caption) const {
+    constexpr std::string_view prefix = "hostvar:Action.";
+    for (const auto* node : document_.registry().hostVariables())
+        if (node->id.starts_with(prefix) && (caption.empty() || node->title == caption))
+            return node->id.substr(prefix.size());
+    return {};
+}
+#endif
+
 void Practice::addFormSteps(StepList& steps) {
 #ifdef FG_STUDIO_FLOWGUI
     auto self = shared_from_this();
@@ -219,6 +232,33 @@ void Practice::addFormSteps(StepList& steps) {
             tr("Change Layout type back to Vertical. The same controls now stack from top to bottom."),
             {Demo::Click, tr("Layout type"), tr("Vertical")}},
             [self] { return self->form_->root.kind == flowgui::LayoutKind::Vertical; }});
+    }
+    if (!solution_["actions"].items().empty()) {
+        const auto caption = solution_["actions"].items().front()["settings"]["text"].asString();
+        steps.push_back({{Page::Designer, "form-project", tr("Add action"),
+            tr("In Project, click + next to Actions."), {Demo::Add, tr("Actions"), tr("Action")}},
+            [self] { return !self->actionId().empty(); }});
+        steps.push_back({{Page::Designer, "form-details", tr("Set the display text"),
+            tr("Set Text to '{text}' in Details.").arg("text", caption), {Demo::Edit, tr("Text"), caption}},
+            [self, caption] { return !self->actionId(caption).empty(); }});
+        steps.push_back({{Page::Designer, "form-details", tr("Toolbar"),
+            tr("Select Tools in Inspector. In Details, click + next to Actions and choose Calculate."), {Demo::Add, tr("Actions"), caption}},
+            [self, caption] {
+                const auto* tools = self->form_->find("Tools");
+                const auto id = self->actionId(caption);
+                return tools && tools->control() && !id.empty() &&
+                    std::ranges::any_of(tools->control()->properties["menus"].items(),
+                        [&](const auto& row) { return row["action"].asString() == id; });
+            }});
+        steps.push_back({{Page::Designer, "form-details", tr("Context Menu"),
+            tr("Select TotalLabel in Inspector. In Details, expand Context Menu and check Calculate."), {Demo::Click, tr("Context Menu"), caption}},
+            [self, caption] {
+                const auto* label = self->form_->find(self->controlId("TotalLabel"));
+                const auto id = self->actionId(caption);
+                return label && label->control() && !id.empty() &&
+                    std::ranges::any_of(label->control()->properties["contextActions"].items(),
+                        [&](const auto& entry) { return entry.asString() == id; });
+            }});
     }
     steps.push_back({{Page::Designer, "form-details", tr("Create an event handler"), tr(sample_.openEvent),
         {Demo::Click, tr(title(handler_.nodes.front())), tr("Edit Logic")}},
@@ -391,7 +431,11 @@ void Practice::watchSink() {
     hitSink_ = false;
     const auto matched = matchNodes(handler_);
     watchedGraph_ = matched.graph ? matched.graph->name : "";
-    const auto expected = std::ranges::find_if(handler_.nodes, [](const fg::Node& node) { return node.def.starts_with("m:"); });
+    const auto expected = std::ranges::find_if(handler_.nodes, [this](const fg::Node& node) {
+        return node.def.starts_with("m:") && std::ranges::none_of(handler_.connections, [&](const auto& link) {
+            return link.fromNode == node.id && link.fromPin == "Then";
+        });
+    });
     const auto* sink = expected == handler_.nodes.end() ? nullptr : matched.find(expected->id);
     watchedNode_ = sink ? sink->id : 0;
 }
@@ -427,6 +471,11 @@ const fg::Graph* Practice::findGraph(const fg::Graph& expected) const {
 
 std::string Practice::controlId(std::string_view expected) const {
 #ifdef FG_STUDIO_FLOWGUI
+    if (expected.starts_with("Action.")) {
+        for (const auto& action : solution_["actions"].items())
+            if (action["id"].asString() == expected.substr(7))
+                return "Action." + actionId(action["settings"]["text"].asString());
+    }
     if (form_ && std::ranges::find(sample_.buildControls, expected) != sample_.buildControls.end()) {
         const auto& controls = solution_["layout"]["items"].items();
         const auto control = std::ranges::find_if(controls, [&](const fg::Json& item) { return item["id"].asString() == expected; });

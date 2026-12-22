@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "TutorialSamples.hpp"
 #include "TutorialDocuments.hpp"
-#include "FileIo.hpp"
+#include "ProjectCopy.hpp"
 
 #include <FlowGraph/Json.hpp>
 #include <GLWidgets/Widgets/ComboBox.hpp>
@@ -10,8 +10,6 @@
 #include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
-#include <filesystem>
-#include <stdexcept>
 
 namespace flowstudio {
 namespace {
@@ -30,11 +28,11 @@ constexpr TutorialSample samples[]{
      "Select CountButton in Inspector. In Details, use Edit Logic next to Clicked.",
      "Click 'Count a click' in the Preview window. The label should change to 'Clicks: 1'.",
      "Click 'Count a click' in Preview again to stop at the breakpoint."},
-    {ProjectType::Form, "TicketBooth.flowui", "Ticket Booth", "Compare horizontal and vertical layouts and calculate the ticket total.",
-     documents::TicketBooth, ticketControls, "Tickets",
-     "Select 'Tickets' in Inspector. In Details, use Edit Logic next to Value Changed.",
-     "Change the quantity in Preview and watch the total update.",
-     "Change the quantity in Preview again to stop at the breakpoint.", true},
+    {ProjectType::Form, "TicketBooth.flowui", "Ticket Booth", "Compare layouts and share one Calculate action between a toolbar and a context menu.",
+     documents::TicketBooth, ticketControls, "Calculate",
+     "Select Calculate in Project. In Details, click Edit Logic next to Triggered.",
+     "Set Tickets to 3 in Preview. Click Calculate on the toolbar to see a total of $15.",
+     "Right-click the total in Preview and choose Calculate to stop at the same breakpoint.", true},
     {ProjectType::Form, "WaveMonitor.flowui", "Wave Monitor", "Draw a live waveform with a timer and a line chart.",
      documents::WaveMonitor, waveControls, nullptr,
      "Select Root Layout in Inspector. In Details, find the Sample timer and use Edit Logic next to Timeout.",
@@ -73,6 +71,12 @@ std::string practiceDocument(const TutorialSample& sample) {
         std::erase_if(document["layout"]["items"].items(), [&](const fg::Json& item) {
             return std::ranges::find(sample.buildControls, item["id"].asString()) != sample.buildControls.end();
         });
+        if (document.has("actions")) {
+            document.set("actions", fg::Json::array());
+            for (auto& item : document["layout"]["items"].items()) {
+                if (item["type"].asString() == "ToolBar") item["properties"].set("menus", fg::Json::array());
+            }
+        }
         return document.dump() + '\n';
     }
     std::erase_if(graphs, [](const fg::Json& graph) { return graph["kind"].asString() != "event"; });
@@ -127,24 +131,9 @@ void chooseTutorialSample(glw::Widget& owner, bool formsAvailable,
 }
 
 std::string createTutorialCopy(const TutorialSample& sample, bool practice, const std::string& preferencesFolder) {
-    namespace fs = std::filesystem;
-    if (preferencesFolder.empty()) throw std::runtime_error("Could not locate the FlowStudio preferences folder.");
-    const auto root = fg::file::path(preferencesFolder) / "Tutorials";
-    fs::create_directories(root);
-    const fs::path file = sample.file;
-    const auto stem = file.stem().string() + (practice ? "" : "-Solution");
-    auto directory = root / stem;
-    for (std::size_t attempt = 2; !fs::create_directory(directory); ++attempt)
-        directory = root / (stem + "-" + std::to_string(attempt));
-    const auto path = fg::file::utf8(directory / file);
-    try {
-        fg::file::replace(path, practice ? practiceDocument(sample) : std::string(sample.document));
-    } catch (...) {
-        std::error_code ignored;
-        fs::remove(directory, ignored);
-        throw;
-    }
-    return path;
+    return createProjectCopy(preferencesFolder, "Tutorials", sample.file,
+                             practice ? practiceDocument(sample) : std::string(sample.document),
+                             practice ? "" : "-Solution");
 }
 
 }

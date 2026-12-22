@@ -10,7 +10,7 @@
 
 ## Try it
 
-Extract the [latest release](https://github.com/MehrabiManaf/FlowGraph/releases/latest) and start `bin/flowstudio`. The Project Browser lets you start a **Flow Script** or a **FlowGUI Form**, open an existing project, or choose a guided sample.
+Extract the [latest release](https://github.com/MehrabiManaf/FlowGraph/releases/latest) and start `bin/flowstudio`. The Project Browser lets you start a **Flow Script** or a **FlowGUI Form**, open an existing project, explore **Examples**, or choose a guided exercise in **Tutorial Samples**.
 
 | What you want to do | Open in FlowStudio | Run from the extracted folder |
 |---|---|---|
@@ -19,6 +19,18 @@ Extract the [latest release](https://github.com/MehrabiManaf/FlowGraph/releases/
 | Explore arrays, maps and functions | `examples/inventory.flow` | `bin/flow examples/inventory.flow` |
 
 Press **F5** to run a script or preview a form. In a source checkout, the scripts live in `Examples/Scripts/` and the forms in `FlowGUI/examples/`.
+
+### Explore examples
+
+In **Project Browser → Examples**, choose a level and click a project. FlowStudio opens a fresh, editable copy. Use **Recent Projects** to return to a copy you have changed.
+
+| Level | Projects | What to try |
+|---|---|---|
+| Beginner | Hello, FizzBuzz, Trail Journal | Follow a loop in Output Log or move a slider to update a progress bar. |
+| Intermediate | Fibonacci, Inventory, Live Charts, Ticket Desks | Trace recursion, update a map, drive charts with a timer or share state between windows. |
+| Advanced | [Disk Analyser](FlowGUI/examples/DiskAnalyser.flowui) | Press **F5**, choose a folder with **Browse**, then click **Analyse**. Select a slice to explore a subfolder. |
+
+Disk Analyser uses the bundled FileSystem plugin to read file sizes. It groups smaller slices under **Others** and leaves the scanned files unchanged.
 
 The x64 packages target Windows 10 or later and Linux with glibc 2.28 or newer. FlowStudio and FlowGUI use Direct3D 12 on Windows or Vulkan on Linux with X11 or Wayland. GLWidgets also provides an OpenGL fallback. The command-line runner `flow` works without a graphics device.
 
@@ -41,7 +53,7 @@ Open `examples/Charts.flowui` and press **F5**. A timer updates the dashboard ev
 | Dice Roller | Create a function and roll a die with a chosen number of sides. |
 | Gem Vault | Store gems in a map and inspect a key in Watch. |
 | Click Counter | Connect a button to a counter and update a label. |
-| Ticket Booth | Arrange controls in rows and columns and calculate a total. |
+| Ticket Booth | Compare row and column layouts, then calculate ticket totals from a toolbar and a context menu using one shared action. |
 | Wave Monitor | Use a timer to feed a live line chart. |
 
 ## Debug a graph

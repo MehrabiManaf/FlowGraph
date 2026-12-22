@@ -1,0 +1,443 @@
+{
+  "format": "flowgraph-project",
+  "version": 2,
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Disk Analyser",
+    "variables": [],
+    "graphs": [
+      {
+        "name": "ChooseFolder",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Browse.Clicked",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "form.dialog.folder",
+            "x": 285,
+            "y": 0,
+            "defaults": {
+              "Title": "Choose a folder to analyse"
+            }
+          },
+          {
+            "id": 3,
+            "def": "hostvar:RootPath",
+            "x": 295,
+            "y": 285
+          },
+          {
+            "id": 4,
+            "def": "m:FormLineEdit.Set Text",
+            "x": 675,
+            "y": 0
+          },
+          {
+            "id": 5,
+            "def": "form.dialog.message",
+            "x": 675,
+            "y": 220,
+            "defaults": {
+              "Title": "Could not open the folder picker"
+            }
+          }
+        ],
+        "connections": [
+          {"from": [1, "Then"], "to": [2, "In"]},
+          {"from": [2, "Selected"], "to": [4, "In"]},
+          {"from": [2, "Path"], "to": [4, "Text"]},
+          {"from": [3, "Value"], "to": [4, "Target"]},
+          {"from": [2, "Failed"], "to": [5, "In"]},
+          {"from": [2, "Error"], "to": [5, "Message"]}
+        ]
+      },
+      {
+        "name": "AnalyseFolder",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Analyse.Clicked",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "hostvar:RootPath",
+            "x": 0,
+            "y": 250
+          },
+          {
+            "id": 3,
+            "def": "m:FormLineEdit.Get Text",
+            "x": 245,
+            "y": 210
+          },
+          {
+            "id": 4,
+            "def": "hostvar:Status",
+            "x": 0,
+            "y": 125
+          },
+          {
+            "id": 5,
+            "def": "m:FormLabel.Set Text",
+            "x": 260,
+            "y": 0,
+            "defaults": {
+              "Text": "Scanning..."
+            }
+          },
+          {
+            "id": 6,
+            "def": "func.call",
+            "x": 590,
+            "y": 0,
+            "props": {
+              "function": "ListFiles"
+            }
+          },
+          {
+            "id": 7,
+            "def": "hostvar:DiskUsage",
+            "x": 620,
+            "y": 185
+          },
+          {
+            "id": 8,
+            "def": "m:FormPieChart.Set Slices",
+            "x": 880,
+            "y": 0
+          },
+          {
+            "id": 9,
+            "def": "hostvar:Status",
+            "x": 930,
+            "y": 180
+          },
+          {
+            "id": 10,
+            "def": "m:FormLabel.Set Text",
+            "x": 1230,
+            "y": 0
+          }
+        ],
+        "connections": [
+          {"from": [1, "Then"], "to": [5, "In"]},
+          {"from": [5, "Then"], "to": [6, "In"]},
+          {"from": [6, "Then"], "to": [8, "In"]},
+          {"from": [8, "Then"], "to": [10, "In"]},
+          {"from": [2, "Value"], "to": [3, "Target"]},
+          {"from": [4, "Value"], "to": [5, "Target"]},
+          {"from": [3, "Result"], "to": [6, "RootFolder"]},
+          {"from": [7, "Value"], "to": [8, "Target"]},
+          {"from": [6, "Items"], "to": [8, "Slices"]},
+          {"from": [9, "Value"], "to": [10, "Target"]},
+          {"from": [6, "Summary"], "to": [10, "Text"]}
+        ]
+      },
+      {
+        "name": "ListFiles",
+        "kind": "function",
+        "inputs": [
+          {
+            "name": "RootFolder",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "Items",
+            "type": "array<ChartItem>"
+          },
+          {
+            "name": "Summary",
+            "type": "string"
+          }
+        ],
+        "locals": [
+          {
+            "name": "Files",
+            "type": "array<ChartItem>"
+          }
+        ],
+        "nodes": [
+          {
+            "id": 1,
+            "def": "func.entry",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "filesystem.foreach",
+            "x": 310,
+            "y": 0,
+            "defaults": {
+              "Recursive": true
+            }
+          },
+          {
+            "id": 3,
+            "def": "var.get",
+            "x": 700,
+            "y": -255,
+            "props": {
+              "scope": "local",
+              "name": "Files"
+            }
+          },
+          {
+            "id": 4,
+            "def": "array.length",
+            "x": 960,
+            "y": -255
+          },
+          {
+            "id": 5,
+            "def": "fn:String.Concat",
+            "x": 1210,
+            "y": -275,
+            "defaults": {
+              "A": "Files and folders scanned: "
+            }
+          },
+          {
+            "id": 6,
+            "def": "func.return",
+            "x": 1590,
+            "y": -285
+          },
+          {
+            "id": 7,
+            "def": "func.return",
+            "x": 700,
+            "y": 0
+          },
+          {
+            "id": 8,
+            "def": "fn:FileSystem.File Name",
+            "x": 720,
+            "y": 245
+          },
+          {
+            "id": 9,
+            "def": "fn:FileSystem.File Size",
+            "x": 720,
+            "y": 380
+          },
+          {
+            "id": 10,
+            "def": "math.max",
+            "x": 1020,
+            "y": 380,
+            "defaults": {
+              "B": 0
+            }
+          },
+          {
+            "id": 11,
+            "def": "fn:FileSystem.Parent Folder",
+            "x": 720,
+            "y": 560
+          },
+          {
+            "id": 12,
+            "def": "fn:FileSystem.Join Path",
+            "x": 270,
+            "y": 800,
+            "defaults": {
+              "B": "."
+            }
+          },
+          {
+            "id": 13,
+            "def": "fn:FileSystem.Parent Folder",
+            "x": 735,
+            "y": 800
+          },
+          {
+            "id": 14,
+            "def": "cmp.eq",
+            "x": 1030,
+            "y": 620
+          },
+          {
+            "id": 15,
+            "def": "flow.select",
+            "x": 1300,
+            "y": 570
+          },
+          {
+            "id": 16,
+            "def": "fn:Charts.Make Chart Item",
+            "x": 1590,
+            "y": 305
+          },
+          {
+            "id": 17,
+            "def": "var.get",
+            "x": 1620,
+            "y": 185,
+            "props": {
+              "scope": "local",
+              "name": "Files"
+            }
+          },
+          {
+            "id": 18,
+            "def": "array.add",
+            "x": 1950,
+            "y": 90
+          }
+        ],
+        "connections": [
+          {"from": [1, "Then"], "to": [2, "In"]},
+          {"from": [1, "RootFolder"], "to": [2, "Folder"]},
+          {"from": [2, "Completed"], "to": [6, "In"]},
+          {"from": [3, "Value"], "to": [6, "Items"]},
+          {"from": [3, "Value"], "to": [4, "Array"]},
+          {"from": [4, "Length"], "to": [5, "B"]},
+          {"from": [5, "Result"], "to": [6, "Summary"]},
+          {"from": [2, "Failed"], "to": [7, "In"]},
+          {"from": [2, "Error"], "to": [7, "Summary"]},
+          {"from": [2, "Loop Body"], "to": [18, "In"]},
+          {"from": [2, "Path"], "to": [8, "Path"]},
+          {"from": [2, "Path"], "to": [9, "Path"]},
+          {"from": [2, "Path"], "to": [11, "Path"]},
+          {"from": [9, "Bytes"], "to": [10, "A"]},
+          {"from": [1, "RootFolder"], "to": [12, "A"]},
+          {"from": [12, "Path"], "to": [13, "Path"]},
+          {"from": [11, "Folder"], "to": [14, "A"]},
+          {"from": [13, "Folder"], "to": [14, "B"]},
+          {"from": [14, "Result"], "to": [15, "Condition"]},
+          {"from": [11, "Folder"], "to": [15, "B"]},
+          {"from": [2, "Path"], "to": [16, "Key"]},
+          {"from": [8, "Name"], "to": [16, "Label"]},
+          {"from": [10, "Result"], "to": [16, "Value"]},
+          {"from": [15, "Result"], "to": [16, "Parent"]},
+          {"from": [17, "Value"], "to": [18, "Array"]},
+          {"from": [16, "Item"], "to": [18, "Item"]}
+        ],
+        "comments": [
+          {
+            "id": 1,
+            "text": "Return the full chart in one update",
+            "x": 660,
+            "y": -350,
+            "w": 1300,
+            "h": 300,
+            "color": 4878245
+          },
+          {
+            "id": 2,
+            "text": "Leave Parent empty for the top level",
+            "x": 220,
+            "y": 505,
+            "w": 1320,
+            "h": 480,
+            "color": 4878245
+          }
+        ]
+      }
+    ],
+    "doc": "Choose a folder, then analyse its contents. Select a slice to explore a subfolder. File sizes are in bytes. The scan only reads directory entries and file metadata."
+  },
+  "startup": "F1",
+  "nextId": 2,
+  "forms": [
+    {
+      "format": "flowgraph-form",
+      "version": 3,
+      "colors": "turquoise",
+      "style": "solid",
+      "layout": {
+        "kind": "vertical",
+        "margins": {
+          "start": 5.0,
+          "top": 5.0,
+          "end": 5.0,
+          "bottom": 5.0
+        },
+        "items": [
+          {
+            "id": "Horizontal1",
+            "title": "Horizontal1",
+            "placement": {
+              "height": "preferred"
+            },
+            "layout": {
+              "kind": "horizontal",
+              "margins": {
+                "start": 5.0,
+                "top": 5.0,
+                "end": 5.0,
+                "bottom": 5.0
+              },
+              "items": [
+                {
+                  "id": "RootPath",
+                  "title": "RootPath",
+                  "placement": {
+                    "width": "expanding"
+                  },
+                  "type": "LineEdit",
+                  "properties": {
+                    "placeholder": "Choose a folder or enter its path"
+                  }
+                },
+                {
+                  "id": "Browse",
+                  "type": "Button",
+                  "title": "Browse..."
+                },
+                {
+                  "id": "Analyse",
+                  "title": "Analyse",
+                  "type": "Button"
+                }
+              ]
+            }
+          },
+          {
+            "id": "Status",
+            "title": "Choose a folder and click Analyse.",
+            "placement": {
+              "height": "preferred"
+            },
+            "type": "Label",
+            "properties": {
+              "textAlignment": 1
+            }
+          },
+          {
+            "id": "DiskUsage",
+            "title": "Disk usage in bytes",
+            "type": "PieChart",
+            "properties": {
+              "titleLocation": 0,
+              "titleAlignment": 1,
+              "legendLocation": 1,
+              "legendAlignment": 1,
+              "hole": 25,
+              "totalLabel": "",
+              "rings": 5,
+              "top": 25
+            }
+          }
+        ]
+      },
+      "name": "Disk Analyser",
+      "requires": [
+        "FileSystem"
+      ],
+      "id": "F1"
+    }
+  ]
+}

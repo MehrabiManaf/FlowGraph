@@ -15,7 +15,7 @@ ProjectType projectType(const std::string& path);
 
 class ProjectBrowser {
 public:
-    using OpenProject = std::function<void(ProjectType, const std::string&)>;
+    using OpenProject = std::function<void(ProjectType, const std::string&, bool introduction)>;
 
     ProjectBrowser(glw::Application& app, bool formsAvailable);
     glw::Window& show(OpenProject openProject, std::function<void(glw::Widget&)> samples, const std::string& error = {});
@@ -25,7 +25,8 @@ public:
 
 private:
     void chooseFile();
-    void open(ProjectType type, std::string path, std::function<void()> forgetMissing = {});
+    void open(ProjectType type, std::string path, std::function<void()> forgetMissing = {}, bool introduction = true);
+    std::unique_ptr<glw::Widget> examplePage();
     void forgetRecent(const std::string& path);
     void warn(const std::string& error);
 

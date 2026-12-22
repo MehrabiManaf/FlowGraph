@@ -30,5 +30,6 @@ if(FG_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/Charts.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/Events.flowui"
             "$<TARGET_FILE_DIR:Signal>")
         add_test(NAME FlowGUIFileDashboard COMMAND flowgui --check "${CMAKE_CURRENT_SOURCE_DIR}/examples/FileDashboard.flowui")
+        add_test(NAME FlowGUIDiskAnalyser COMMAND flowgui --check "${CMAKE_CURRENT_SOURCE_DIR}/examples/DiskAnalyser.flowui")
     endif()
 endif()

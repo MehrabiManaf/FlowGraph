@@ -23,6 +23,33 @@ foreach(sample IN ITEMS DiceRoller.flow GemVault.flow ClickCounter.flowui Ticket
 endforeach()
 configure_file(TutorialDocuments.hpp.in TutorialDocuments.hpp @ONLY)
 
+# The browser opens editable copies of the same projects shipped in examples/.
+set(browser_projects Examples/Scripts/hello.flow Examples/Scripts/fizzbuzz.flow
+    Examples/Scripts/fibonacci.flow Examples/Scripts/inventory.flow)
+if(TARGET FlowGUI::Designer)
+    list(APPEND browser_projects FlowGUI/examples/TrailJournal.flowui
+        FlowGUI/examples/Charts.flowui FlowGUI/examples/TicketDesks.flowui)
+    if(TARGET FileSystem)
+        list(APPEND browser_projects FlowGUI/examples/DiskAnalyser.flowui)
+        add_dependencies(flowstudio FileSystem)
+        target_compile_definitions(flowstudio PRIVATE FG_STUDIO_FILESYSTEM=1)
+    endif()
+endif()
+set(example_documents "")
+foreach(project IN LISTS browser_projects)
+    set(source "${PROJECT_SOURCE_DIR}/${project}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+    get_filename_component(name "${source}" NAME_WE)
+    get_filename_component(file "${source}" NAME)
+    file(READ "${source}" document)
+    string(APPEND example_documents
+        "inline constexpr Project ${name}{\"${file}\", R\"flow_example(${document})flow_example\"};\n")
+    if(FG_BUILD_TESTS AND project MATCHES "\\.flow$")
+        add_test(NAME Example${name} COMMAND flow --check "${source}")
+    endif()
+endforeach()
+configure_file(ExampleDocuments.hpp.in ExampleDocuments.hpp @ONLY)
+
 if(TARGET FlowGUI::Designer)
     target_link_libraries(flowstudio PRIVATE FlowGUI::Designer)
     target_compile_definitions(flowstudio PRIVATE FG_STUDIO_FLOWGUI=1)
