@@ -14,9 +14,9 @@ ControlType componentType() {
     return {.type = "UserControl", .events = {{"Message", {{"Message", "string"}}}, {"Exited", {{"Code", "int"}}}},
         .create = [](const FormItem& item, FormEvent fire) {
             auto slot = std::make_unique<ComponentView>();
-            slot->setStretch(1);
-            slot->setMinimumSize({120, 56});
+            slot->setClipsChildren(true);
             if (!fire) {
+                slot->setMinimumSize({120, 56});
                 const auto path = item.control()->properties["source"].asString();
                 auto text = path.empty() ? glw::tr("Choose a form") : glw::LocalizedText(path);
                 slot->add(std::make_unique<glw::Label>(glw::Label::Props{.text = std::move(text), .elide = true}));

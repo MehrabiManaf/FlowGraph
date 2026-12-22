@@ -1740,11 +1740,66 @@ void checkFormComposition(const std::string& plugins) {
     checkForm(parent, path, "PalettePlugins");
 }
 
+void checkEmbeddedSlots(const flowgui::FormProject& sample) {
+    using namespace flowgui;
+    for (const bool preview : {false, true}) {
+        auto project = std::make_shared<FormProject>(sample);
+        auto& layout = project->forms.at(project->startup).root;
+        auto& first = layout.items[0].placement;
+        auto& second = layout.items[1].placement;
+        UiQueue queue;
+        FormTestRoot ui;
+        const auto mount = [&] {
+            ui.mount(preview ? formThumbnail(*project, project->startup) :
+                              makeProjectView(project, {}, {}, queue.dispatcher()));
+        };
+        const auto resize = [&](float width, float height) {
+            ui.root().setSize({width, height});
+            ui.root().layout();
+            const auto slots = ui.root().content()->children();
+            check(slots[0]->bounds().bottom() + layout.spacing <= slots[1]->bounds().top(),
+                  "embedded forms must retain the host layout spacing");
+            if (!preview) {
+                for (std::size_t i = 0; i < 2; ++i)
+                    check(slots[i]->children().front()->size() == slots[i]->size(),
+                          "the entire embedded form must fill its assigned slot");
+            }
+            return std::pair{slots[0]->size(), slots[1]->size()};
+        };
+        mount();
+        const auto compact = resize(380, 320);
+        const auto large = resize(740, 600);
+        check(compact.first == compact.second && large.first == large.second &&
+              large.first.height == compact.first.height && large.first.width == compact.first.width + 360,
+              "Guest List cards should fit their content vertically and fill the available width");
+        check(resize(380, 320) == compact, "guest card dimensions drifted after resizing");
+
+        first.setMode(false, layout.kind, SlotMode::Fixed, 140);
+        second.setMode(false, layout.kind, SlotMode::Fill);
+        mount();
+        const auto small = resize(380, 360);
+        const auto tall = resize(380, 600);
+        check(small.first.height == 140 && tall.first.height == 140 &&
+              tall.second.height == small.second.height + 240,
+              "two instances of one form must obey their own Fixed and Fill slots");
+
+        first.setMode(false, layout.kind, SlotMode::Automatic);
+        second.setMode(false, layout.kind, SlotMode::Automatic);
+        mount();
+        const auto automatic = resize(380, 600);
+        const auto slots = ui.root().content()->children();
+        check(automatic.first.height == automatic.second.height && automatic.first.height > compact.first.height &&
+              slots[0]->minimumLayoutSize().height >= compact.first.height,
+              "automatic slots must expand equally and propagate the child layout minimum");
+    }
+}
+
 void checkEmbeddedEvents(const std::filesystem::path& examples) {
     using namespace flowgui;
     const auto path = (examples / "Components" / "GuestList.flowui").string();
     auto project = std::make_shared<FormProject>(FormProject::load(path, standardControls()));
     checkProject(*project, path, {});
+    checkEmbeddedSlots(*project);
     auto imported = FormProject::blank();
     imported.import(*project);
     checkProject(imported, {}, {});

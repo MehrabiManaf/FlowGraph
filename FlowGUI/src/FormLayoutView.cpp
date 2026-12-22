@@ -40,6 +40,9 @@ std::unique_ptr<glw::Widget> placedItem(const FormItem& item, LayoutKind parent,
     }
     auto view = create(item);
     const auto& place = item.placement;
+    // Embedded forms are containers. Apply the host slot to the whole instance
+    // with the same automatic default for a design preview and a live component.
+    if (item.control() && item.control()->type == "UserControl") view->setStretch(1);
     // Content-sized controls start at the top of their grid row.
     const auto vertical = parent == LayoutKind::Grid && view->stretch() == 0 ?
         glw::Alignment::Start : view->verticalAlignment();

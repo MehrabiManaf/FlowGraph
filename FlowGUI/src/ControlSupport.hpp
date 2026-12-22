@@ -209,6 +209,15 @@ void configureChart(glw::Chart& chart, const ControlSettings& props);
 class ComponentView final : public glw::Widget {
 public:
     std::function<void(std::string)> send;
+
+    glw::Size leastSize() const override {
+        if (children().empty()) return Widget::leastSize();
+        // The default single-child container measures its child but does not
+        // propagate the child's minimum to the containing layout.
+        const auto child = children().front()->minimumLayoutSize();
+        return {std::max(minimumSize().width, std::min(maximumSize().width, child.width)),
+                std::max(minimumSize().height, std::min(maximumSize().height, child.height))};
+    }
 };
 ControlType componentType();
 ControlType canvasType();

@@ -51,6 +51,8 @@ Select an item on the canvas or in **Inspector**. Drag a side grip to change one
 | Fixed | Starts at the current size. Enter a dimension or drag a grip to change it. |
 | Fill | Uses available space. In a horizontal layout, **Weight** distributes width. In a vertical layout it distributes height. |
 
+For an embedded form, select the instance in the host form and use **Details → Slot**. Each instance has its own settings. **Automatic** lets the container expand. In [Guest List](examples/Components/GuestList.flowui), both guest cards use **Fill** for width and **Fit to Content** for height. Changing one card to **Fixed** or **Fill** changes only its slot. The child layout arranges the controls inside the allotted space.
+
 Choose **Automatic** to release a single dimension. Use **Reset slot** in the **Slot** header to restore the default size, limits, alignment, stretch, margins and grid spans. It keeps the item in its cell and preserves its visibility. Expand **Size limits** to enable individual minimum or maximum dimensions. **Outer margins** add space around just this item.
 
 The **Grid Rows** and **Grid Columns** sections show each track's sizing and weight side by side. **Automatic** fits tracks whose items stay at their content size and grows tracks with expanding content. **Fit to Content** reserves the preferred content size when room permits. **Weighted** divides the space left after reserving content-sized tracks and gaps. Weights 1 and 3 produce one quarter and three quarters of that space when both tracks can meet their minimum sizes. A track that hits its minimum is held there and the other weighted tracks share the remaining space. For a grid, set weights on rows and columns. A fixed track can limit the visible size of its contents.

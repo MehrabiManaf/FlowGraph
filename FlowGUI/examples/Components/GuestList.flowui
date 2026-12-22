@@ -76,6 +76,7 @@
         "items": [
           {
             "type": "UserControl",
+            "placement": { "width": "expanding", "height": "fixed" },
             "id": "Left",
             "title": "First guest",
             "properties": {
@@ -84,6 +85,7 @@
           },
           {
             "type": "UserControl",
+            "placement": { "width": "expanding", "height": "fixed" },
             "id": "Right",
             "title": "Second guest",
             "properties": {
