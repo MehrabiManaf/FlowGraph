@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Abdolmanaf Mehrabi Sisakht
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Graph/NodeView.hpp"
+#include <FlowGraph/SharedTypes/Geometry.hpp>
 
 #include "Graph/GraphView.hpp"
 #include "NodeTexts.hpp"
@@ -158,6 +159,9 @@ void NodeView::layout() {
         v.doc = pinDoc(node_.defId, p.name, p.doc);
         if (p.kind == fg::PinKind::Data && p.dir == fg::PinDir::In && !p.connected && !p.byRef && p.type) {
             switch (p.type->kind) {
+            case fg::TypeKind::Class:
+                if (fg::hasGeometryLiteral(p.type)) v.editor = Editor::Line;
+                break;
             case fg::TypeKind::Bool: v.editor = Editor::Check; break;
             case fg::TypeKind::Int:
             case fg::TypeKind::Float:
@@ -231,8 +235,9 @@ void NodeView::layout() {
             const float h = v.editor == Editor::Check ? checkSize : editorHeight;
             v.editorRect = {right + pinSpacing, top + (pinHeight - h) / 2, w, h};
             right = v.editorRect.right();
-            // Color literals remain ordinary, wireable strings. Also offer the picker to plugin nodes using this convention.
-            if (v.editor == Editor::Line && v.name == "Color" && v.type->kind == fg::TypeKind::String) {
+            // Keep the picker for older plugins with a string pin named Color.
+            if (v.editor == Editor::Line && (v.type->name == "Color" || v.type->name == "Brush" || v.type->name == "Pen" ||
+                (v.name == "Color" && v.type->kind == fg::TypeKind::String))) {
                 v.swatchRect = {right + 4, v.editorRect.y, h, h};
                 right = v.swatchRect.right();
             }

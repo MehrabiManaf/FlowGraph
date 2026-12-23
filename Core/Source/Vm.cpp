@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Abdolmanaf Mehrabi Sisakht
 // SPDX-License-Identifier: MIT
 #include <FlowGraph/Registry.hpp>
+#include <FlowGraph/Compiler.hpp>
 #include <FlowGraph/Vm.hpp>
 #include <FlowGraph/ScriptProfile.hpp>
 #include "InputSource.hpp"
@@ -274,6 +275,16 @@ void Instance::forget(Task* t) {
     tasks_.erase(std::remove_if(tasks_.begin(), tasks_.end(), [&](const std::shared_ptr<Task>& p) { return p.get() == t; }), tasks_.end());
 }
 
+static void expandOutputs(const Registry& reg, const CompiledNode& n, Frame& frame) {
+    for (const auto& split : n.splits) {
+        if (split.dir != PinDir::Out) continue;
+        const auto* type = n.pins[n.dataOut[split.parent]].type;
+        auto fields = pinFields(reg, type, frame.slotValues[n.outBase + split.parent]);
+        for (int i = 0; i < split.count; ++i)
+            frame.slotValues[n.outBase + split.first + i] = std::move(fields[i]);
+    }
+}
+
 std::shared_ptr<Task> Instance::startEvent(const std::string& name, std::vector<Value> args, std::string* error) {
     auto it = program_->events.find(name);
     if (it == program_->events.end()) {
@@ -294,6 +305,7 @@ std::shared_ptr<Task> Instance::startEvent(const std::string& name, std::vector<
             const CompiledPin& p = en.pins[static_cast<size_t>(en.dataOut[i])];
             f->slotValues[static_cast<size_t>(en.outBase) + i] = i < args.size() ? registry().convert(args[i], p.type).deepCopy() : registry().defaultValue(p.type);
         }
+        if (!en.splits.empty()) expandOutputs(registry(), en, *f);
     } catch (const ScriptError& e) {
         if (error) *error = e.what();
         forget(task.get());
@@ -728,6 +740,9 @@ FG_FORCEINLINE const Value* Task::peek(Frame& f, const CompiledNode& n, size_t o
 template<bool Profiled>
 void Task::gatherInputs(Frame& f, const CompiledNode& n, Value* buf) {
     for (size_t i = 0; i < n.dataIn.size(); ++i) buf[i] = evalInput<Profiled>(f, n, i);
+    for (const auto& split : n.splits)
+        if (split.dir == PinDir::In)
+            buf[split.parent] = combinePinFields(inst_->registry(), n.pins[n.dataIn[split.parent]].type, buf + split.first);
 }
 
 void Task::initCtx(NodeCtx& ctx, Frame& f, const CompiledNode& n, Value* in, Continuation* rc) {
@@ -769,6 +784,7 @@ void Task::evalGeneric(Frame& f, const CompiledNode& n) {
             NodeCtx ctx;
             initCtx(ctx, f, n, buf.data, nullptr);
             n.def->run(ctx);
+            if (!n.splits.empty()) expandOutputs(inst_->registry(), n, f);
         }
         break;
     }
@@ -1084,6 +1100,7 @@ void Task::execGeneric(Frame& f, const CompiledNode& n, bool resumed) {
     NodeCtx ctx;
     initCtx(ctx, f, n, buf.data, resumed ? &f.resumeCont : nullptr);
     if (n.def->run) n.def->run(ctx);
+    if (!n.splits.empty()) expandOutputs(inst_->registry(), n, f);
     if (ctx.exit_) {                      // Exit: unwind everything, the task ends successfully with a code
         exited_ = true;
         exitCode_ = ctx.exitCode_;

@@ -19,7 +19,7 @@ option(FG_BUILD_FLOWGUI  "Build FlowGUI and enable graphical projects in FlowStu
 option(FG_BUILD_TESTS    "Build the unit tests"                            ON)
 option(FG_BUILD_EXAMPLES "Build the examples"                              ON)
 option(FG_SHARED         "Build FlowGraphCore and FlowGraphEditor as shared libraries" ON)
-option(FG_BUILD_PLUGINS  "Build the standard plugins (FileSystem)"         ON)
+option(FG_BUILD_PLUGINS  "Build the standard plugins (FileSystem and Media)"         ON)
 option(FG_INSTALL        "Generate the install rules"                      ON)
 
 if(FG_SHARED)
@@ -93,6 +93,10 @@ if(FG_BUILD_GLEDITOR OR FG_BUILD_FLOWGUI)
             endif()
         endif()
     endif()
+endif()
+
+if(FG_BUILD_PLUGINS)
+    add_subdirectory(Plugins/Media)
 endif()
 
 # ---- the Qt editor: Qt 6 widgets + KDDockWidgets, the ScriptEditor library for Qt applications ----------------------

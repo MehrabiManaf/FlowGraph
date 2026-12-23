@@ -69,6 +69,11 @@ struct CompiledNode {
     std::map<std::string, std::string> typeArgs;   // resolved type parameters
     std::vector<CompiledPin> pins;
 
+    // Field pins are appended after the original data pins so native argument
+    // ordinals and event signatures stay stable.
+    struct Split { PinDir dir; int parent, first, count; };
+    std::vector<Split> splits;
+
     // execution tables
     std::vector<int> dataIn, dataOut, execIn, execOut;   // pin indices by ordinal
     std::vector<DataSource> inputs;                       // per data input ordinal

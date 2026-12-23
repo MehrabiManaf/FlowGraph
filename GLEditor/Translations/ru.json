@@ -981,6 +981,8 @@
       "Promote to Variable",
       "Преобразовать в переменную"
     ],
+    "Split Pin": ["Split Pin", "Разделить пин"],
+    "Recombine Pin": ["Recombine Pin", "Объединить пин"],
     "Break All Links": [
       "Break All Links",
       "Разорвать все связи"

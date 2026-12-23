@@ -469,7 +469,7 @@ void checkControlDashboard(const std::string& path) {
     executor->postEvent("Breakdown.Slice Clicked", {"online", "Online", 35.0});
     queue.applyNext();
     check(button.text().source == "Online", "slice event did not expose its label to Logic");
-    executor->postEvent("Trend.Point Clicked", {"target", 3.0, 18.0});
+    executor->postEvent("Trend.Point Clicked", {"target", "3, 18"});
     queue.applyNext();
     check(button.text().source == "target", "point event did not expose its series key to Logic");
 
@@ -640,7 +640,7 @@ void checkTreeMap() {
           std::ranges::find(palette, "m:FormLineChart.Set Series Values", &fg::NodeTemplate::defId) != palette.end(),
           "only one Line series values setter should be suggested, with the original node still resolvable");
     check(registry.findNode("form.chart.set-named-series")->customInputType == "array<any>" &&
-          registry.canConnect(registry.findType("array<ChartPoint>"), registry.findType("array<any>")),
+          registry.canConnect(registry.findType("array<Point2D>"), registry.findType("array<any>")),
           "the default pin of Set Named Series must accept point arrays");
 }
 
@@ -1062,7 +1062,7 @@ void checkAppendSinglePoint() {
     auto& graph = form.logic.addEventGraph();
     const auto opened = graph.addNode("event:Form.Opened").id;
     const auto target = graph.addNode("hostvar:Trend").id;
-    auto& point = graph.addNode("fn:Charts.Make Point");
+    auto& point = graph.addNode("fn:Media.Make Point");
     point.defaults = {{"X", 7.0}, {"Y", 42.0}};
     const auto pointId = point.id;
     fg::Runtime editor;
@@ -1195,7 +1195,7 @@ void checkChartGetters() {
     editBar.defaults = {{"Category Index", 1}, {"Value", 41.0}};
     const auto changeBar = editBar.id;
     auto& addPoint = graph.addNode("m:FormLineChart.Add Point");
-    addPoint.defaults = {{"X", 3.0}, {"Y", 11.0}};
+    addPoint.defaults = {{"Point", "3, 11"}};
     const auto newPoint = addPoint.id;
     auto& sliceColor = graph.addNode("m:FormPieChart.Set Slice Color");
     sliceColor.defaults = {{"Key", "New"}, {"Color", "#12ABEF"}};
@@ -1485,7 +1485,89 @@ void checkEventsHistory(const std::string& path) {
     tick();
 }
 
-void checkCanvasDrawing() {
+void checkImageUpdates(const std::string& plugins) {
+    using namespace flowgui;
+    auto form = Form::blank();
+    auto embedded = fg::Json::object();
+    embedded.set("data", fg::base64Encode("<svg xmlns='http://www.w3.org/2000/svg' width='60' height='40'><rect width='60' height='40' fill='red'/></svg>"));
+    auto settings = fg::Json::object();
+    settings.set("image", embedded);
+    form.root.items = {{.id = "Photo", .content = Control{"Image", settings}},
+                       {.id = "Copy", .content = Control{"Image"}}};
+    auto& g = form.logic.addEventGraph();
+    const auto opened = g.addNode("event:Form.Opened").id;
+    const auto photo = g.addNode("hostvar:Photo").id;
+    const auto copy = g.addNode("hostvar:Copy").id;
+    {
+        auto initial = form;
+        auto& graph = initial.logic.graphs.back();
+        const auto read = graph.addNode("m:FormImage.Get Image").id;
+        const auto set = graph.addNode("m:FormImage.Set Image").id;
+        graph.connections = {{opened, "Then", read, "In"}, {photo, "Value", read, "Target"},
+                             {read, "Then", set, "In"}, {copy, "Value", set, "Target"}, {read, "Result", set, "Image"}};
+        UiQueue queue;
+        std::weak_ptr<fg::AsyncExecutor> worker;
+        auto view = makeFormView(initial, {}, {}, queue.dispatcher(), &worker);
+        worker.lock()->postEvent("Form.Opened");
+        queue.applyNext();
+        queue.applyNext();
+        const auto& output = dynamic_cast<glw::ImageView&>(*view->children()[1]);
+        check(output.imageSize().width == 60 && output.imageSize().height == 40 &&
+              (output.picture().pixels()[0] & 255) == 255, "Get Image must preserve the embedded SVG source size");
+    }
+    const auto first = g.addNode("fn:Media.Create Image").id;
+    g.nodes.back().defaults = {{"Width", 12}, {"Height", 3}};
+    const auto last = g.addNode("fn:Media.Create Image").id;
+    g.nodes.back().defaults = {{"Width", 18}, {"Height", 4}};
+    g.connections = {{opened, "Then", first, "In"}, {first, "Then", last, "In"}};
+    {
+        // Hold the UI until the entire burst has been submitted.
+        auto burst = form;
+        auto& graph = burst.logic.graphs.back();
+        auto prev = last;
+        for (int i = 0; i < 64; ++i) {
+            const auto set = graph.addNode("m:FormImage.Set Image").id;
+            graph.connections.push_back({prev, "Then", set, "In"});
+            graph.connections.push_back({photo, "Value", set, "Target"});
+            graph.connections.push_back({i == 63 ? last : first, "Image", set, "Image"});
+            prev = set;
+        }
+        UiQueue queue;
+        std::weak_ptr<fg::AsyncExecutor> worker;
+        auto view = makeFormView(burst, {}, plugins, queue.dispatcher(), &worker);
+        auto& output = dynamic_cast<glw::ImageView&>(*view->children()[0]);
+        worker.lock()->postEvent("Form.Opened");
+        check(worker.lock()->waitIdle(3000), "Set Image must not wait for the UI");
+        queue.applyNext();
+        check(queue.empty() && output.imageSize().width == 18, "only the last pending image should reach the view");
+    }
+    const auto set = g.addNode("m:FormImage.Set Image").id;
+    const auto get = g.addNode("m:FormImage.Get Image").id;
+    const auto clear = g.addNode("m:FormImage.Clear Image").id;
+    const auto replace = g.addNode("m:FormImage.Set Image").id;
+    const auto duplicate = g.addNode("m:FormImage.Set Image").id;
+    g.connections.insert(g.connections.end(), {
+        {last, "Then", set, "In"}, {photo, "Value", set, "Target"}, {last, "Image", set, "Image"},
+        {set, "Then", get, "In"}, {photo, "Value", get, "Target"},
+        {get, "Then", clear, "In"}, {photo, "Value", clear, "Target"},
+        {clear, "Then", replace, "In"}, {photo, "Value", replace, "Target"}, {first, "Image", replace, "Image"},
+        {replace, "Then", duplicate, "In"}, {copy, "Value", duplicate, "Target"}, {get, "Result", duplicate, "Image"}
+    });
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(form, {}, plugins, queue.dispatcher(), &worker);
+    worker.lock()->postEvent("Form.Opened");
+    queue.applyNext(); // first batch
+    queue.applyNext(); // Get Image
+    check(worker.lock()->waitIdle(3000), "Clear and Set should complete before the UI drains");
+    queue.applyNext(); // Clear followed by replacement
+    queue.applyNext(); // copy the snapshot into a separate view
+    check(queue.empty() && dynamic_cast<glw::ImageView&>(*view->children()[0]).imageSize().width == 12 &&
+          dynamic_cast<glw::ImageView&>(*view->children()[1]).imageSize().width == 18,
+          "a read must preserve the snapshot preceding the clear and replacement");
+}
+
+void checkCanvasDrawing(const std::string& plugins) {
     using namespace flowgui;
     auto form = Form::blank();
     form.root.items = {{.id = "Board", .content = Control{"Canvas"}}, {.id = "Preview", .content = Control{"Image"}}};
@@ -1493,35 +1575,48 @@ void checkCanvasDrawing() {
     auto ev = g.addNode("event:Form.Opened").id;
     auto board = g.addNode("hostvar:Board").id;
     auto preview = g.addNode("hostvar:Preview").id;
-    auto create = g.addNode("new:Drawing").id;
-    auto line = g.addNode("m:Drawing.Draw Line").id;
-    g.nodes.back().defaults = {{"Key", "path"}, {"X2", 74.0}, {"Y2", 49.0}, {"Color", "#11BBAA"}};
-    auto set = g.addNode("m:FormCanvas.Set Drawing").id;
-    auto clear = g.addNode("m:Drawing.Clear").id;
-    auto stamp = g.addNode("fn:Image.From Bytes").id;
+    auto line = g.addNode("m:Media.Painter.Draw Line").id;
+    g.nodes.back().defaults = {{"Key", "path"}, {"End", "74, 49"}, {"Pen", "#11BBAA, 3"}};
+    auto stamp = g.addNode("media.decode").id;
     g.nodes.back().defaults["Bytes"] = fg::Bytes("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><circle cx='4' cy='4' r='3' fill='red'/></svg>");
-    auto add = g.addNode("m:FormCanvas.Draw Image").id;
-    g.nodes.back().defaults = {{"Key", "stamp"}, {"Width", 8.0}, {"Height", 8.0}};
-    auto get = g.addNode("m:FormCanvas.Get Drawing").id;
-    auto toImage = g.addNode("m:Drawing.To Image").id;
+    auto add = g.addNode("m:Media.Painter.Draw Image").id;
+    g.nodes.back().defaults = {{"Key", "stamp"}, {"Destination", "0, 0, 8, 8"}};
+    auto toImage = g.addNode("m:Media.Painter.Snapshot").id;
+    g.nodes.back().defaults = {{"Size", "75, 50"}};
     auto display = g.addNode("m:FormImage.Set Image").id;
+    auto press = g.addNode("event:Board.Pressed").id;
+    g.nodes.back().props["split.out.Position"] = "1";
+    auto move = g.addNode("m:Media.Painter.Draw Line").id;
+    g.nodes.back().props["split.in.Start"] = "1";
+    g.nodes.back().defaults = {{"Key", "path"}, {"End", "74, 49"}, {"Pen", "#FF0000, 4"}};
     g.connections = {
-        {ev, "Then", create, "In"}, {create, "Then", line, "In"}, {line, "Then", set, "In"},
-        {create, "Object", line, "Target"}, {create, "Object", set, "Drawing"}, {board, "Value", set, "Target"},
-        {set, "Then", clear, "In"}, {create, "Object", clear, "Target"}, {clear, "Then", add, "In"},
-        {board, "Value", add, "Target"}, {stamp, "Image", add, "Image"}, {add, "Then", get, "In"},
-        {board, "Value", get, "Target"}, {get, "Result", toImage, "Target"}, {get, "Then", display, "In"},
-        {preview, "Value", display, "Target"}, {toImage, "Result", display, "Image"}
+        {ev, "Then", line, "In"}, {board, "Value", line, "Target"}, {line, "Then", stamp, "In"},
+        {stamp, "Then", add, "In"}, {stamp, "Image", add, "Image"}, {board, "Value", add, "Target"},
+        {add, "Then", toImage, "In"}, {board, "Value", toImage, "Target"},
+        {toImage, "Then", display, "In"}, {preview, "Value", display, "Target"}, {toImage, "Image", display, "Image"},
+        {press, "Then", move, "In"}, {board, "Value", move, "Target"},
+        {press, "Position.X", move, "Start.X"}, {press, "Position.Y", move, "Start.Y"},
+        {move, "Then", toImage, "In"}
     };
     UiQueue queue;
     FormTestRoot ui;
     std::weak_ptr<fg::AsyncExecutor> worker;
-    auto view = makeFormView(form, {}, {}, queue.dispatcher(), &worker);
+    auto view = makeFormView(form, {}, plugins, queue.dispatcher(), &worker);
     auto& output = dynamic_cast<glw::ImageView&>(*view->children()[1]);
     worker.lock()->postEvent("Form.Opened");
-    for (int i = 0; i < 4; ++i) queue.applyNext();
-    check(worker.lock()->waitIdle(3000) && output.imageSize().width == 75 && output.imageSize().height == 50,
-          "the canvas must keep the submitted drawing after the script clears the original");
+    check(worker.lock()->waitIdle(3000), "drawing on Canvas must not wait for the UI");
+    queue.applyNext();
+    queue.applyNext();
+    check(queue.empty() && output.imageSize().width == 75 && output.imageSize().height == 50,
+          "one canvas refresh and one image update per burst");
+    check((output.picture().pixels()[4 * 75 + 4] & 0xff) > 200, "an embedded SVG should be drawn into the snapshot");
+    check(output.picture().pixels()[24 * 75 + 36] != 0, "the line should be visible");
+    worker.lock()->postEvent("Board.Pressed", {"0, 49"});
+    check(worker.lock()->waitIdle(3000), "canvas point handler must finish");
+    queue.applyNext();
+    queue.applyNext();
+    check(output.picture().pixels()[24 * 75 + 36] == 0 && (output.picture().pixels()[48 * 75 + 36] & 255) > 200,
+          "a keyed shape must move without leaving the previous shape behind");
     ui.root().setSize({500, 300});
     ui.mount(std::move(view));
     glw::paint::DrawList list;
@@ -2213,11 +2308,10 @@ void checkDesktopControls() {
     check(panes.weights()[0] == 50, "equalize pane sizes");
 }
 
-void checkPaletteControls() {
+void checkPaletteControls(const std::string& imagePlugins) {
     using namespace flowgui;
     auto form = Form::blank();
     const std::string svg = R"(<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><circle cx="20" cy="20" r="14" fill="#EA6030"/></svg>)";
-    const std::string next = R"(<svg xmlns="http://www.w3.org/2000/svg" width="80" height="20"><rect width="80" height="20" fill="red"/></svg>)";
     auto picture = fg::Json::object();
     picture.set("data", fg::base64Encode(svg));
     auto image = fg::Json::object();
@@ -2242,17 +2336,16 @@ void checkPaletteControls() {
     const auto update = graph.addNode("m:FormProgressBar.Set Value").id;
     const auto selected = graph.addNode("event:A.Selected").id;
     const auto photo = graph.addNode("hostvar:Photo").id;
-    const auto source = graph.addNode("fn:Image.From Bytes").id;
-    graph.nodes.back().defaults["Bytes"] = fg::Bytes(next);
+    const auto source = graph.addNode("fn:Probe.Test Image").id;
     auto& swap = graph.addNode("m:FormImage.Set Image");
     graph.connections = {{moved, "Then", update, "In"}, {moved, "Value", update, "Value"}, {bar, "Value", update, "Target"},
-                         {source, "Image", swap.id, "Image"}, {selected, "Then", swap.id, "In"}, {photo, "Value", swap.id, "Target"}};
+                         {source, "Image", swap.id, "Image"}, {selected, "Then", source, "In"}, {source, "Then", swap.id, "In"}, {photo, "Value", swap.id, "Target"}};
     form.save("Palette-roundtrip.flowui");
     const auto restored = Form::load("Palette-roundtrip.flowui", standardControls());
     UiQueue queue;
     FormTestRoot ui;
     std::weak_ptr<fg::AsyncExecutor> worker;
-    auto view = makeFormView(restored, {}, {}, queue.dispatcher(), &worker);
+    auto view = makeFormView(restored, {}, imagePlugins, queue.dispatcher(), &worker);
     auto& meter = dynamic_cast<glw::ProgressBar&>(*view->children()[0]);
     auto& slider = dynamic_cast<glw::Slider&>(*view->children()[1]);
     auto& pictureView = dynamic_cast<glw::ImageView&>(*view->children()[2]);
@@ -2281,7 +2374,7 @@ void checkPaletteControls() {
     a.toggle();
     queue.applyNext();
     check(a.checked() && !b.checked() && other.checked() && pictureView.imageSize().width == 80,
-          "a radio selection must update the picture with image bytes");
+          "a plugin without Media must be able to display its decoded image");
     third.setChecked(true);
     check(third.checked() && !other.checked() && a.checked() && worker.lock()->waitIdle(2000) && queue.empty(),
           "named groups must work across layout boundaries without emitting programmatic events");
@@ -2407,12 +2500,13 @@ int main(int argc, char** argv) {
         checkZeroIntervalChart();
         checkLiveCharts(argv[6]);
         checkEventsHistory(argv[7]);
-        checkPaletteControls();
+        checkPaletteControls((std::filesystem::path(argv[1]).parent_path() / "imageplugins").string());
         checkDesktopControls();
         checkProjectActions();
         checkLegacyProjectActions();
         checkDashboardControls();
-        checkCanvasDrawing();
+        checkImageUpdates(argv[1]);
+        checkCanvasDrawing(argv[1]);
         checkApplicationLogic();
         checkDiskAnalyser(std::filesystem::path(argv[3]).parent_path(), argv[1]);
         checkEmbeddedEvents(std::filesystem::path(argv[3]).parent_path());

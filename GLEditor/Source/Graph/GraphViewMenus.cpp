@@ -10,6 +10,8 @@
 #include "Panels/MyScriptPanel.hpp"
 
 #include <FlowGraph/Intellisense.hpp>
+#include <FlowGraph/Compiler.hpp>
+#include <FlowGraph/SharedTypes/Geometry.hpp>
 #include <FlowGraph/Vm.hpp>
 #include <GLWidgets/Widgets/ColorPicker.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
@@ -332,6 +334,54 @@ void GraphView::contextMenu(glw::Point at) {
             const fg::CompiledNode& cn = node->compiled();
             const int index = cn.findPinIndex(pin->name, pin->dir);
             const bool linked = index >= 0 && cn.pins[std::size_t(index)].connected;
+            if (end.kind == fg::PinKind::Data && index >= 0 && cn.def) {
+                const auto& p = cn.pins[index];
+                const auto group = std::ranges::find_if(cn.splits, [&](const auto& split) {
+                    return split.dir == p.dir && p.ordinal >= split.first && p.ordinal < split.first + split.count;
+                });
+                if (group != cn.splits.end()) {
+                    const auto& list = p.dir == fg::PinDir::In ? cn.dataIn : cn.dataOut;
+                    const auto& parent = cn.pins[list[group->parent]];
+                    bool canJoin = true;
+                    std::vector<fg::Value> fields;
+                    std::vector<std::string> keys;
+                    for (int i = 0; i < group->count; ++i) {
+                        const auto& field = cn.pins[list[group->first + i]];
+                        canJoin &= !field.connected;
+                        fields.push_back(field.def);
+                        keys.push_back(field.name);
+                    }
+                    fg::Value value;
+                    if (canJoin && p.dir == fg::PinDir::In) {
+                        try {
+                            value = fg::combinePinFields(registry(), parent.type, fields.data());
+                            if (value.isObject()) value = fg::Value(value.toString());
+                        } catch (const fg::ScriptError&) { canJoin = false; }
+                    }
+                    items.push_back({.text = tr("Recombine Pin"),
+                        .onTriggered = [this, id, name = parent.name, dir = p.dir, keys, value] {
+                            doc_.edit(words(tr("Recombine Pin")), [&](fg::Script& script) {
+                                auto* g = script.findGraph(graph_);
+                                if (auto* n = g ? g->findNode(id) : nullptr) {
+                                    n->props.erase(fg::splitProperty(dir, name));
+                                    if (dir == fg::PinDir::In) {
+                                        n->defaults[name] = value;
+                                        for (const auto& key : keys) n->defaults.erase(key);
+                                    }
+                                }
+                            });
+                        }, .enabled = canJoin});
+                } else if (!p.byRef && !p.wildcard && fg::canSplitPin(p.type) && !cn.def->dynamicPins &&
+                           (cn.op == fg::NodeOp::Native || cn.op == fg::NodeOp::Event)) {
+                    items.push_back({.text = tr("Split Pin"), .onTriggered = [this, end] {
+                        doc_.edit(words(tr("Split Pin")), [&](fg::Script& script) {
+                            auto* g = script.findGraph(graph_);
+                            if (auto* n = g ? g->findNode(end.node) : nullptr)
+                                n->props[fg::splitProperty(end.dir, end.pin)] = "1";
+                        });
+                    }, .enabled = !linked});
+                }
+            }
             if (end.kind == fg::PinKind::Data) {
                 const auto rect = itemRect(*node);
                 const float x = end.dir == fg::PinDir::In ? rect.x - 200 : rect.right() + 40;
@@ -495,10 +545,12 @@ void GraphView::editValue(NodeView& node, const NodeView::ValueHit& hit) {
     }
     case NodeView::ValueHit::Kind::Color: {
         const auto& theme = context()->theme;
+        const auto comma = hit.text.find(',');
+        const auto suffix = hit.type && hit.type->name == "Pen" && comma != std::string::npos ? hit.text.substr(comma) : std::string{};
         glw::showColorPicker(*this, pinSwatch(hit.text, theme).value_or(theme.palette.accent),
-            [this, weak = std::weak_ptr(pickerLifetime_), id = node.id(), pin = hit.pin](glw::Color color) {
-                if (!weak.expired()) edits_.setPinValue(id, pin, fg::Value(glw::colorHex(color)), words(tr("Edit value")));
-            });
+            [this, weak = std::weak_ptr(pickerLifetime_), id = node.id(), pin = hit.pin, suffix](glw::Color color) {
+                if (!weak.expired()) edits_.setPinValue(id, pin, fg::Value(glw::colorHex(color, color.a < 1.f) + suffix), words(tr("Edit value")));
+            }, fg::hasGeometryLiteral(hit.type));
         return;
     }
     case NodeView::ValueHit::Kind::Line: {
@@ -553,7 +605,12 @@ void GraphView::finishValue(bool take) {
     if (NodeView* edited = nodeView(editNode_))
         edited->setValuePreview({}, std::nullopt);
     if (take && typed != editText_) {
-        if (const auto value = parseValue(editType_, typed))
+        if (fg::hasGeometryLiteral(editType_)) {
+            try {
+                const auto parsed = fg::geometryLiteral(registry(), editType_, typed);
+                edits_.setPinValue(editNode_, editPin_, parsed.isNull() ? fg::Value{} : fg::Value(parsed.toString()), words(tr("Edit value")));
+            } catch (const fg::ScriptError& e) { tell(e.what()); }
+        } else if (const auto value = parseValue(editType_, typed))
             edits_.setPinValue(editNode_, editPin_, *value, words(tr("Edit value")));
     }
     editNode_ = 0;

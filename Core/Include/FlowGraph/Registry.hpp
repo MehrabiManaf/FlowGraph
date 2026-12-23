@@ -80,6 +80,10 @@ public:
     // Register a free function / lambda as a callable node. Id convention: "Category.Name".
     template <class F>
     FunctionDesc& addFunction(const std::string& id, F fn, std::vector<std::string> paramNames = {});
+    // Add a provider-owned method to an existing class. The first parameter
+    // must be a reference to the target. Const controls pin access, not purity.
+    template<class F>
+    FunctionDesc& addExtension(const std::string& name, F fn, std::vector<std::string> paramNames = {});
     // Declare an event the host will raise: addEvent("Tick", {{"DeltaTime", "float"}}). Only the application declares events (it
     // raises them): a plugin that tries is refused (std::logic_error while Runtime::loadPlugin registers it).
     EventDesc& addEvent(const std::string& name, std::vector<std::pair<std::string, std::string>> params = {});

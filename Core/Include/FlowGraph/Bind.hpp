@@ -413,6 +413,22 @@ FunctionDesc& Registry::addFunction(const std::string& id, F fn, std::vector<std
     return fd;
 }
 
+template<class F>
+FunctionDesc& Registry::addExtension(const std::string& name, F fn, std::vector<std::string> paramNames) {
+    using First = std::tuple_element_t<0, typename detail::FnTraits<F>::Args>;
+    static_assert(std::is_lvalue_reference_v<First>, "Extension target must be T& or const T&");
+    const auto* owner = detail::classTypeOf<detail::Bare<First>>(*this);
+    if (owner->kind != TypeKind::Class) throw std::logic_error("Expected a registered class target");
+    auto& fd = createFunction(source() + "." + owner->name + "." + name);
+    fd.title = name;
+    fd.category = source() + "|" + owner->name;
+    fd.owner = owner;
+    fd.isConst = std::is_const_v<std::remove_reference_t<First>>;
+    detail::bindCallable(*this, fd, std::move(fn), paramNames, true);
+    markDirty();
+    return fd;
+}
+
 template <class T> Value Registry::wrap(std::shared_ptr<T> sp) const {
     if (!sp) return Value();
     using B = std::remove_cv_t<T>;

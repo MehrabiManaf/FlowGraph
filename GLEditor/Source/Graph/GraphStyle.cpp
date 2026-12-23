@@ -7,6 +7,7 @@
 #include <FlowGraph/Encoding.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/ColorPicker.hpp>
+#include <FlowGraph/SharedTypes/Geometry.hpp>
 
 #include <charconv>
 #include <cstdio>
@@ -15,8 +16,9 @@
 namespace fged::gl {
 
 std::optional<glw::Color> pinSwatch(std::string_view value, const glw::Theme& theme) {
+    value = value.substr(0, value.find(','));
     constexpr std::string_view prefix = "theme:";
-    if (!value.starts_with(prefix)) return glw::colorFromHex(value);
+    if (!value.starts_with(prefix)) return glw::colorFromHex(value, true);
     value.remove_prefix(prefix.size());
     std::size_t index = 0;
     const auto end = value.data() + value.size();
@@ -126,6 +128,7 @@ std::string defaultText(const fg::CompiledPin& pin) {
         std::snprintf(buffer, sizeof buffer, "%.10g", pin.def.toFloat());
         return buffer;
     }
+    case fg::TypeKind::Class: return fg::hasGeometryLiteral(pin.type) && !pin.def.isNull() ? pin.def.toString() : std::string{};
     case fg::TypeKind::String: return pin.def.isString() ? pin.def.str() : std::string();
     case fg::TypeKind::Enum: return enumValueText(pin.type, pin.def.toInt());
     case fg::TypeKind::Bytes: return pin.def.isBytes() ? fg::hexEncode(pin.def.bytesView(), true) : std::string();
@@ -202,6 +205,11 @@ std::optional<fg::Value> parseValue(const fg::TypeDesc* type, const std::string&
         if (validFloat(t, value)) return fg::Value(value);
         return {};
     }
+    case fg::TypeKind::Class:
+        if (type->name != "Color") return {};
+        if (t.empty()) return fg::Value(std::string{});
+        try { return fg::Value(fg::Color::parse(t).text()); }
+        catch (const fg::ScriptError&) { return {}; }
     case fg::TypeKind::String: return fg::Value(text);
     case fg::TypeKind::Bytes: {
         std::string data;

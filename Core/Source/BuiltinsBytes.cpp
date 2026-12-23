@@ -3,7 +3,6 @@
 // The Bytes nodes: raw data (the content of a file, a BLOB, a network message), not text. A bytes value is one shared buffer -
 // cheap to pass along, whatever its size; To Array / Make Bytes turn it into an array<byte> and back, for the array nodes.
 #include <FlowGraph/Encoding.hpp>
-#include <FlowGraph/Image.hpp>
 #include <FlowGraph/Registry.hpp>
 #include <FlowGraph/Vm.hpp>
 
@@ -52,27 +51,7 @@ void decodeNode(Registry& r, const char* id, const char* title, const char* keyw
 
 } // namespace
 
-std::string Image::format() const {
-    const auto data = encoded_.view();
-    if (data.starts_with("\x89PNG\r\n\x1a\n")) return "PNG";
-    if (data.starts_with("\xff\xd8\xff")) return "JPEG";
-    if (data.starts_with("GIF87a") || data.starts_with("GIF89a")) return "GIF";
-    if (data.starts_with("RIFF") && data.size() >= 12 && data.substr(8, 4) == "WEBP") return "WebP";
-    if (data.starts_with("BM")) return "BMP";
-    if (data.substr(0, 4096).find("<svg") != std::string_view::npos) return "SVG";
-    return {};
-}
-
 void registerBytesNodes(Registry& r) {
-    r.registerClass<Image>("Image", "Media")
-        .doc("An encoded image shared between scripts, plugins and views.")
-        .toString([](const Image& image) { return "Image (" + std::to_string(image.bytes().size()) + " bytes)"; })
-        .method("Get Bytes", &Image::bytes).describe("Returns the original encoded bytes without copying the buffer.")
-        .method("Get Format", &Image::format).describe("A format hint from the file header. Empty for unknown formats.")
-        .method("Get Byte Count", [](const Image& image) { return static_cast<int64_t>(image.bytes().size()); });
-    r.addFunction("Image.From Bytes", [](Bytes data) { return std::make_shared<Image>(std::move(data)); }, {"Bytes"})
-        .makePure().withResultName("Image").withKeywords("picture encoded image file")
-        .withDoc("Wraps encoded file data as an Image. This does not decode or validate the file.");
     r.addFunction("Bytes.Length", [](const Bytes& b) { return static_cast<int64_t>(b.size()); }, {"Bytes"})
         .makePure().withResultName("Length").withKeywords("size count bytes")
         .withDoc("The number of bytes.");

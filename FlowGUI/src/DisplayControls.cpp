@@ -2,9 +2,9 @@
 #include "ControlSupport.hpp"
 #include "FormLayoutView.hpp"
 #include <GLWidgets/Widgets/StatusBar.hpp>
-#include "FileIo.hpp"
+#include <mutex>
 #include <FlowGraph/Encoding.hpp>
-#include <FlowGraph/Image.hpp>
+#include <FlowGraph/SharedTypes/Image.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/ImageView.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
@@ -25,20 +25,63 @@ public:
         setPosition(position("imageX"), position("imageY"));
         std::string bytes;
         if (const auto& data = settings["image"]["data"]; data.isString() && fg::base64Decode(data.asString(), bytes))
-            display(std::make_shared<fg::Image>(fg::Bytes(std::move(bytes))));
+            setImage(bytes);
     }
-    bool display(std::shared_ptr<fg::Image> image) {
-        if (!image || !setImage(image->bytes().view())) return false;
-        image_ = std::move(image);
-        return true;
+    void display(std::shared_ptr<fg::Image> image) {
+        if (!image) {
+            image_.reset();
+            clear();
+            return;
+        }
+        if (image_ && image_->width() == image->width() && image_->height() == image->height() &&
+            image_->format() == image->format() && image_->alphaMode() == image->alphaMode()) {
+            const auto& old = image_->planes().front();
+            const auto& next = image->planes().front();
+            if (old.storage.data() == next.storage.data() && old.offset == next.offset && old.stride == next.stride) return;
+        }
+        const auto pixels = image->pixels(fg::PixelFormat::RGBA8, fg::AlphaMode::Premultiplied);
+        if (setPixels({image->width(), image->height()}, {pixels.data(), pixels.size()}))
+            image_ = std::move(image);
     }
-    std::shared_ptr<fg::Image> image() const { return image_; }
-    void clearImage() {
-        image_.reset();
-        clear();
+    std::shared_ptr<fg::Image> image() const {
+        // Embedded resources already have a raster. Materialize a shared
+        // snapshot only if the graph asks for it (SVG may be supersampled).
+        if (!image_ && !imageSize().empty()) {
+            const auto size = imageSize();
+            image_ = fg::Image::create(size.width, size.height, fg::PixelFormat::RGBA8,
+                                       {sourcePixels()}, fg::AlphaMode::Premultiplied);
+        }
+        return image_ ? image_->snapshot() : nullptr;
     }
 
 private:
+    fg::Bytes sourcePixels() const {
+        const auto src = picture().rasterSize(), dst = imageSize();
+        const auto data = picture().pixels();
+        if (src.width == dst.width && src.height == dst.height)
+            return fg::Bytes(data.data(), data.size_bytes());
+
+        // Only small SVGs are supersampled. Average in premultiplied space
+        // to preserve translucent edges at the original logical resolution.
+        std::string pixels(std::size_t(dst.width) * dst.height * 4, '\0');
+        auto* out = pixels.data();
+        for (int y = 0; y < dst.height; ++y) {
+            const int top = y * src.height / dst.height, bottom = (y + 1) * src.height / dst.height;
+            for (int x = 0; x < dst.width; ++x) {
+                const int left = x * src.width / dst.width, right = (x + 1) * src.width / dst.width;
+                const int count = (bottom - top) * (right - left);
+                int sum[4]{};
+                for (int j = top; j < bottom; ++j)
+                    for (int i = left; i < right; ++i) {
+                        const auto pixel = data[j * src.width + i];
+                        for (int c = 0; c < 4; ++c) sum[c] += (pixel >> (8 * c)) & 255;
+                    }
+                for (int channel : sum) *out++ = char((channel + count / 2) / count);
+            }
+        }
+        return fg::Bytes(std::move(pixels));
+    }
+
     void paint(glw::PaintContext& context) override {
         if (!designer_ || !imageSize().empty()) return ImageView::paint(context);
         auto& p = context.painter;
@@ -53,37 +96,55 @@ private:
         p.drawLine({c.x - 17, c.y + 8}, {c.x - 6, c.y - 4}, 2, palette.mutedText);
         p.drawLine({c.x - 6, c.y - 4}, {c.x + 6, c.y + 8}, 2, palette.mutedText);
     }
-    std::shared_ptr<fg::Image> image_;
+    mutable std::shared_ptr<fg::Image> image_;
     bool designer_;
 };
 
-using ImageTarget = TypedControlReference<FormImage>;
+struct ImageTarget final : ControlReference {
+    using ControlReference::ControlReference;
+    void setImage(std::shared_ptr<fg::Image> image) {
+        if (!image) throw fg::ScriptError("Set Image needs an image.");
+        const auto w = image->width(), h = image->height();
+        if (w > 8192 || h > 8192 || w * h > 32 * 1024 * 1024)
+            throw fg::ScriptError("Image View supports up to 8192 pixels per side and 33554432 pixels total.");
+        submit(image->snapshot());
+    }
+    void clearImage() { submit({}); }
 
-std::future<bool> showImage(ImageTarget& target, std::shared_ptr<fg::Image> image) {
-    return Commands<FormImage>::invokeOnUi<bool>(target, [image = std::move(image)](FormImage& view) {
-        return view.display(image);
-    });
-}
-
-std::future<bool> showBytes(ImageTarget& target, fg::Bytes bytes) {
-    return showImage(target, std::make_shared<fg::Image>(std::move(bytes)));
-}
-
-std::future<bool> loadImage(ImageTarget& target, std::string path) {
-    // Read on the script thread. Only the widget update needs the UI thread.
-    std::ifstream input(fg::file::path(path), std::ios::binary | std::ios::ate);
-    const auto length = input.tellg();
-    const auto failed = [] {
-        std::promise<bool> result;
-        result.set_value(false);
-        return result.get_future();
+    // A read ends the current batch. A later event cannot replace the image
+    // that this read is about to observe, even if the UI hasn't run yet.
+    template<class Result>
+    auto read(Result (*query)(const FormImage&)) const {
+        pending_.reset();
+        return Commands<FormImage, ImageTarget>::invokeOnUi<Result>(*this, query);
+    }
+private:
+    struct Pending {
+        std::mutex mutex;
+        std::shared_ptr<fg::Image> image; // null means Clear Image
+        bool posted = false;
     };
-    if (length <= 0 || length > 32 * 1024 * 1024) return failed();
-    std::string bytes(static_cast<std::size_t>(length), '\0');
-    input.seekg(0);
-    if (!input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))) return failed();
-    return showBytes(target, fg::Bytes(std::move(bytes)));
-}
+    mutable std::shared_ptr<Pending> pending_;
+
+    void submit(std::shared_ptr<fg::Image> image) {
+        if (!pending_) pending_ = std::make_shared<Pending>();
+        {
+            std::lock_guard lock(pending_->mutex);
+            pending_->image.swap(image);
+            if (pending_->posted) return;
+            pending_->posted = true;
+        }
+        update<FormImage>([slot = pending_](FormImage& view) {
+            std::shared_ptr<fg::Image> next;
+            {
+                std::lock_guard lock(slot->mutex);
+                next = std::move(slot->image);
+                slot->posted = false;
+            }
+            view.display(std::move(next));
+        });
+    }
+};
 
 class Spacer final : public glw::Widget {
 public:
@@ -107,7 +168,6 @@ private:
             p.drawLine(at(d * reach, 0), at(d * (reach - 4), 4), 1, colors.mutedText);
         }
     }
-    std::shared_ptr<fg::Image> image_;
     bool designer_;
 };
 
@@ -213,15 +273,22 @@ ControlType imageType() {
         .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<FormImage>(item, !fire); },
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             if (!id.empty()) return;
-            Commands<FormImage> commands{reg, id, widget, dispatch, "FormImage"};
-            commands.methods->method("Load Image", loadImage, {"Path"}).describe("Loads a PNG, JPEG or SVG file and returns whether it succeeded.");
-            commands.methods->method("Set Image", showImage, {"Image"}).describe("Displays an Image from Core and returns whether decoding succeeded.");
-            commands.read("Get Image", {}, +[](const FormImage& view) { return view.image(); });
-            commands.methods->method("Set Image Bytes", showBytes, {"Bytes"}).describe("Decodes PNG, JPEG or SVG bytes. An invalid image keeps the previous picture.");
-            commands.add("Clear Image", {}, +[](FormImage& view) { view.clearImage(); });
-            commands.read("Has Image", {}, +[](const FormImage& view) { return !view.imageSize().empty(); });
-            commands.read("Get Image Width", {}, +[](const FormImage& view) { return std::int64_t(view.imageSize().width); });
-            commands.read("Get Image Height", {}, +[](const FormImage& view) { return std::int64_t(view.imageSize().height); });
+            Commands<FormImage, ImageTarget> commands{reg, id, widget, dispatch, "FormImage"};
+            commands.methods->method("Set Image", &ImageTarget::setImage, {"Image"})
+                .describe("Queue a decoded image without waiting for display. Only the newest pending image is shown.");
+            commands.methods->method("Clear Image", &ImageTarget::clearImage);
+            commands.methods->method("Get Image", [](const ImageTarget& target) {
+                return target.read(+[](const FormImage& view) { return view.image(); });
+            });
+            commands.methods->method("Has Image", [](const ImageTarget& target) {
+                return target.read(+[](const FormImage& view) { return !view.imageSize().empty(); });
+            });
+            commands.add("Set Fit", {"Fit"}, +[](FormImage& view, std::int64_t fit) {
+                if (fit >= 0 && fit <= 3) view.setFit(static_cast<glw::ImageView::Fit>(fit));
+            });
+            commands.add("Set Alignment", {"Horizontal", "Vertical"}, +[](FormImage& view, double x, double y) {
+                view.setPosition(float(x), float(y));
+            });
         },
         .properties = {{"fit", "Image fit", 0, {"Fit", "Cover", "Stretch", "Original size"}},
                        {"imageX", "Image horizontal alignment", 1, {"Start", "Center", "End"}, 0, 0, true},

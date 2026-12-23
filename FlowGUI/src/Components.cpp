@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlSupport.hpp"
-#include "DrawingCommands.hpp"
+#include <FlowGraph/SharedTypes/Drawing.hpp>
+#include <array>
+#include <atomic>
+#include <numbers>
 #include <GLWidgets/Widgets/ImageView.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Canvas.hpp>
@@ -41,24 +44,7 @@ public:
         setMinimumSize({120, 100});
         setStretch(1);
         setGridVisible(ControlSettings(item)["grid"].asBool());
-        setOnContextRequested([this](glw::Point point) { emit(fire_, "Context Requested", {double(point.x), double(point.y)}); });
-    }
-    void draw(std::string key, fg::Drawing::Shape shape) {
-        if (drawing_.set(std::move(key), std::move(shape))) invalidatePaint();
-    }
-    void remove(const std::string& key) {
-        if (drawing_.remove(key)) invalidatePaint();
-    }
-    void clear() {
-        if (!drawing_.clear()) return;
-        pictures_.clear();
-        invalidatePaint();
-    }
-    std::int64_t count() const { return drawing_.count(); }
-    std::shared_ptr<fg::Drawing> snapshot() const {
-        auto drawing = std::make_shared<fg::Drawing>(drawing_);
-        if (const auto* ui = context()) drawing->setExportAccent(rgbText(ui->theme.palette.accent));
-        return drawing;
+        setOnContextRequested([this](glw::Point point) { emit(fire_, "Context Requested", {fg::pointText({point.x, point.y})}); });
     }
     void setDrawing(fg::Drawing drawing) {
         if (drawing_.sharesStorageWith(drawing)) return;
@@ -70,33 +56,63 @@ private:
         if (event.type == glw::MouseEventType::Press && event.button == glw::platform::MouseButton::Left) {
             const auto at = toCanvas(event.position);
             event.handled = true;
-            emit(fire_, "Pressed", {double(at.x), double(at.y)});
+            emit(fire_, "Pressed", {fg::pointText({at.x, at.y})});
         } else Canvas::onMouse(event);
     }
     void onRootChanged() override {
         Canvas::onRootChanged();
         for (auto& [image, cached] : pictures_) cached.picture.releaseTexture();
     }
+    static glw::Color ink(fg::Color c) {
+        return {c.red / 255.f, c.green / 255.f, c.blue / 255.f, c.alpha / 255.f};
+    }
+    void paintImage(glw::PaintContext& context, const std::shared_ptr<const fg::Image>& image, glw::Rect rect) {
+        auto [it, added] = pictures_.try_emplace(image);
+        auto& cached = it->second;
+        if (added) {
+            const auto pixels = image->pixels(fg::PixelFormat::RGBA8, fg::AlphaMode::Premultiplied);
+            cached.picture.setPixels({image->width(), image->height()}, {pixels.data(), pixels.size()});
+        }
+        cached.used = true;
+        cached.picture.draw(context, rect);
+    }
     void paintUnderItems(glw::PaintContext& context) override {
-        using Kind = fg::Drawing::Shape::Kind;
+        using Drawing = fg::Drawing;
+        auto& p = context.painter;
+        if (const auto& base = drawing_.background())
+            paintImage(context, base, {0, 0, float(base->width()), float(base->height())});
         for (const auto& entry : drawing_.entries()) {
-            const auto& s = entry.shape;
-            if (s.kind == Kind::Image) {
-                auto [it, added] = pictures_.try_emplace(s.image);
-                auto& cached = it->second;
-                if (added) cached.picture.load(s.image->bytes().view());
-                cached.used = true;
-                cached.picture.draw(context, {s.x, s.y, s.a, s.b});
-                continue;
-            }
-            auto ink = context.ui.theme.palette.accent;
-            if (s.rgb) {
-                const auto value = *s.rgb;
-                ink = {((value >> 16) & 255) / 255.f, ((value >> 8) & 255) / 255.f, (value & 255) / 255.f};
-            }
-            if (s.kind == Kind::Rectangle) context.painter.fillRect({s.x, s.y, s.a, s.b}, ink);
-            else if (s.kind == Kind::Circle) context.painter.fillCircle({s.x, s.y}, s.a, ink);
-            else context.painter.drawLine({s.x, s.y}, {s.a, s.b}, 2, ink);
+            std::visit([&](const auto& s) {
+                using T = std::decay_t<decltype(s)>;
+                if constexpr (std::is_same_v<T, Drawing::Picture>)
+                    paintImage(context, s.image, {s.x, s.y, s.width, s.height});
+                else if constexpr (std::is_same_v<T, Drawing::Line>)
+                    p.drawLine({s.x1, s.y1}, {s.x2, s.y2}, s.pen.width, ink(s.pen.color));
+                else if constexpr (std::is_same_v<T, Drawing::Box>) {
+                    const glw::Rect box{s.x, s.y, s.width, s.height};
+                    p.fillRoundedRect(box, s.radius, ink(s.fill.color));
+                    if (s.border.width > 0) p.strokeRoundedRect(box, s.radius, s.border.width, ink(s.border.color));
+                } else if constexpr (std::is_same_v<T, Drawing::Path>) {
+                    std::vector<glw::Point> points;
+                    points.reserve(s.points.size());
+                    for (const auto& pt : s.points) points.push_back({float(pt.x), float(pt.y)});
+                    if (s.closed) {
+                        p.fillConvexPolygon(points, ink(s.fill.color));
+                        if (s.pen.width > 0) p.drawPolygon(points, s.pen.width, ink(s.pen.color));
+                    } else p.drawPolyline(points, s.pen.width, ink(s.pen.color));
+                } else if (s.rx == s.ry) {
+                    p.fillCircle({s.x, s.y}, s.rx, ink(s.fill.color));
+                    if (s.border.width > 0) p.strokeCircle({s.x, s.y}, s.rx, s.border.width, ink(s.border.color));
+                } else {
+                    std::array<glw::Point, 96> points;
+                    for (std::size_t i = 0; i < points.size(); ++i) {
+                        const auto angle = 2 * std::numbers::pi_v<float> * float(i) / float(points.size());
+                        points[i] = {s.x + s.rx * std::cos(angle), s.y + s.ry * std::sin(angle)};
+                    }
+                    p.fillConvexPolygon(points, ink(s.fill.color));
+                    if (s.border.width > 0) p.drawPolygon(points, s.border.width, ink(s.border.color));
+                }
+            }, entry.shape);
         }
         for (auto it = pictures_.begin(); it != pictures_.end();) {
             if (!it->second.used) it = pictures_.erase(it);
@@ -111,36 +127,43 @@ private:
     fg::Drawing drawing_;
     std::map<std::shared_ptr<const fg::Image>, CachedPicture> pictures_;
 };
+
+// Script commands accumulate on the worker. One UI callback pulls the latest
+// scene, so a burst of edits neither copies each intermediate scene nor draws it.
+class CanvasTarget final : public ControlReference, public fg::Painter, public std::enable_shared_from_this<CanvasTarget> {
+public:
+    using ControlReference::ControlReference;
+    void background(std::shared_ptr<fg::Image> image) { setBackground(image ? image->snapshot() : nullptr); }
+private:
+    std::atomic<bool> posted_ = false;
+    void changed() override {
+        if (posted_.exchange(true)) return;
+        update<DrawingCanvas>([weak = weak_from_this()](DrawingCanvas& view) {
+            if (auto target = weak.lock()) {
+                target->posted_.store(false);
+                view.setDrawing(target->snapshot());
+            }
+        });
+    }
+};
 }
 
 ControlType canvasType() {
-    using Target = TypedControlReference<DrawingCanvas>;
-    return {.type = "Canvas", .events = {{"Pressed", {{"X", "float"}, {"Y", "float"}}},
-                                        {"Context Requested", {{"X", "float"}, {"Y", "float"}}}},
+    return {.type = "Canvas", .events = {{"Pressed", {{"Position", "Point2D"}}},
+                                        {"Context Requested", {{"Position", "Point2D"}}}},
         .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<DrawingCanvas>(item, std::move(fire)); },
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             if (!id.empty()) return;
-            Commands<DrawingCanvas> cmd{reg, id, widget, dispatch, "FormCanvas"};
-            fg::bindDrawingCommands(*cmd.methods, [](Target& target, std::string key, fg::Drawing::Shape shape) {
-                target.update<DrawingCanvas>([key = std::move(key), shape = std::move(shape)](DrawingCanvas& view) mutable {
-                    view.draw(std::move(key), std::move(shape));
-                });
-            });
-            cmd.validated("Set Drawing", {"Drawing"}, +[](std::shared_ptr<fg::Drawing> drawing) {
-                if (!drawing) throw fg::ScriptError("Set Drawing needs a drawing.");
-                return *drawing;
-            }, +[](DrawingCanvas& view, fg::Drawing drawing) { view.setDrawing(std::move(drawing)); });
-            cmd.read("Get Drawing", {}, +[](const DrawingCanvas& view) { return view.snapshot(); },
-                     "Capture the shapes in canvas coordinates without the grid, pan or zoom.");
-            cmd.add("Remove Shape", {"Key"}, +[](DrawingCanvas& view, std::string key) { view.remove(key); });
-            cmd.add("Clear", {}, +[](DrawingCanvas& view) { view.clear(); });
+            Commands<DrawingCanvas, CanvasTarget> cmd{reg, id, widget, dispatch, "FormCanvas"};
+            cmd.methods->base<fg::Painter>()
+                .method("Set Background Image", &CanvasTarget::background, {"Image"})
+                .method("Clear Background", [](CanvasTarget& canvas) { canvas.background({}); });
             cmd.add("Set Zoom", {"Zoom"}, +[](DrawingCanvas& view, double zoom) { if (std::isfinite(zoom) && zoom > 0) view.setZoom(float(zoom)); });
             cmd.add("Reset View", {}, +[](DrawingCanvas& view) { view.setZoom(1); view.setOrigin({}); });
             cmd.read("Get Zoom", {}, +[](const DrawingCanvas& view) { return double(view.zoom()); });
-            cmd.read("Get Shape Count", {}, +[](const DrawingCanvas& view) { return view.count(); });
         },
         .properties = {{"grid", "Grid", true}},
-        .targetType = "FormCanvas", .targetLabel = "Canvas", .target = makeTarget<Target>};
+        .targetType = "FormCanvas", .targetLabel = "Canvas", .target = makeTarget<CanvasTarget>};
 }
 } // namespace controls
 } // namespace flowgui

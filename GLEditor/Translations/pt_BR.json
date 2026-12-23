@@ -981,6 +981,8 @@
       "Promote to Variable",
       "Converter em variável"
     ],
+    "Split Pin": ["Split Pin", "Dividir pino"],
+    "Recombine Pin": ["Recombine Pin", "Recombinar pino"],
     "Break All Links": [
       "Break All Links",
       "Desfazer todas as ligações"

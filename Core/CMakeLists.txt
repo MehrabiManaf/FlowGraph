@@ -17,6 +17,7 @@ add_library(FlowGraphCore ${FG_LIB_TYPE}
     Source/Builtins.cpp
     Source/BuiltinsTime.cpp
     Source/BuiltinsBytes.cpp
+    Source/Image.cpp
     Source/Drawing.cpp
     Source/BuiltinsStructs.cpp
     Source/Encoding.cpp

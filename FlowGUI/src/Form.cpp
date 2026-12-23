@@ -561,10 +561,6 @@ fg::Script readFormLogic(const fg::Json& json) {
                 for (auto& link : graph.connections)
                     if (link.toNode == node.id && link.toPin == "Path") link.toPin = "Form";
             }
-            if (node.def == "m:FormImage.Set Image" && (node.defaults.contains("Bytes") ||
-                std::ranges::any_of(graph.connections, [&](const auto& link) {
-                    return link.toNode == node.id && link.toPin == "Bytes";
-                }))) node.def = "m:FormImage.Set Image Bytes";
             constexpr std::string_view search = "m:FormSearchField.";
             if (node.def.starts_with(search)) node.def.replace(0, search.size(), "m:FormLineEdit.");
             if (node.def == "m:FormStackedWidget.Set Active Page") node.def = "m:FormTabView.Set Active Tab";

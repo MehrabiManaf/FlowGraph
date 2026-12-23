@@ -120,11 +120,11 @@
             "inputs": [
               {
                 "name": "actual",
-                "type": "array<ChartPoint>"
+                "type": "array<Point2D>"
               },
               {
                 "name": "target",
-                "type": "array<ChartPoint>"
+                "type": "array<Point2D>"
               }
             ]
           },

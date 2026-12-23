@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlSupport.hpp"
+#include <FlowGraph/SharedTypes/Geometry.hpp>
 #include <GLWidgets/Paint/Painter.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/Label.hpp>
@@ -15,11 +16,11 @@
 namespace flowgui::controls {
 std::optional<glw::Color> parseColor(std::string_view text) {
     if (text.empty()) return {};
-    if (auto color = glw::colorFromHex(text)) return color;
-    throw fg::ScriptError("Use a color in #RRGGBB format.");
+    if (auto color = glw::colorFromHex(text, true)) return color;
+    throw fg::ScriptError("Use #RRGGBB or #RRGGBBAA.");
 }
 
-std::string rgbText(const glw::Color& color) { return glw::colorHex(color); }
+std::string rgbText(const glw::Color& color) { return glw::colorHex(color, color.a < 1.f); }
 
 namespace {
 using Int = std::int64_t;
@@ -162,11 +163,12 @@ ControlType timeEditType() { return temporalType<false>(); }
 
 ControlType colorPickerType() {
     using View = glw::ColorPicker;
-    return {.type = "ColorPicker", .events = {{"Color Changed", {{"Color", "string"}}}},
+    return {.type = "ColorPicker", .events = {{"Color Changed", {{"Color", "Color"}}}},
         .create = [](const FormItem& item, FormEvent fire) {
             const ControlSettings settings(item);
             auto picker = std::make_unique<View>(View::Props{
                 .color = parseColor(settings["color"].asString()).value_or(glw::Color{}),
+                .alpha = true,
                 .showHex = settings["showHex"].asBool(),
                 .onChanged = [fire](glw::Color color) { emit(fire, "Color Changed", {rgbText(color)}); }
             });
@@ -177,11 +179,10 @@ ControlType colorPickerType() {
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             if (!id.empty()) return;
             Commands<View> cmd{reg, id, widget, dispatch, "FormColorPicker"};
-            cmd.validated("Set Color", {"Color"}, +[](std::string text) {
-                if (text.empty()) throw fg::ScriptError("Use a color in #RRGGBB format.");
-                return *parseColor(text);
+            cmd.validated("Set Color", {"Color"}, +[](fg::Color color) {
+                return *parseColor(color.text());
             }, +[](View& picker, glw::Color color) { picker.setColor(color); });
-            cmd.read("Get Color", {}, +[](const View& picker) { return rgbText(picker.color()); });
+            cmd.read("Get Color", {}, +[](const View& picker) { return fg::Color::parse(rgbText(picker.color())); });
             cmd.add("Set Enabled", {"Enabled"}, +[](View& picker, bool enabled) { picker.setEnabled(enabled); });
         },
         .properties = {{"color", "Color", "#4080D0"}, {"showHex", "Show hex code", true}, {"enabled", "Enabled", true}, {"tooltip", "Tooltip", ""}},

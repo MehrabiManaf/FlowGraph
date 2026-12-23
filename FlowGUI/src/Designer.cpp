@@ -781,7 +781,7 @@ private:
 // Keep the literal editor for automatic colors and palette references.
 class PropertySwatch final : public glw::ColorPicker {
 public:
-    explicit PropertySwatch(std::string value) : ColorPicker(Props{.showHex = false}), value_(std::move(value)) {
+    explicit PropertySwatch(std::string value) : ColorPicker(Props{.alpha = true, .showHex = false}), value_(std::move(value)) {
         setFixedWidth(32);
         setToolTip(tr("Color Picker"));
     }
@@ -2385,7 +2385,7 @@ private:
                 editor->setToolTip(tr("Use #RRGGBB or a palette index such as theme:0. Leave empty for automatic color."));
             if (swatch) {
                 editor->setStretch(1);
-                swatch->setOnChanged([field = editor.get()](glw::Color c) { field->choose(glw::colorHex(c)); });
+                swatch->setOnChanged([field = editor.get()](glw::Color c) { field->choose(glw::colorHex(c, c.a < 1.f)); });
                 row->add(std::move(editor));
                 body.addRow(label, std::move(row));
             } else body.addRow(label, std::move(editor));

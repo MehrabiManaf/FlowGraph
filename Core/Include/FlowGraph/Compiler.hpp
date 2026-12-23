@@ -24,6 +24,12 @@ FG_CORE_EXPORT std::shared_ptr<Program> compile(const Script& script, const Regi
 FG_CORE_EXPORT std::vector<CompiledPin> buildNodePins(const Node& node, const Registry& reg, const Script* script, const Graph* graph,
                                                      const TypeScope* types = nullptr);
 
+// A split exposes the components of an unconnected value as ordinary pins.
+FG_CORE_EXPORT bool canSplitPin(const TypeDesc* type);
+FG_CORE_EXPORT std::string splitProperty(PinDir dir, const std::string& name);
+FG_CORE_EXPORT Value combinePinFields(const Registry& reg, const TypeDesc* type, const Value* fields);
+FG_CORE_EXPORT std::vector<Value> pinFields(const Registry& reg, const TypeDesc* type, const Value& value);
+
 // Raw pin definitions (static + dynamic) of a node.
 FG_CORE_EXPORT std::vector<PinDef> collectPinDefs(const Node& node, const NodeDef& def, const Registry& reg, const Script* script, const Graph* graph,
                                                   const TypeScope* types = nullptr);

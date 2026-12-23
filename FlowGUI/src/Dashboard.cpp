@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlSupport.hpp"
+#include <FlowGraph/SharedTypes/Geometry.hpp>
 #include <GLWidgets/Charts/Gauge.hpp>
 #include <GLWidgets/Charts/HeatMap.hpp>
 #include <GLWidgets/Charts/HistogramChart.hpp>
@@ -181,22 +182,29 @@ ControlType scatterType() {
             return view;
         }, [](Commands<S>& cmd) {
             seriesCommands(cmd);
-            cmd.add("Append Point", {"Series", "X", "Y"}, +[](S& view, std::string key, double x, double y) { view.ensure(key).append(x, y); });
-            cmd.add("Append Bubble", {"Series", "X", "Y", "Size"}, +[](S& view, std::string key, double x, double y, double size) {
-                view.ensure(key).append(x, y, size);
+            cmd.add("Append Point", {"Series", "Point"}, +[](S& view, std::string key, fg::Point2D point) { view.ensure(key).append(point.x, point.y); });
+            cmd.add("Append Bubble", {"Series", "Point", "Size"}, +[](S& view, std::string key, fg::Point2D point, double size) {
+                view.ensure(key).append(point.x, point.y, size);
             });
-            cmd.add("Set Points", {"Series", "Points"}, +[](S& view, std::string key, std::vector<glw::ChartPoint> points) {
-                auto& series = view.ensure(key);
+            using Data = std::pair<std::string, std::vector<glw::ChartPoint>>;
+            const auto convert = +[](std::string key, std::vector<fg::Point2D> points) {
+                Data data{std::move(key), {}};
+                data.second.reserve(points.size());
+                for (const auto& p : points) data.second.push_back({p.x, p.y});
+                return data;
+            };
+            cmd.validated("Set Points", {"Series", "Points"}, convert, +[](S& view, Data data) {
+                auto& series = view.ensure(data.first);
                 series.clear();
-                series.append(points);
+                series.append(data.second);
             });
-            cmd.add("Append Points", {"Series", "Points"}, +[](S& view, std::string key, std::vector<glw::ChartPoint> points) {
-                view.ensure(key).append(points);
+            cmd.validated("Append Points", {"Series", "Points"}, convert, +[](S& view, Data data) {
+                view.ensure(data.first).append(data.second);
             });
             cmd.read("Get Point", {"Series", "Index"}, +[](const S& view, std::string key, Int index) {
                 const auto& series = view.get(key);
                 if (index < 0 || std::size_t(index) >= series.size()) throw fg::ScriptError("Point index is out of range.");
-                return glw::ChartPoint{series.x(std::size_t(index)), series.y(std::size_t(index))};
+                return fg::Point2D{series.x(std::size_t(index)), series.y(std::size_t(index))};
             });
             cmd.add("Reset View", {}, +[](S& view) { view.resetView(); });
         }, true, true);

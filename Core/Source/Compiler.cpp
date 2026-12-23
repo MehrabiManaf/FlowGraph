@@ -318,6 +318,20 @@ struct GraphCompiler {
                                                        : (cp.dir == PinDir::In ? cn.dataIn : cn.dataOut);
                 list.push_back(static_cast<int>(p));
             }
+            if (!cn.props.empty()) {
+                for (const auto& pin : cn.pins) {
+                    if (!pin.hidden || !canSplitPin(pin.type) || !cn.props.contains(splitProperty(pin.dir, pin.name))) continue;
+                    const auto& list = pin.dir == PinDir::In ? cn.dataIn : cn.dataOut;
+                    int first = -1;
+                    const auto count = int(pin.type->isStruct() ? pin.type->fields.size() : pin.type->properties.size());
+                    const auto& field = pin.type->isStruct() ? pin.type->fields.front().name : pin.type->properties.front().name;
+                    for (int j = int(list.size()) - count; j >= 0; --j)
+                        if (cn.pins[list[j]].name == pin.name + "." + field) { first = j; break; }
+                    if (first < 0) continue;
+                    cn.splits.push_back({pin.dir, pin.ordinal, first, count});
+                    cn.fast = Intrinsic::None;
+                }
+            }
             cn.inputs.assign(cn.dataIn.size(), DataSource{});
             cn.execTarget.assign(cn.execOut.size(), -1);
             cn.execTargetPin.assign(cn.execOut.size(), -1);
@@ -338,6 +352,11 @@ struct GraphCompiler {
             CompiledNode& to = cg.nodes[static_cast<size_t>(l.to)];
             CompiledPin& fp = from.pins[static_cast<size_t>(l.fpin)];
             CompiledPin& tp = to.pins[static_cast<size_t>(l.tpin)];
+            if ((fp.hidden && from.props.contains(splitProperty(fp.dir, fp.name))) ||
+                (tp.hidden && to.props.contains(splitProperty(tp.dir, tp.name)))) {
+                diag(Severity::Error, g.name, to.id, "Recombine a split pin before connecting its parent.");
+                continue;
+            }
             if (fp.kind == PinKind::Exec) {
                 int& target = from.execTarget[static_cast<size_t>(fp.ordinal)];
                 if (target >= 0) diag(Severity::Warning, g.name, from.id, "Execution output '" + fp.name + "' is connected more than once; only the last link is used");
@@ -705,6 +724,27 @@ std::vector<PinDef> collectPinDefs(const Node& node, const NodeDef& def, const R
         for (auto& p : node.inputs) pins.push_back(dataIn(p.name, p.type, p.def));
     if (def.customOutputs)
         for (auto& p : node.outputs) pins.push_back(dataOut(p.name, p.type));
+    // Keep the original ordinals intact. Only the visible component pins are
+    // additional inputs/outputs and each is a normal, typed connection.
+    if (!node.props.empty() && (def.op == NodeOp::Native || def.op == NodeOp::Event) && !def.dynamicPins) {
+        const auto original = pins.size();
+        for (std::size_t i = 0; i < original; ++i) {
+            auto parent = pins[i];
+            if (parent.kind != PinKind::Data || parent.hidden || parent.byRef || parent.access != PinAccess::Value ||
+                !node.props.contains(splitProperty(parent.dir, parent.name))) continue;
+            const auto* t = types ? types->findType(parent.type) : reg.findType(parent.type);
+            if (!canSplitPin(t)) continue;
+            pins[i].hidden = true;
+            const auto it = node.defaults.find(parent.name);
+            auto values = pinFields(reg, t, defaultFor(reg, it == node.defaults.end() ? parent.def : it->second, t));
+            for (std::size_t f = 0; f < values.size(); ++f) {
+                const auto& name = t->isStruct() ? t->fields[f].name : t->properties[f].name;
+                const auto* field = t->isStruct() ? t->fields[f].type : t->properties[f].type;
+                const auto key = parent.name + "." + name;
+                pins.push_back(parent.dir == PinDir::In ? dataIn(key, field->name, values[f]) : dataOut(key, field->name));
+            }
+        }
+    }
     return pins;
 }
 

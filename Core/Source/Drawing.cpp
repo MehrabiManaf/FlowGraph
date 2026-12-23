@@ -1,75 +1,58 @@
 // SPDX-License-Identifier: MIT
-#include "DrawingCommands.hpp"
-#include <FlowGraph/Encoding.hpp>
+#include <FlowGraph/SharedTypes/Drawing.hpp>
+#include <FlowGraph/Registry.hpp>
+#include <FlowGraph/Compiler.hpp>
 #include <algorithm>
-#include <charconv>
 #include <cmath>
+#include <charconv>
 #include <unordered_map>
 
 namespace fg {
-namespace {
 
-float coordinate(double number) {
-    if (!std::isfinite(number) || std::abs(number) > 1e8) throw ScriptError("Invalid drawing coordinate.");
-    return static_cast<float>(number);
-}
-
-std::optional<std::uint32_t> colorValue(std::string_view text) {
-    if (text.empty()) return {};
+Color Color::parse(std::string_view text) {
+    if (text.starts_with("theme:")) {
+        text.remove_prefix(6);
+        std::size_t index = 0;
+        const auto end = text.data() + text.size();
+        auto result = std::from_chars(text.data(), end, index);
+        if (result.ec != std::errc{} || result.ptr != end) throw ScriptError("Invalid theme color index.");
+        return {.themeIndex = index};
+    }
     if (text.starts_with('#')) text.remove_prefix(1);
+    if (text.size() != 6 && text.size() != 8) throw ScriptError("Use #RRGGBB or #RRGGBBAA for colors.");
     std::uint32_t value = 0;
     const auto end = text.data() + text.size();
-    const auto result = std::from_chars(text.data(), end, value, 16);
-    if (text.size() != 6 || result.ec != std::errc{} || result.ptr != end)
-        throw ScriptError("Use a color in #RRGGBB format.");
+    auto result = std::from_chars(text.data(), end, value, 16);
+    if (result.ec != std::errc{} || result.ptr != end) throw ScriptError("Invalid hexadecimal color.");
+    if (text.size() == 6) value = (value << 8) | 255;
+    return {std::uint8_t(value >> 24), std::uint8_t(value >> 16), std::uint8_t(value >> 8), std::uint8_t(value)};
+}
+
+std::string Color::text() const {
+    if (themeIndex) return "theme:" + std::to_string(*themeIndex);
+    constexpr char digits[] = "0123456789ABCDEF";
+    std::string value = "#";
+    for (auto c : {red, green, blue, alpha}) {
+        value += digits[c >> 4];
+        value += digits[c & 15];
+    }
+    if (alpha == 255) value.resize(7);
     return value;
 }
 
-std::string mediaType(const Image& image) {
-    const auto format = image.format();
-    if (format == "PNG") return "image/png";
-    if (format == "JPEG") return "image/jpeg";
-    if (format == "SVG") return "image/svg+xml";
-    throw ScriptError("Draw Image requires PNG, JPEG or SVG data.");
-}
-
-std::string number(float value) {
-    char buffer[48];
-    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
-    return {buffer, result.ptr};
-}
-
-std::string hex(std::uint32_t color) {
-    std::string result = "#000000";
-    for (int i = 6; i > 0; --i, color >>= 4) result[i] = "0123456789ABCDEF"[color & 15];
-    return result;
-}
-
-} // namespace
-
-Drawing::Shape Drawing::Shape::rectangle(double x, double y, double w, double h, std::string_view color) {
-    return {Kind::Rectangle, coordinate(x), coordinate(y), std::abs(coordinate(w)), std::abs(coordinate(h)), colorValue(color), {}};
-}
-
-Drawing::Shape Drawing::Shape::circle(double x, double y, double radius, std::string_view color) {
-    return {Kind::Circle, coordinate(x), coordinate(y), std::abs(coordinate(radius)), 0, colorValue(color), {}};
-}
-
-Drawing::Shape Drawing::Shape::line(double x1, double y1, double x2, double y2, std::string_view color) {
-    return {Kind::Line, coordinate(x1), coordinate(y1), coordinate(x2), coordinate(y2), colorValue(color), {}};
-}
-
-Drawing::Shape Drawing::Shape::picture(double x, double y, double w, double h, std::shared_ptr<const Image> image) {
-    if (!image) throw ScriptError("Draw Image needs an image.");
-    mediaType(*image);
-    if (w <= 0 || h <= 0) throw ScriptError("Image width and height must be positive.");
-    return {Kind::Image, coordinate(x), coordinate(y), coordinate(w), coordinate(h), {}, std::move(image)};
+std::shared_ptr<Drawing> Drawing::onImage(const Image& image) {
+    auto drawing = create();
+    drawing->background_ = std::make_shared<const Image>(image);
+    return drawing;
 }
 
 struct Drawing::Data {
     std::vector<Entry> entries;
     std::unordered_map<std::string, std::size_t> indices;
 };
+
+std::shared_ptr<Drawing> Drawing::create() { return std::make_shared<Drawing>(); }
+std::shared_ptr<Drawing> Drawing::duplicate() const { return std::make_shared<Drawing>(*this); }
 
 Drawing::Data& Drawing::write() {
     if (!data_) data_ = std::make_shared<Data>();
@@ -78,9 +61,30 @@ Drawing::Data& Drawing::write() {
 }
 
 bool Drawing::set(std::string key, Shape shape) {
-    if (shape.kind == Shape::Kind::Image && !shape.image) throw ScriptError("Draw Image needs an image.");
-    if (key.empty()) key = "Shape";
-    if (data_) {
+    std::visit([](const auto& value) {
+        const auto coord = [](float f) { return std::isfinite(f) && std::abs(f) <= 1e8f; };
+        const auto size = [&](float f) { return coord(f) && f >= 0; };
+        const auto valid = [&] {
+            using T = std::decay_t<decltype(value)>;
+            if constexpr (std::is_same_v<T, Line>)
+                return coord(value.x1) && coord(value.y1) && coord(value.x2) && coord(value.y2) &&
+                       size(value.pen.width) && value.pen.width > 0;
+            else if constexpr (std::is_same_v<T, Path>)
+                return value.points.size() >= (value.closed ? 3u : 2u) && size(value.pen.width) &&
+                       (value.closed || value.pen.width > 0) && std::ranges::all_of(value.points, [](Point2D p) {
+                           return std::isfinite(p.x) && std::isfinite(p.y) && std::abs(p.x) <= 1e8 && std::abs(p.y) <= 1e8;
+                       });
+            else if constexpr (std::is_same_v<T, Ellipse>)
+                return coord(value.x) && coord(value.y) && size(value.rx) && size(value.ry) && size(value.border.width);
+            else {
+                if (!coord(value.x) || !coord(value.y) || !size(value.width) || !size(value.height)) return false;
+                if constexpr (std::is_same_v<T, Picture>) return value.image && value.width > 0 && value.height > 0;
+                else return size(value.radius) && size(value.border.width);
+            }
+        };
+        if (!valid()) throw ScriptError("Invalid drawing dimensions, stroke width or image.");
+    }, shape);
+    if (!key.empty() && data_) {
         const auto it = data_->indices.find(key);
         if (it != data_->indices.end()) {
             const auto index = it->second;
@@ -90,19 +94,18 @@ bool Drawing::set(std::string key, Shape shape) {
         }
     }
     auto& data = write();
-    data.indices.emplace(key, data.entries.size());
+    if (!key.empty()) data.indices.emplace(key, data.entries.size());
     data.entries.push_back({std::move(key), std::move(shape)});
     return true;
 }
 
 bool Drawing::remove(const std::string& key) {
-    if (!data_) return false;
-    const auto id = key.empty() ? "Shape" : key;
-    if (!data_->indices.contains(id)) return false;
+    if (!data_ || !data_->indices.contains(key)) return false;
     auto& data = write();
-    const auto index = data.indices.extract(id).mapped();
+    const auto index = data.indices.extract(key).mapped();
     data.entries.erase(data.entries.begin() + static_cast<std::ptrdiff_t>(index));
-    for (auto i = index; i < data.entries.size(); ++i) data.indices.at(data.entries[i].key) = i;
+    for (auto i = index; i < data.entries.size(); ++i)
+        if (!data.entries[i].key.empty()) data.indices.at(data.entries[i].key) = i;
     return true;
 }
 
@@ -118,61 +121,226 @@ std::span<const Drawing::Entry> Drawing::entries() const {
 
 std::int64_t Drawing::count() const { return static_cast<std::int64_t>(entries().size()); }
 
-void Drawing::setExportAccent(std::string_view color) {
-    exportAccent_ = colorValue(color).value_or(0x2385D9);
+void Painter::checkActive() const {
+    if (finished_) throw ScriptError("This painter has already ended.");
 }
 
-std::shared_ptr<Image> Drawing::toImage(std::int64_t width, std::int64_t height) const {
-    using Kind = Shape::Kind;
-    if (width < 0 || height < 0) throw ScriptError("Image dimensions cannot be negative.");
-    float right = 1, bottom = 1;
-    std::string body;
-    for (const auto& entry : entries()) {
-        const auto& s = entry.shape;
-        const auto x = number(s.x), y = number(s.y), a = number(s.a), b = number(s.b);
-        const auto color = hex(s.rgb.value_or(exportAccent_));
-        if (s.kind == Kind::Line) {
-            right = std::max(right, std::max(s.x, s.a) + 1);
-            bottom = std::max(bottom, std::max(s.y, s.b) + 1);
-            body += "<line x1='" + x + "' y1='" + y + "' x2='" + a + "' y2='" + b + "' stroke='" + color + "' stroke-width='2'/>";
-        } else if (s.kind == Kind::Circle) {
-            right = std::max(right, s.x + s.a);
-            bottom = std::max(bottom, s.y + s.a);
-            body += "<circle cx='" + x + "' cy='" + y + "' r='" + a + "' fill='" + color + "'/>";
-        } else {
-            right = std::max(right, s.x + s.a);
-            bottom = std::max(bottom, s.y + s.b);
-            const auto box = " x='" + x + "' y='" + y + "' width='" + a + "' height='" + b + "'";
-            if (s.kind == Kind::Rectangle) body += "<rect" + box + " fill='" + color + "'/>";
-            else if (s.image) {
-                body += "<image" + box + " preserveAspectRatio='none' xlink:href='data:" + mediaType(*s.image) + ";base64,";
-                body += base64Encode(s.image->bytes().view());
-                body += "'/>";
-            }
-        }
+void Painter::draw(std::string key, Drawing::Shape shape) {
+    bool edited;
+    {
+        std::lock_guard guard(mutex_);
+        checkActive();
+        edited = drawing_.set(std::move(key), std::move(shape));
     }
-    const auto w = std::to_string(width ? width : static_cast<std::int64_t>(std::ceil(right)));
-    const auto h = std::to_string(height ? height : static_cast<std::int64_t>(std::ceil(bottom)));
-    auto svg = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='" + w +
-               "' height='" + h + "' viewBox='0 0 " + w + " " + h + "'>";
-    svg += body;
-    svg += "</svg>";
-    return std::make_shared<Image>(Bytes(std::move(svg)));
+    if (edited) changed();
+}
+void Painter::remove(const std::string& key) {
+    {
+        std::lock_guard guard(mutex_);
+        checkActive();
+        if (!drawing_.remove(key)) return;
+    }
+    changed();
+}
+void Painter::clear() {
+    {
+        std::lock_guard guard(mutex_);
+        checkActive();
+        if (!drawing_.clear()) return;
+    }
+    changed();
+}
+void Painter::setBackground(std::shared_ptr<const Image> image) {
+    {
+        std::lock_guard guard(mutex_);
+        checkActive();
+        drawing_.background_ = std::move(image);
+    }
+    changed();
+}
+Drawing Painter::snapshot() const {
+    std::lock_guard guard(mutex_);
+    checkActive();
+    return drawing_;
+}
+std::int64_t Painter::count() const {
+    std::lock_guard guard(mutex_);
+    checkActive();
+    return drawing_.count();
+}
+void Painter::finish() {
+    std::lock_guard guard(mutex_);
+    checkActive();
+    drawing_ = {};
+    finished_ = true;
 }
 
-void registerDrawingNodes(Registry& registry) {
-    auto methods = registry.registerClass<Drawing>("Drawing", "Media");
-    methods.constructor<>()
-        .doc("An ordered collection of shapes. Reuse a key to update a shape in place.")
-        .toString([](const Drawing& drawing) { return "Drawing (" + std::to_string(drawing.count()) + ")"; })
-        .method("Get Shape Count", &Drawing::count)
-        .method("Remove Shape", [](Drawing& d, const std::string& key) { d.remove(key); }, {"Key"})
-        .method("Clear", [](Drawing& d) { d.clear(); })
-        .method("To Image", &Drawing::toImage, {"Width", "Height"})
-        .describe("Create an SVG image. Zero width or height fits that dimension from the origin.");
-    bindDrawingCommands(methods, [](Drawing& drawing, std::string key, Drawing::Shape shape) {
-        drawing.set(std::move(key), std::move(shape));
-    });
+namespace {
+std::string decimal(double v) {
+    char buf[64];
+    auto result = std::to_chars(buf, buf + sizeof buf, v);
+    return {buf, result.ptr};
+}
+std::string sizeText(Size2D s) { return decimal(s.width) + ", " + decimal(s.height); }
+std::string_view part(std::string_view& text) {
+    auto end = text.find(',');
+    auto field = text.substr(0, end);
+    text = end == text.npos ? std::string_view{} : text.substr(end + 1);
+    while (field.starts_with(' ')) field.remove_prefix(1);
+    while (field.ends_with(' ')) field.remove_suffix(1);
+    return field;
+}
+double coordinate(std::string_view& text) {
+    const auto v = part(text);
+    double out{};
+    if (!v.empty()) {
+        const auto result = std::from_chars(v.data(), v.data() + v.size(), out);
+        if (result.ec == std::errc{} && result.ptr == v.data() + v.size() && std::isfinite(out)) return out;
+    }
+    throw ScriptError("Expected comma-separated numeric coordinates.");
+}
+Pen makePen(Color c, double width) {
+    if (c.themeIndex) throw ScriptError("Resolve the theme color before drawing.");
+    if (!std::isfinite(width) || width < 0 || width > 1e8) throw ScriptError("Invalid pen width.");
+    return {c, float(width)};
+}
+}
+
+std::string pointText(Point2D p) { return decimal(p.x) + ", " + decimal(p.y); }
+bool hasGeometryLiteral(const TypeDesc* t) {
+    return t && (t->cpp == typeid(Color) || t->cpp == typeid(Point2D) || t->cpp == typeid(Size2D) ||
+                 t->cpp == typeid(Rect2D) || t->cpp == typeid(Pen) || t->cpp == typeid(Brush));
+}
+
+Value geometryLiteral(const Registry& reg, const TypeDesc* t, std::string_view text) {
+    if (text.empty()) return reg.defaultValue(t);
+    const auto wrap = [&](auto v) {
+        if (!text.empty()) throw ScriptError("Unexpected extra components.");
+        return reg.wrap(std::make_shared<decltype(v)>(v));
+    };
+    if (t->cpp == typeid(Point2D)) return wrap(Point2D{coordinate(text), coordinate(text)});
+    if (t->cpp == typeid(Size2D)) return wrap(Size2D{coordinate(text), coordinate(text)});
+    if (t->cpp == typeid(Rect2D)) return wrap(Rect2D{{coordinate(text), coordinate(text)}, {coordinate(text), coordinate(text)}});
+    auto c = Color::parse(part(text));
+    if (t->cpp == typeid(Color)) return wrap(c);
+    if (c.themeIndex) throw ScriptError("Use Theme Color to resolve a palette index first.");
+    if (t->cpp == typeid(Brush)) return wrap(Brush{c});
+    if (t->cpp == typeid(Pen)) return wrap(makePen(c, text.empty() ? 2 : coordinate(text)));
+    throw ScriptError("Unknown geometry type.");
+}
+
+bool canSplitPin(const TypeDesc* t) {
+    return t && (hasGeometryLiteral(t) || (t->isStruct() && !t->fields.empty()));
+}
+
+std::string splitProperty(PinDir dir, const std::string& name) {
+    return (dir == PinDir::In ? "split.in." : "split.out.") + name;
+}
+
+std::vector<Value> pinFields(const Registry& reg, const TypeDesc* type, const Value& value) {
+    if (type->isStruct()) {
+        auto object = reg.convert(value, type);
+        return object.structPtr()->fields;
+    }
+    std::vector<Value> out;
+    const auto* obj = value.objectPtr();
+    for (const auto& field : type->properties)
+        out.push_back(obj ? field.get(*obj) : reg.defaultValue(field.type));
+    return out;
+}
+
+Value combinePinFields(const Registry& reg, const TypeDesc* type, const Value* v) {
+    if (type->isStruct()) {
+        auto out = reg.defaultValue(type);
+        auto& fields = out.structPtr()->fields;
+        for (std::size_t i = 0; i < fields.size(); ++i) fields[i] = v[i].deepCopy();
+        return out;
+    }
+    const auto wrap = [&](auto value) { return reg.wrap(std::make_shared<decltype(value)>(value)); };
+    if (type->cpp == typeid(Point2D)) return wrap(Point2D{v[0].toFloat(), v[1].toFloat()});
+    if (type->cpp == typeid(Size2D)) return wrap(Size2D{v[0].toFloat(), v[1].toFloat()});
+    if (type->cpp == typeid(Rect2D)) {
+        const auto p = reg.unwrap<Point2D>(v[0]);
+        const auto s = reg.unwrap<Size2D>(v[1]);
+        return wrap(Rect2D{p ? *p : Point2D{}, s ? *s : Size2D{}});
+    }
+    if (type->cpp == typeid(Color)) {
+        const auto channel = [&](int i) {
+            const auto n = v[i].toInt();
+            if (n < 0 || n > 255) throw ScriptError("Color channels must be between 0 and 255.");
+            return std::uint8_t(n);
+        };
+        return wrap(Color{channel(0), channel(1), channel(2), channel(3)});
+    }
+    const auto c = reg.unwrap<Color>(v[0]);
+    if (c && c->themeIndex) throw ScriptError("Resolve the theme color before drawing.");
+    if (type->cpp == typeid(Pen)) return wrap(makePen(c ? *c : Pen{}.color, v[1].toFloat()));
+    if (type->cpp == typeid(Brush)) return wrap(Brush{c ? *c : Brush{}.color});
+    throw ScriptError("Unsupported split pin.");
+}
+
+void registerGraphicsTypes(Registry& r) {
+    r.registerEnum<PixelFormat>("PixelFormat", "Media")
+        .value("RGBA8", PixelFormat::RGBA8).value("BGRA8", PixelFormat::BGRA8)
+        .value("RGB8", PixelFormat::RGB8).value("BGR8", PixelFormat::BGR8).value("Gray8", PixelFormat::Gray8);
+    r.registerEnum<AlphaMode>("AlphaMode", "Media")
+        .value("Straight", AlphaMode::Straight).value("Premultiplied", AlphaMode::Premultiplied).value("Opaque", AlphaMode::Opaque);
+    r.registerClass<Point2D>("Point2D", "Media")
+        .readonly("X", &Point2D::x).readonly("Y", &Point2D::y).toString(pointText);
+    r.addFunction("Media.Make Point", [](double x, double y) {
+        if (!std::isfinite(x) || !std::isfinite(y)) throw ScriptError("Point coordinates must be finite.");
+        return Point2D{x, y};
+    }, {"X", "Y"}).makePure().withCategory("Media|Point2D").withResultName("Point");
+    r.registerClass<Color>("Color", "Media")
+        .toString([](const Color& c) { return c.text(); })
+        .readonly("Red", &Color::red).readonly("Green", &Color::green)
+        .readonly("Blue", &Color::blue).readonly("Alpha", &Color::alpha);
+    r.addFunction("Media.Make Color", [](std::int64_t red, std::int64_t green, std::int64_t blue, std::int64_t alpha) {
+        for (auto component : {red, green, blue, alpha})
+            if (component < 0 || component > 255) throw ScriptError("Color channels must be between 0 and 255.");
+        return Color{std::uint8_t(red), std::uint8_t(green), std::uint8_t(blue), std::uint8_t(alpha)};
+    }, {"Red", "Green", "Blue", "Alpha"}).makePure().withCategory("Media|Color").withDefault(3, Value(255)).withResultName("Color");
+    r.registerClass<Size2D>("Size2D", "Media")
+        .readonly("Width", &Size2D::width).readonly("Height", &Size2D::height).toString(sizeText);
+    r.registerClass<Rect2D>("Rect2D", "Media")
+        .readonly("Position", [](const Rect2D& rect) { return rect.position; })
+        .readonly("Size", [](const Rect2D& rect) { return rect.size; })
+        .toString([](const Rect2D& rect) { return pointText(rect.position) + ", " + sizeText(rect.size); });
+    r.registerClass<Pen>("Pen", "Media")
+        .readonly("Color", [](const Pen& p) { return p.color; }).readonly("Width", &Pen::width)
+        .toString([](const Pen& p) { return p.color.text() + ", " + decimal(p.width); });
+    r.registerClass<Brush>("Brush", "Media")
+        .readonly("Color", [](const Brush& brush) { return brush.color; })
+        .toString([](const Brush& brush) { return brush.color.text(); });
+    r.addFunction("Media.Make Size", [](double w, double h) { return Size2D{w, h}; }, {"Width", "Height"})
+        .makePure().withCategory("Media|Size2D").withResultName("Size");
+    r.addFunction("Media.Make Rect", [](Point2D p, Size2D size) { return Rect2D{p, size}; }, {"Position", "Size"})
+        .makePure().withCategory("Media|Rect2D").withResultName("Bounds").withDefault(0, Value("0, 0")).withDefault(1, Value("100, 60"));
+    r.addFunction("Media.Make Rect From Center", [](Point2D center, double rx, double ry) {
+        return Rect2D{{center.x - rx, center.y - ry}, {2 * rx, 2 * ry}};
+    }, {"Center", "Radius X", "Radius Y"}).makePure().withCategory("Media|Rect2D").withResultName("Bounds")
+        .withDefault(0, Value("0, 0")).withDefault(1, Value(10.)).withDefault(2, Value(10.));
+    r.addFunction("Media.Make Pen", makePen, {"Color", "Width"}).makePure().withCategory("Media|Pen")
+        .withResultName("Pen").withDefault(0, Value("#2385D9")).withDefault(1, Value(2.));
+    r.addFunction("Media.Make Brush", [](Color color) {
+        if (color.themeIndex) throw ScriptError("Resolve the theme color before drawing.");
+        return Brush{color};
+    }, {"Color"})
+        .makePure().withCategory("Media|Brush").withResultName("Brush").withDefault(0, Value("#2385D9"));
+    r.registerClass<Image>("Image", "Media")
+        .doc("An image of decoded pixels. Duplicate Image captures its current pixels.")
+        .toString([](const Image& image) {
+            return "Image (" + std::to_string(image.width()) + " x " + std::to_string(image.height()) + ")";
+        })
+        .method("Get Width", &Image::width)
+        .method("Get Height", &Image::height)
+        .method("Get Pixel Format", &Image::format)
+        .method("Get Alpha Mode", &Image::alphaMode)
+        .method("Get Pixel Byte Count", &Image::byteCount);
+    r.registerClass<Painter>("Painter", "Media").abstract()
+        .method("Get Shape Count", &Painter::count)
+        .method("Clear", &Painter::clear)
+        .method("Remove Shape", &Painter::remove, {"Key"});
 }
 
 } // namespace fg

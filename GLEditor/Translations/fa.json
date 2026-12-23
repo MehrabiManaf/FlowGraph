@@ -884,6 +884,8 @@
       "Promote to Variable",
       "تبدیل به متغیر"
     ],
+    "Split Pin": ["Split Pin", "تفکیک پین"],
+    "Recombine Pin": ["Recombine Pin", "ترکیب مجدد پین"],
     "Break All Links": [
       "Break All Links",
       "قطع همهٔ اتصال‌ها"

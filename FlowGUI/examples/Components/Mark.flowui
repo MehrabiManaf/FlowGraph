@@ -45,33 +45,42 @@
           {
             "id": 2,
             "def": "hostvar:Board",
-            "x": 80,
-            "y": 180,
+            "x": 330,
+            "y": 315,
             "defaults": {}
           },
           {
             "id": 3,
-            "def": "m:FormCanvas.Draw Circle",
-            "x": 420,
+            "def": "m:Media.Painter.Draw Ellipse",
+            "x": 700,
             "y": 0,
             "defaults": {
               "Key": "Selection",
-              "Radius": 10.0,
-              "Color": "#20BB9E"
+              "Brush": "#20BB9E"
+            }
+          },
+          {
+            "id": 9,
+            "def": "fn:Media.Make Rect From Center",
+            "x": 320,
+            "y": 94,
+            "defaults": {
+              "Radius X": 10,
+              "Radius Y": 10
             }
           },
           {
             "id": 4,
             "def": "event:Report.Clicked",
             "x": 0,
-            "y": 370,
+            "y": 505,
             "defaults": {}
           },
           {
             "id": 5,
             "def": "form.send-to-parent",
             "x": 420,
-            "y": 370,
+            "y": 505,
             "defaults": {
               "Message": "Selection received"
             }
@@ -80,21 +89,21 @@
             "id": 6,
             "def": "event:Form.Message",
             "x": 0,
-            "y": 580,
+            "y": 715,
             "defaults": {}
           },
           {
             "id": 7,
-            "def": "m:FormCanvas.Clear",
+            "def": "m:Painter.Clear",
             "x": 420,
-            "y": 580,
+            "y": 715,
             "defaults": {}
           },
           {
             "id": 8,
             "def": "hostvar:Board",
             "x": 80,
-            "y": 730,
+            "y": 865,
             "defaults": {}
           }
         ],
@@ -111,32 +120,32 @@
           },
           {
             "from": [
-              1,
-              "X"
-            ],
-            "to": [
-              3,
-              "X"
-            ]
-          },
-          {
-            "from": [
-              1,
-              "Y"
-            ],
-            "to": [
-              3,
-              "Y"
-            ]
-          },
-          {
-            "from": [
               2,
               "Value"
             ],
             "to": [
               3,
               "Target"
+            ]
+          },
+          {
+            "from": [
+              1,
+              "Position"
+            ],
+            "to": [
+              9,
+              "Center"
+            ]
+          },
+          {
+            "from": [
+              9,
+              "Bounds"
+            ],
+            "to": [
+              3,
+              "Bounds"
             ]
           },
           {

@@ -981,6 +981,8 @@
       "Promote to Variable",
       "提升为变量"
     ],
+    "Split Pin": ["Split Pin", "拆分引脚"],
+    "Recombine Pin": ["Recombine Pin", "重新合并引脚"],
     "Break All Links": [
       "Break All Links",
       "断开所有连线"

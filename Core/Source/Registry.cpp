@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <FlowGraph/Registry.hpp>
 #include <FlowGraph/Vm.hpp>
+#include <FlowGraph/SharedTypes/Geometry.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -256,6 +257,13 @@ Value Registry::defaultValue(const TypeDesc* t) const {
     case TypeKind::String: return Value(std::string());
     case TypeKind::Byte: return Value(int64_t(0));
     case TypeKind::Bytes: return Value(Bytes());
+    case TypeKind::Class:
+        if (t->cpp == typeid(Point2D)) return wrap(std::make_shared<Point2D>());
+        if (t->cpp == typeid(Size2D)) return wrap(std::make_shared<Size2D>());
+        if (t->cpp == typeid(Rect2D)) return wrap(std::make_shared<Rect2D>());
+        if (t->cpp == typeid(Pen)) return wrap(std::make_shared<Pen>());
+        if (t->cpp == typeid(Brush)) return wrap(std::make_shared<Brush>());
+        return {};
     case TypeKind::Struct: {                                    // each field with its default
         auto s = std::make_shared<StructData>();
         s->type = std::shared_ptr<const TypeDesc>(t->owner.lock(), t);
@@ -320,6 +328,7 @@ Value Registry::convert(const Value& v, const TypeDesc* to) const {
     }
     case TypeKind::Class: {
         if (v.isNull()) return v;
+        if (v.isString() && hasGeometryLiteral(to)) return geometryLiteral(*this, to, v.str());
         auto* h = v.objectPtr();
         if (!h) throw ScriptError("cannot convert " + v.toString() + " to " + to->name);
         if (!castPtr(*h, to)) throw ScriptError("object of type '" + (h->type ? h->type->name : std::string("?")) + "' is not a '" + to->name + "'");

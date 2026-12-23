@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 // Minimal test runner: TEST(name) { CHECK(cond); }
 #include <FlowGraph/Encoding.hpp>
-#include <FlowGraph/Image.hpp>
-#include <FlowGraph/Drawing.hpp>
+#include <FlowGraph/SharedTypes/Image.hpp>
+#include <FlowGraph/SharedTypes/Drawing.hpp>
 #include <FlowGraph/Runtime.hpp>
 #include <FlowGraphEditorCore/GraphEdits.hpp>
 #include <FlowGraphEditorCore/Launches.hpp>
@@ -5378,63 +5378,120 @@ std::vector<Value> pureOutputs(Runtime& rt, const std::string& def, std::map<std
 Value bytesOf(const std::string& s) { return Value(Bytes(s)); }
 } // namespace
 
-TEST(drawings_keep_their_order_and_export_independent_snapshots) {
-    using Shape = Drawing::Shape;
-    Drawing drawing;
-    const auto shape = Shape::rectangle(5, 5, 40, 30, "#775599");
-    CHECK(drawing.set("panel", shape));
-    CHECK(!drawing.set("panel", shape));
-    drawing.set("dot", Shape::circle(60, 15, 7, "43cdba"));
-    drawing.set("line", Shape::line(10, 10, 40, 39, "#111111"));
-    Drawing snapshot = drawing;
-    drawing.set("panel", Shape::rectangle(1, 2, 8, 9, "#FEED00"));
-    CHECK(drawing.entries()[0].key == "panel");
-    CHECK(drawing.remove("dot") && !drawing.remove("dot"));
-    CHECK(drawing.set("line", Shape::line(1, 3, 5, 8, "")));
-    CHECK(drawing.count() == 2 && snapshot.count() == 3 && !drawing.sharesStorageWith(snapshot));
-    drawing.setExportAccent("#56CC88");
-    CHECK(drawing.toImage(40, 40)->bytes().view().find("#56CC88") != std::string_view::npos);
-    const auto picture = snapshot.toImage(0, 0);
-    const auto svg = picture->bytes().view();
-    CHECK(picture->format() == "SVG" && svg.find("viewBox='0 0 67 40'") != svg.npos);
-    CHECK(svg.find("#775599") < svg.find("#43CDBA") && svg.find("#43CDBA") < svg.find("<line"));
-    drawing.clear();
-    drawing.set("icon", Shape::picture(0, 0, 67, 40, picture));
-    CHECK(drawing.toImage(67, 40)->bytes().view().find("data:image/svg+xml;base64,") != svg.npos);
-    bool bad = false;
-    try { drawing.set("test", Shape::circle(0, 0, 1, "'/><script>")); } catch (const ScriptError&) { bad = true; }
-    CHECK(bad && drawing.count() == 1);
-    bad = false;
-    try { drawing.toImage(-1, 1); } catch (const ScriptError&) { bad = true; }
-    CHECK(bad);
+TEST(graphics_types_work_without_plugins) {
+    TestRuntime rt;
+    CHECK(rt.registry().findType("Image") && rt.registry().findType("Painter") && !rt.registry().findType("Drawing"));
+    CHECK(!rt.registry().findNode("media.load"));
+    const std::uint8_t data[]{1, 2, 3, 0, 4, 5, 6};
+    auto image = Image::create(1, 2, PixelFormat::BGR8, {Bytes(data, sizeof(data)), 4, -4});
+    const auto rgba = image->pixels(PixelFormat::RGBA8);
+    CHECK(image->byteCount() == 6 && image->row(0)[0] == 4 && image->row(1)[0] == 1);
+    CHECK(rgba.size() == 8 && rgba[0] == 6 && rgba[3] == 255 && rgba[4] == 3);
+    CHECK(image->pixels(PixelFormat::RGB8).size() == 6);
+    for (auto stride : std::vector<std::int64_t>{1, 5, -4, INT64_MIN, INT64_MAX}) {
+        bool rejected = false;
+        try { Image::create(1, 2, PixelFormat::RGB8, {Bytes(data, sizeof(data)), 0, stride}); }
+        catch (const ScriptError&) { rejected = true; }
+        CHECK(rejected);
+    }
+    const std::uint8_t half[]{200, 100, 0, 128};
+    image = Image::create(1, 1, PixelFormat::RGBA8, {Bytes(half, sizeof(half))});
+    const auto premul = image->pixels(PixelFormat::BGRA8, AlphaMode::Premultiplied);
+    CHECK(premul[0] == 0 && premul[1] == 50 && premul[2] == 100 && premul[3] == 128);
+    CHECK(image->row(0)[0] == 200);
 }
 
-TEST(drawing_nodes_produce_an_image_without_a_form) {
-    TestRuntime rt;
-    Script s;
-    s.variables.push_back({"Picture", "Image", {}, "", ""});
-    auto& g = s.addEventGraph();
-    auto ev = g.addNode("event:Go").id;
-    auto create = g.addNode("new:Drawing").id;
-    auto circle = g.addNode("m:Drawing.Draw Circle").id;
-    g.nodes.back().defaults = {{"Key", "spot"}, {"X", 5.0}, {"Y", 7.0}, {"Radius", 3.0}, {"Color", "#EF4321"}};
-    auto image = g.addNode("m:Drawing.To Image").id;
-    auto save = g.addNode("var.set").id;
-    g.nodes.back().props = {{"name", "Picture"}, {"scope", "global"}};
-    link(g, ev, "Then", create, "In");
-    link(g, create, "Then", circle, "In");
-    link(g, create, "Object", circle, "Target");
-    link(g, create, "Object", image, "Target");
-    link(g, circle, "Then", save, "In");
-    link(g, image, "Result", save, "Value");
-    auto program = build(rt, s);
-    CHECK(program->ok());
-    if (!program->ok()) return;
-    Instance instance(program);
-    CHECK(instance.callEvent("Go").ok);
-    auto result = rt.registry().unwrap<Image>(instance.getVariable("Picture"));
-    CHECK(result && result->bytes().view().find("#EF4321") != std::string_view::npos);
+TEST(drawings_keep_order_and_independent_snapshots) {
+    Drawing d;
+    Drawing::Line line{1, 3, 5, 8, {{11, 22, 33}, 4}};
+    d.set("", line);
+    d.set("line", line);
+    d.set("", line);
+    CHECK(d.count() == 3 && !d.set("line", line) && !d.remove(""));
+    auto snapshot = d.duplicate();
+    CHECK(d.sharesStorageWith(*snapshot));
+    line.pen.width = 8;
+    CHECK(d.set("line", line));
+    CHECK(std::get<Drawing::Line>(snapshot->entries()[1].shape).pen.width == 4);
+    CHECK(std::get<Drawing::Line>(d.entries()[1].shape).pen.width == 8);
+    CHECK(d.remove("line") && !d.remove("line") && d.count() == 2 && snapshot->count() == 3);
+    line.pen.width = -1;
+    bool bad = false;
+    try { d.set("", line); } catch (const ScriptError&) { bad = true; }
+    CHECK(bad && d.count() == 2);
 }
+
+#ifdef FG_TEST_MEDIA
+TEST(media_file_roundtrip_and_failed_decode) {
+    TestRuntime rt;
+    CHECK(rt.loadPlugin(g_exeDir + "/plugins/Media" + kLibExt));
+    TempFolder dir("media");
+    const auto corrupt = fsNode(rt, "media.decode", {{"Bytes", bytesOf("broken")}});
+    CHECK(corrupt.way == "failed" && !corrupt.out.at("Error").str().empty());
+    const auto invalid = fsNode(rt, "media.pixels", {{"Width", 1024}, {"Height", 1024}, {"Pixels", bytesOf("abc")}});
+    CHECK(invalid.way == "failed");
+    for (const auto* file : {"sample.png", "sample.jpeg"}) {
+        GoGraph t;
+        auto create = t.node("fn:Media.Create Image", {{"Width", 16}, {"Height", 8}, {"Background", "#12345680"}});
+        auto save = t.node("media.save", {{"Path", dir[file]}});
+        t.link(t.ev, "Then", create, "In");
+        t.link(create, "Then", save, "In");
+        t.link(create, "Image", save, "Target");
+        t.link(save, "Then", t.say("saved"), "In");
+        GoRun run(rt, t.s);
+        CHECK(run.prog->ok() && goToEnd(run).ok && !run.log.empty() && run.log.front() == "saved");
+        auto loaded = fsNode(rt, "media.load", {{"Path", dir[file]}}, {{"Image", "Image"}});
+        CHECK(loaded.way == "then");
+        auto image = rt.registry().unwrap<Image>(loaded.out["Image"]);
+        CHECK(image && image->width() == 16 && image->height() == 8);
+        if (image && std::string_view(file).ends_with(".png")) {
+            const auto row = image->row(0);
+            CHECK(row[0] == 18 && row[1] == 52 && row[2] == 86 && row[3] == 128);
+        }
+    }
+}
+
+TEST(media_draws_on_decoded_images_and_shares_them_in_both_plugin_orders) {
+    const auto media = g_exeDir + "/plugins/Media" + kLibExt;
+    const auto probe = g_exeDir + "/imageplugins/ImageProbe" + kLibExt;
+    for (bool mediaFirst : {true, false}) {
+        TestRuntime rt;
+        CHECK(rt.loadPlugin(mediaFirst ? media : probe));
+        CHECK(rt.loadPlugin(mediaFirst ? probe : media));
+        auto& reg = rt.registry();
+        auto input = fnCall(rt, "Probe.Test Image", {});
+        auto frozen = fnCall(rt, "Media.Image.Duplicate Image", {input});
+        auto painter = fnCall(rt, "Media.Image.Begin Drawing", {input});
+        auto other = fnCall(rt, "Media.Image.Begin Drawing", {input});
+        auto start = reg.wrap(std::make_shared<Point2D>(0., 10.));
+        auto end = reg.wrap(std::make_shared<Point2D>(79., 10.));
+        auto red = fnCall(rt, "Media.Make Color", {255, 0, 0, 255});
+        auto pen = fnCall(rt, "Media.Make Pen", {red, 6.});
+        fnCall(rt, "Media.Painter.Draw Line", {painter, start, end, pen, "mark"});
+        fnCall(rt, "Media.Painter.Draw Line", {painter, end, start, pen, "mark"});
+        CHECK(reg.unwrap<Painter>(painter)->count() == 1);
+        CHECK(reg.unwrap<Image>(input)->row(8)[10] == 120);
+        const auto svg = fnCall(rt, "Media.Painter.Export SVG", {painter, reg.wrap(std::make_shared<Size2D>(80., 20.))}).str();
+        CHECK(has(svg, "stroke-width='6'") && has(svg, "width='80'"));
+        auto result = fnCall(rt, "Media.ImagePainter.End Drawing", {painter});
+        CHECK(fnCall(rt, "ImageProbe.Image.First Red", {result}).toInt() == 120);
+        auto pixels = reg.unwrap<Image>(result);
+        CHECK(pixels == reg.unwrap<Image>(input) && pixels->revision() == 1);
+        CHECK(pixels->width() == 80 && pixels->height() == 20);
+        CHECK(pixels->row(8)[40] == 255 && pixels->row(8)[41] == 0 && pixels->row(5)[40] == 120);
+        CHECK(reg.unwrap<Image>(frozen)->row(8)[10] == 120);
+        for (const auto& stale : {painter, other}) {
+            bool rejected = false;
+            try { fnCall(rt, "Media.ImagePainter.End Drawing", {stale}); }
+            catch (const ScriptError&) { rejected = true; }
+            CHECK(rejected && pixels->revision() == 1);
+        }
+        CHECK(reg.findNode("m:Media.Painter.Draw Line")->source == "Media");
+        CHECK(!reg.findNode("m:Media.Painter.Draw Circle"));
+        CHECK(reg.findNode("m:ImageProbe.Image.First Red")->source == "ImageProbe");
+    }
+}
+#endif
 
 TEST(bytes_nodes) {
     TestRuntime rt;
@@ -5443,10 +5500,6 @@ TEST(bytes_nodes) {
         return v.empty() ? Value(std::string("<failed>")) : v[0];
     };
     const Value hello = bytesOf("Hello");
-    const Value svg = bytesOf("<svg width='42' height='23'></svg>");
-    const auto image = rt.registry().unwrap<fg::Image>(one("fn:Image.From Bytes", {{"Bytes", svg}}, "Image", "Image"));
-    CHECK(image && image->format() == "SVG" && image->bytes().view() == svg.bytesView());
-    CHECK(fg::Image(fg::Bytes("plain text")).format().empty());
     CHECK_EQ(one("fn:Bytes.Length", {{"Bytes", hello}}, "Length", "int").toInt(), int64_t(5));
     CHECK_EQ(one("fn:Bytes.Byte At", {{"Bytes", hello}, {"Index", Value(1)}}, "Byte", "byte").toInt(), int64_t('e'));
     std::string error;

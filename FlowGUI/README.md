@@ -110,7 +110,7 @@ Open `examples/ControlDashboard.flowui` in Designer. It uses a fixed toolbar row
 - **Spin Box** accepts numbers with an initial value, range, step size and decimal precision. Logic can use `Get Value` and `Set Value`. `Value Changed` fires on user input.
 - **Progress Bar** shows a value between Minimum and Maximum. Use **Show percentage** to toggle its label. Logic can change the range or value, read the endpoints, or get the percentage from 0 to 100.
 - **Slider** supports horizontal and vertical input. Set **Step** to zero for continuous dragging. Arrow keys move one step, Page Up and Page Down move ten, and Home and End jump to the limits. The wheel adjusts a focused slider. Only user changes fire **Value Changed**.
-- **Image View** stores the selected PNG, JPEG or SVG in the form. **Fit** keeps the whole picture visible, **Cover** crops it to fill the available area, **Stretch** scales both axes independently and **Original size** uses the source dimensions. **Advanced** controls how the image is aligned in the available space. Use **Load Image** for a path on the running computer, **Set Image** for an Image, or **Set Image Bytes** for encoded file bytes. These return whether the change succeeded and preserve the previous image on failure. **Clear Image**, **Has Image**, **Get Image Width** and **Get Image Height** operate on the current picture. Use **Get Image** to pass the current encoded source to another control. The display input limit is 32 MiB, with at most 8192 pixels per dimension and 33,554,432 pixels total.
+- **Image View** embeds the selected PNG, JPEG or SVG in the form. **Fit** keeps the whole picture visible, **Cover** crops it to fill the available area, **Stretch** scales each axis independently and **Original size** uses the source dimensions. Choose alignment under **Advanced**. In Logic, use **Set Image** to display an Image. The view accepts up to 8192 pixels per side and 33,554,432 pixels total. Embedded source files can be up to 32 MiB.
 - **Radio Button** selects one option at a time. With an empty **Group name**, options in the same layout share one choice, including across cells in a grid. Use a shared name to link options across layouts within the same form. Selecting a different option fires **Selected** on that option. Logic can use **Is Checked**, **Set Checked**, **Set Text** and **Set Enabled**.
 - Under **Layouts**, **Spacer** takes spare room between controls. Give it a fixed size in **Slot** for a precise gap. Its guide appears only in Designer. **Separator** draws a line across the layout. Set **Orientation** to override the automatic direction or change **Thickness**.
 - **Table View** has keyed columns defined in Details. Use `Add Row` or `Set Rows` with text values in column order. Short rows display empty cells. `Get Cell` and `Set Cell` take a zero-based row number and a column key. Enable **Editable cells** in Details to receive `Cell Edited` events.
@@ -126,7 +126,11 @@ In Logic, drag a typed reference from **My Script → Form Controls** onto the g
 
 ### Share an image between Logic, plugins and forms
 
-In either Flow Script or Form Logic, connect a file’s **Read Bytes** output to **Image → From Bytes**. The result is an immutable **Image** whose encoded data can be shared by multiple nodes. **Get Format** reports a hint from the file header, **Get Byte Count** gives the encoded size, and **Get Bytes** returns the original bytes. C++ plugins can use `std::shared_ptr<fg::Image>` from `<FlowGraph/Image.hpp>` without linking a GUI toolkit. A format hint does not validate the file. **Image View → Set Image** performs decoding and reports success.
+To open a file at runtime, connect **Media → Load Image** to **Image View → Set Image**. If you have encoded file bytes instead, use **Decode Image**. The **Failed** branch carries a diagnostic in **Error**. Any plugin can supply an Image, and a form can show its embedded artwork without Media.
+
+**Set Image** returns immediately. When the script sends several images before the view handles them, the newest pending image replaces the earlier ones. **Clear Image** participates in the same ordering. **Has Image** and **Get Image** wait for preceding changes. Use **Get Image** to share the current source snapshot with another view or plugin. Use the Image's **Get Width** and **Get Height** to inspect its dimensions. View alignment and cropping do not affect that snapshot.
+
+For a recording or analysis task, pass every source image directly to the processing nodes. A preview can skip intermediate images. See the [Media guide](../Plugins/Media/README.md) for the shared pixel format and plugin API.
 
 ## Work with charts
 
@@ -134,7 +138,7 @@ Open [Charts.flowui](examples/Charts.flowui) in FlowStudio and press **F5**, or 
 
 | Chart | Start with | Use for bulk data |
 | --- | --- | --- |
-| **Line Chart** | `Add Point` appends one X/Y sample. `Set Series Values` uses sequential X values starting at zero. | `Points From Columns` builds points for `Set Points` and `Append Points`. |
+| **Line Chart** | `Add Point` accepts a `Point2D`. Use **Split Pin** to wire X and Y independently. `Set Series Values` uses sequential X values starting at zero. | `Points From Columns` builds points for `Set Points` and `Append Points`. |
 | **Bar Chart** | `Append Bar` adds one value to a new category. `Append Category` adds a category with values for several series at once. `Set Bar Value` updates a bar at a zero-based category index. | `Set Categories` names categories in order. `Set Series Values` replaces a series and adds numbered categories for extra values. |
 | **Pie Chart** | `Set Slice Value` adds or updates a slice. | `Set Slices` accepts an array of `ChartItem` values. |
 | **TreeMap** | `Set Tile Value` adds or updates a tile. | `Set Tiles` accepts the same array. |
@@ -143,7 +147,7 @@ Open [SharedCharts.flowui](examples/SharedCharts.flowui) and drag the slider to 
 
 To build the data in Logic, use **Make Chart Item** with **Make Array**, or **Chart Items From Columns** for a batch. Each item has a unique key, a label, a value, a color and a parent key. Leave the parent empty for root items. A blank label uses the key. Older forms upgrade their slice and tile types and connections when opened. Searching for **Make Slice** or **Make Tile** finds the shared builder.
 
-Leave **Series** empty in data operations to use the first series. Setting data on a new series key creates it. Numeric arrays can contain integer or floating-point values. **Set Named Series**, **Set Named Slices** and **Set Named Tiles** accept custom inputs under the node's **Details → Inputs**. Use the item key as the pin name. Each Line series accepts an array of numbers or `ChartPoint` values. Existing labels, colors and parent relationships are preserved in named updates.
+Leave **Series** empty in data operations to use the first series. Setting data on a new series key creates it. Numeric arrays can contain integer or floating-point values. **Set Named Series**, **Set Named Slices** and **Set Named Tiles** accept custom inputs under the node's **Details → Inputs**. Use the item key as the pin name. Each Line series accepts an array of numbers or `Point2D` values. Existing labels, colors and parent relationships are preserved in named updates.
 
 [Events.flowui](examples/Events.flowui) uses `Append Category` to add one stack per second. For the Reads, Writes, and Errors series, `Append Category("12:00:00", [80, 32, 3])` supplies one value per series in **Get Series Keys** order. Missing values are zero. **Visible categories** sets the number of recent categories to follow, and **History capacity** sets how many to keep. A value of zero shows all categories or keeps all history, respectively.
 
@@ -157,9 +161,9 @@ Pie and TreeMap both support color changes, branch removal, and clearing their d
 
 In a chart's **Details → Appearance**, set the title above or below the plot and align it to Start, Center or End. The legend can appear above, below or beside the plot. On a side legend, Start and End align the list to the top and bottom.
 
-In Details, click the swatch beside a color field to pick a color. You can still type a hex code, clear the field for automatic color, or enter a palette reference such as `theme:0` where supported. In Logic, click the swatch beside an unconnected string input named `Color`. To recolor a comment, right-click its header and choose **Comment Color...**.
+In Details, click the swatch beside a color field to pick a color. You can still type a hex code, clear the field for automatic color, or enter a palette reference such as `theme:0` where supported. In Logic, click the swatch beside any unconnected **Color** pin, including **Border Color** and **Background**. To recolor a comment, right-click its header and choose **Comment Color...**.
 
-**Theme Color** and **Random Theme Color** return an RGB value as `#RRGGBB`, ready to connect to any Color input that accepts that format. Theme Color takes a zero-based index and wraps at the end of the active palette. Random Theme Color chooses a palette entry each time it is evaluated. A returned RGB value is fixed. Evaluate the node again after a theme change to get a color from the new palette.
+**Theme Color** and **Random Theme Color** return a shared **Color** value. Connect it directly to a chart, control or Media drawing node. Theme Color takes a zero-based index and wraps at the end of the active palette. Random Theme Color chooses a palette entry each time it is evaluated. A returned RGB value is fixed. Evaluate the node again after a theme change to get a color from the new palette.
 
 For Bar Chart, enter quoted category names separated by commas in Details. Bar layout can be grouped, stacked or percent, with horizontal or vertical bars. Line Chart offers numeric or time X values, fitted or manual Y ranges, a live view window, and a second axis. Configure its rendering mode, markers and initial values under **Series**.
 
@@ -184,7 +188,7 @@ Open [Signal Desk](examples/SignalDesk.flowui) and press **F5**. Drag the slider
 ## Edit values and plot samples
 
 - **Date Edit** and **Time Edit** use year/month/day and 24-hour hour/minute/second fields. Changing the year or month adjusts the last valid day, including leap years. **Set Date** and **Set Time** reject invalid values. The user events return each part as an integer. Disable **Show seconds** to display hours and minutes only.
-- **Color Picker** opens a color wheel with RGB, HSV, hex entry and theme swatches. Click the original color to restore it, **Apply** to save your choice or **Cancel** to discard. Turn off **Show hex code** to display just the swatch. Its **Color Changed** event and **Get Color** return `#RRGGBB`, the same format used by **Set Color** and **Theme Color**.
+- **Color Picker** opens a color wheel with RGB, HSV, alpha, hex entry and theme swatches. Click the original color to restore it, **Apply** to save your choice or **Cancel** to discard. Turn off **Show hex code** to display just the swatch. Its **Color Changed** event and **Get Color** return **Color**. The hex representation is `#RRGGBB` for opaque colors and `#RRGGBBAA` for translucent colors.
 - **Gauge** displays a value with configurable limits, sweep, thickness, unit and needle. Under **Advanced**, disable **Automatic start angle** to set the starting angle in clockwise degrees from the right. Multiple value writes before the UI catches up are combined, and a read observes preceding writes. **Sparkline** keeps a compact line or column history. **Append Value** respects its point limit. Zero keeps the entire history.
 - **Scatter Chart** and **Histogram** use keyed series. Leave the key blank for the first series. Appending to a new key adds a series. Scatter’s initial values use sequential X coordinates starting at zero. Use **Set Points**, **Append Point** or **Append Bubble** for explicit coordinates. Histograms support automatic bins, percentages, cumulative counts, mean and quantile queries.
 - **Heat Map** accepts row names and values ordered one column at a time. **Append Column** adds a sample across the rows. **Set Cell** changes a single existing cell. When history is capped, column indices still count from the first column ever added. Use **Get First Column** to find the oldest one still available.
@@ -204,17 +208,15 @@ Open [Workspace](examples/Components/Workspace.flowui) and press **F5**. Click t
 
 ## Draw on a Canvas or create an Image
 
-Try [Signal Board](examples/SignalBoard.flowui) in FlowStudio. Click in the left pane to move the beacon. The right pane shows a snapshot made by **Get Drawing → To Image → Set Image**. Pan or zoom the canvas to see which parts of the view are separate from the drawing.
+Try [Signal Board](examples/SignalBoard.flowui) in FlowStudio with the Media plugin. Click in the left pane to move the beacon. The right pane shows a snapshot made with **Snapshot → Set Image**. Pan or zoom the canvas to see which parts belong to the view.
 
-[Draw Badge](examples/DrawBadge.flow) runs without a window or plugins. Run `flow --no-plugins FlowGUI/examples/DrawBadge.flow` to print an SVG. To save the image from a graph, connect **To Image → Get Bytes** to **Write Bytes** on a file opened for writing by the FileSystem plugin.
+[Draw Badge](examples/DrawBadge.flow) uses the same drawing nodes without a window. Run `flow FlowGUI/examples/DrawBadge.flow` from the repository root to write `Badge.png` in the current working directory.
 
-1. Create a **New Drawing** in Flow Script or Form Logic. Connect its **Object** pin to the **Target** of **Draw Line**, **Draw Rectangle**, **Draw Circle** or **Draw Image**. These nodes also work directly on a Canvas.
-2. Give each item a key. Reuse a key to replace an item in its current layer. An empty key means `Shape`. Use **Remove Shape** for one item and **Clear** for all. The origin is at the top left, with Y increasing downwards. Circles use center coordinates.
-3. To annotate an existing image, use **Draw Image** first with an Image, its position and positive width and height. Then draw marks on top. The original image stays unchanged. PNG, JPEG and SVG data are embedded in the exported SVG.
-4. **Set Drawing** replaces the canvas contents with a snapshot. You can then edit the original drawing independently. **Get Drawing** captures the shapes in canvas coordinates. The grid, pan and zoom belong to the view. **Pressed** and **Context Requested** provide canvas coordinates, and **Reset View** restores the original zoom and position.
-5. **To Image** creates an SVG with a transparent background. Specify **Width** and **Height** to choose the output bounds. A zero dimension extends from the origin to the furthest shape along that axis. To keep a specific color across themes, enter a value such as `#21B49F`. Empty colors use the canvas accent, or `#2385D9` when exporting a new drawing directly from Core.
-
-For live updates, submit the drawing once or edit individual keys on the Canvas. Generate an Image when you need a snapshot. Canvas draws the geometry directly and reuses the decoded pictures.
+1. Drag the Canvas from Form Controls and connect it directly to the **Target** of **Draw Line**, **Draw Rectangle**, **Draw Ellipse**, **Draw Polyline**, **Draw Polygon** or **Draw Image**. These nodes share the **Painter** interface. The origin is at the top left and Y increases downwards.
+2. Leave **Key** empty to append a shape. Reuse a key to replace an existing shape in its original layer. Use **Remove Shape** to delete one named item or **Clear** to clear all marks. **Set Background Image** and **Clear Background** control the separate background.
+3. **Pressed** and **Context Requested** provide **Position** in canvas coordinates. Connect it to **Make Rect From Center** and use equal radii for a circle. Connect the resulting **Bounds** to **Draw Ellipse**. Use **Reset View** to restore the initial zoom and position.
+4. **Snapshot** captures the background and shapes, excluding the grid, pan and zoom. Choose an output Size. **Export SVG** produces vector markup.
+5. The same nodes work on an image between **Begin Drawing** and **End Drawing**. See the [Media guide](../Plugins/Media/README.md) for image ownership and pin editing.
 
 ### Distribute controls with a plugin
 
