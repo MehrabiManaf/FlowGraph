@@ -127,7 +127,7 @@ In the [embedded example](https://github.com/MehrabiManaf/FlowGraph/tree/master/
   [GLWidgets](https://github.com/MehrabiManaf/GLWidgets) and the graph editor in `GLEditor/`.
 * **FlowGUI** (`FlowGUI/`) provides the form runtime and the designer workspace. The standalone `flowgui` runner opens saved forms.
 * **FileSystem** (`Plugins/FileSystem/`) provides file and folder nodes for scripts and graphical forms.
-* **[Media](Plugins/Media/README.md)** reads, draws and saves images in both runners. Try [Draw Badge](FlowGUI/examples/DrawBadge.flow) without a window or [Signal Board](FlowGUI/examples/SignalBoard.flowui) in FlowStudio.
+* **[Graphics](Plugins/Graphics/README.md)** reads, draws and saves images in both runners. Try [Draw Badge](FlowGUI/examples/DrawBadge.flow) without a window or [Signal Board](FlowGUI/examples/SignalBoard.flowui) in FlowStudio.
 
 Also: `Examples/` (sample scripts, `flowstudio-qt` - FlowGraph Studio on the Qt editor library - and the embedded example),
 `Tests/`, `Docs/`.
@@ -155,7 +155,9 @@ loads the plugins in the `plugins` folder next to it and in `FLOW_PLUGIN_PATH`; 
 
 Pass a `.flow` or `.flowui` file to `flowstudio` to open it directly. Choose **File → Project Browser** to switch projects. For scripts, **Debug → Launch Configurations** manages the `.flowlaunch` file beside the script.
 
-Use `flowgui --check form.flowui` to check a form and its logic without opening a window. Both runners load plugins from the `plugins` directory beside the executable and from `FLOW_PLUGIN_PATH`. The included **FileSystem** plugin provides text and binary file operations.
+Use `flowgui --check form.flowui` to check a form and its logic without opening a window. The standard packages include **FileSystem** for file operations and **Graphics** for still images and drawing. Both runners and FlowStudio load plugins from the `plugins` directory beside the executable and from `FLOW_PLUGIN_PATH`.
+
+The planned **Media** plugin for audio and video will be a separate download. The standard packages do not require FFmpeg. For optional plugins, use a build matching your FlowGraph version and platform. Point `FLOW_PLUGIN_PATH` at the folder containing the plugin library before starting the application.
 
 ### Profile a script
 
@@ -193,7 +195,7 @@ FlowGraph has two licenses; `LICENSE` lists which part has which, and every sour
 
 | Part | License |
 |-|-|
-| `Core/` (FlowGraphCore), `EditorCore/` (what the editors share), `Apps/Flow/` (`flow`), `Plugins/FileSystem/`, `Plugins/Media/`, the tests, tools and build files | **MIT** (`LICENSES/MIT.txt`) |
+| `Core/` (FlowGraphCore), `EditorCore/` (what the editors share), `Apps/Flow/` (`flow`), `Plugins/FileSystem/`, `Plugins/Graphics/`, the tests, tools and build files | **MIT** (`LICENSES/MIT.txt`) |
 | `GLEditor/` and `Apps/Studio/` (`flowstudio`), `FlowGUI/` and `Apps/FlowGUI/` (`flowgui`), `Editor/` (the Qt ScriptEditor library), `Examples/QtStudio/` (`flowstudio-qt`), `Examples/Embedded/` | **GPL-3.0-only** (`LICENSES/GPL-3.0.txt`) |
 
 The runtime can be used in any application, closed source included, and plugins may have any license. The Qt editor is GPL

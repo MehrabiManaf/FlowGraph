@@ -60,7 +60,7 @@ jobs:
           cmake --install build/windows-release --prefix "dist/$PACKAGE" --component FlowGraph
           cp -r LICENSE LICENSES README.md "dist/$PACKAGE/"
           mkdir -p "dist/$PACKAGE/examples" "dist/$PACKAGE/Docs" "dist/$PACKAGE/FlowGUI"
-          cp Examples/Scripts/*.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "dist/$PACKAGE/examples/"
+          cp Examples/Scripts/*.flow FlowGUI/examples/DrawBadge.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "dist/$PACKAGE/examples/"
           cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md "dist/$PACKAGE/Docs/"
           cp FlowGUI/README.md "dist/$PACKAGE/FlowGUI/"
       - name: Check that the package runs on its own
@@ -80,8 +80,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "flow --reference failed" }
           $out = & "$bin\flow.exe" "dist\$env:PACKAGE\examples\fizzbuzz.flow"
           if ($LASTEXITCODE -ne 0 -or $out -notcontains "FizzBuzz") { throw "the FizzBuzz example does not run: $out" }
-          $nodes = & "$bin\flow.exe" --reference | Select-String -SimpleMatch "from FileSystem"
-          if ($LASTEXITCODE -ne 0 -or -not $nodes) { throw "flow does not load the FileSystem plugin (bin\plugins)" }
+          $nodes = & "$bin\flow.exe" --reference
+          if ($LASTEXITCODE -ne 0) { throw "flow --reference failed with plugins" }
+          foreach ($plugin in "FileSystem", "Graphics") {
+            if (-not ($nodes -match "from $plugin\b")) { throw "flow does not load $plugin" }
+          }
+          if (Test-Path "$bin\plugins\Media.dll") { throw "Media belongs in a separate download" }
+          & "$bin\flow.exe" --check "dist\$env:PACKAGE\examples\DrawBadge.flow"
+          if ($LASTEXITCODE -ne 0) { throw "DrawBadge failed to compile with the packaged Graphics plugin" }
           # flowstudio: its libraries are all there (it prints its version without a window)...
           $p = Start-Process "$bin\flowstudio.exe" -ArgumentList "--version" -PassThru -Wait -NoNewWindow -RedirectStandardOutput version.txt
           if ($p.ExitCode -ne 0 -or -not (Select-String -Path version.txt -Pattern "^flowstudio ")) { throw "flowstudio does not start ($($p.ExitCode))" }
@@ -153,7 +159,7 @@ jobs:
           cmake --install build/linux-release --prefix "$dist" --component FlowGraph
           cp -r LICENSE LICENSES README.md "$dist/"
           mkdir -p "$dist/examples" "$dist/Docs" "$dist/FlowGUI"
-          cp Examples/Scripts/*.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "$dist/examples/"
+          cp Examples/Scripts/*.flow FlowGUI/examples/DrawBadge.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "$dist/examples/"
           cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md "$dist/Docs/"
           cp FlowGUI/README.md "$dist/FlowGUI/"
       - name: Check that the package runs on its own
@@ -180,7 +186,12 @@ jobs:
           "$dist/bin/flow" --version
           "$dist/bin/flow" --no-plugins --reference smoke-reference.md
           "$dist/bin/flow" "$dist/examples/fizzbuzz.flow" | grep -qx FizzBuzz
-          "$dist/bin/flow" --reference | grep -q "from FileSystem" || { echo "::error::flow does not load the FileSystem plugin (bin/plugins)"; exit 1; }
+          "$dist/bin/flow" --reference smoke-plugins.md
+          for plugin in FileSystem Graphics; do
+            grep -qw "from $plugin" smoke-plugins.md || { echo "::error::flow does not load $plugin"; exit 1; }
+          done
+          if [ -e "$dist/bin/plugins/Media.so" ]; then echo "::error::Media belongs in a separate download"; exit 1; fi
+          "$dist/bin/flow" --check "$dist/examples/DrawBadge.flow"
           "$dist/bin/flowstudio" --version | grep -q "^flowstudio " || { echo "::error::flowstudio does not start"; exit 1; }
           export XDG_DATA_HOME="$PWD/desktop-smoke"
           "$dist/bin/flowstudio-desktop" install
@@ -253,7 +264,8 @@ jobs:
             and draws with Vulkan (the graphics driver's, or Mesa's).
           - **SHA256SUMS.txt**: checksums of both.
 
-          Plugins are binary: build them against this release (the loader refuses a plugin made for another build, with the reason).
+          Both packages include the FileSystem and Graphics plugins. Graphics uses ThorVG and stb.
+          Their license texts are in \`share/doc/FlowGraph/Graphics\`. Build additional binary plugins against this release.
           The Qt editor library (\`FlowGraph::ScriptEditor\`) is not in the packages: build it from the sources (Docs/Embedding.md).
 
           Licenses: the runtime (FlowGraphCore) and \`flow\` are MIT; \`flowstudio\` and \`flowgui\` are GPL-3.0-only. They use GLWidgets (MIT)

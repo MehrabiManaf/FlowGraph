@@ -19,7 +19,7 @@
           },
           {
             "id": 3,
-            "def": "media.decode",
+            "def": "graphics.decode",
             "x": 255,
             "y": 0,
             "defaults": {
@@ -166,7 +166,7 @@
           },
           {
             "id": 3,
-            "def": "m:Media.Painter.Draw Line",
+            "def": "m:Graphics.Painter.Draw Line",
             "x": 340,
             "y": 0,
             "defaults": {
@@ -177,7 +177,7 @@
           },
           {
             "id": 4,
-            "def": "m:Media.Painter.Draw Ellipse",
+            "def": "m:Graphics.Painter.Draw Ellipse",
             "x": 740,
             "y": 0,
             "defaults": {
@@ -187,7 +187,7 @@
           },
           {
             "id": 5,
-            "def": "m:Media.Painter.Draw Ellipse",
+            "def": "m:Graphics.Painter.Draw Ellipse",
             "x": 1130,
             "y": 0,
             "defaults": {
@@ -197,7 +197,7 @@
           },
           {
             "id": 6,
-            "def": "fn:Media.Make Rect From Center",
+            "def": "fn:Graphics.Make Rect From Center",
             "x": 355,
             "y": 360,
             "defaults": {
@@ -207,7 +207,7 @@
           },
           {
             "id": 11,
-            "def": "fn:Media.Make Rect From Center",
+            "def": "fn:Graphics.Make Rect From Center",
             "x": 755,
             "y": 360,
             "defaults": {
@@ -217,7 +217,7 @@
           },
           {
             "id": 7,
-            "def": "m:Media.Painter.Snapshot",
+            "def": "m:Graphics.Painter.Snapshot",
             "x": 1520,
             "y": 0,
             "defaults": {

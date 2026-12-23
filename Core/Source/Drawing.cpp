@@ -280,54 +280,54 @@ Value combinePinFields(const Registry& reg, const TypeDesc* type, const Value* v
 }
 
 void registerGraphicsTypes(Registry& r) {
-    r.registerEnum<PixelFormat>("PixelFormat", "Media")
+    r.registerEnum<PixelFormat>("PixelFormat", "Graphics")
         .value("RGBA8", PixelFormat::RGBA8).value("BGRA8", PixelFormat::BGRA8)
         .value("RGB8", PixelFormat::RGB8).value("BGR8", PixelFormat::BGR8).value("Gray8", PixelFormat::Gray8);
-    r.registerEnum<AlphaMode>("AlphaMode", "Media")
+    r.registerEnum<AlphaMode>("AlphaMode", "Graphics")
         .value("Straight", AlphaMode::Straight).value("Premultiplied", AlphaMode::Premultiplied).value("Opaque", AlphaMode::Opaque);
-    r.registerClass<Point2D>("Point2D", "Media")
+    r.registerClass<Point2D>("Point2D", "Graphics")
         .readonly("X", &Point2D::x).readonly("Y", &Point2D::y).toString(pointText);
-    r.addFunction("Media.Make Point", [](double x, double y) {
+    r.addFunction("Graphics.Make Point", [](double x, double y) {
         if (!std::isfinite(x) || !std::isfinite(y)) throw ScriptError("Point coordinates must be finite.");
         return Point2D{x, y};
-    }, {"X", "Y"}).makePure().withCategory("Media|Point2D").withResultName("Point");
-    r.registerClass<Color>("Color", "Media")
+    }, {"X", "Y"}).makePure().withCategory("Graphics|Point2D").withResultName("Point");
+    r.registerClass<Color>("Color", "Graphics")
         .toString([](const Color& c) { return c.text(); })
         .readonly("Red", &Color::red).readonly("Green", &Color::green)
         .readonly("Blue", &Color::blue).readonly("Alpha", &Color::alpha);
-    r.addFunction("Media.Make Color", [](std::int64_t red, std::int64_t green, std::int64_t blue, std::int64_t alpha) {
+    r.addFunction("Graphics.Make Color", [](std::int64_t red, std::int64_t green, std::int64_t blue, std::int64_t alpha) {
         for (auto component : {red, green, blue, alpha})
             if (component < 0 || component > 255) throw ScriptError("Color channels must be between 0 and 255.");
         return Color{std::uint8_t(red), std::uint8_t(green), std::uint8_t(blue), std::uint8_t(alpha)};
-    }, {"Red", "Green", "Blue", "Alpha"}).makePure().withCategory("Media|Color").withDefault(3, Value(255)).withResultName("Color");
-    r.registerClass<Size2D>("Size2D", "Media")
+    }, {"Red", "Green", "Blue", "Alpha"}).makePure().withCategory("Graphics|Color").withDefault(3, Value(255)).withResultName("Color");
+    r.registerClass<Size2D>("Size2D", "Graphics")
         .readonly("Width", &Size2D::width).readonly("Height", &Size2D::height).toString(sizeText);
-    r.registerClass<Rect2D>("Rect2D", "Media")
+    r.registerClass<Rect2D>("Rect2D", "Graphics")
         .readonly("Position", [](const Rect2D& rect) { return rect.position; })
         .readonly("Size", [](const Rect2D& rect) { return rect.size; })
         .toString([](const Rect2D& rect) { return pointText(rect.position) + ", " + sizeText(rect.size); });
-    r.registerClass<Pen>("Pen", "Media")
+    r.registerClass<Pen>("Pen", "Graphics")
         .readonly("Color", [](const Pen& p) { return p.color; }).readonly("Width", &Pen::width)
         .toString([](const Pen& p) { return p.color.text() + ", " + decimal(p.width); });
-    r.registerClass<Brush>("Brush", "Media")
+    r.registerClass<Brush>("Brush", "Graphics")
         .readonly("Color", [](const Brush& brush) { return brush.color; })
         .toString([](const Brush& brush) { return brush.color.text(); });
-    r.addFunction("Media.Make Size", [](double w, double h) { return Size2D{w, h}; }, {"Width", "Height"})
-        .makePure().withCategory("Media|Size2D").withResultName("Size");
-    r.addFunction("Media.Make Rect", [](Point2D p, Size2D size) { return Rect2D{p, size}; }, {"Position", "Size"})
-        .makePure().withCategory("Media|Rect2D").withResultName("Bounds").withDefault(0, Value("0, 0")).withDefault(1, Value("100, 60"));
-    r.addFunction("Media.Make Rect From Center", [](Point2D center, double rx, double ry) {
+    r.addFunction("Graphics.Make Size", [](double w, double h) { return Size2D{w, h}; }, {"Width", "Height"})
+        .makePure().withCategory("Graphics|Size2D").withResultName("Size");
+    r.addFunction("Graphics.Make Rect", [](Point2D p, Size2D size) { return Rect2D{p, size}; }, {"Position", "Size"})
+        .makePure().withCategory("Graphics|Rect2D").withResultName("Bounds").withDefault(0, Value("0, 0")).withDefault(1, Value("100, 60"));
+    r.addFunction("Graphics.Make Rect From Center", [](Point2D center, double rx, double ry) {
         return Rect2D{{center.x - rx, center.y - ry}, {2 * rx, 2 * ry}};
-    }, {"Center", "Radius X", "Radius Y"}).makePure().withCategory("Media|Rect2D").withResultName("Bounds")
+    }, {"Center", "Radius X", "Radius Y"}).makePure().withCategory("Graphics|Rect2D").withResultName("Bounds")
         .withDefault(0, Value("0, 0")).withDefault(1, Value(10.)).withDefault(2, Value(10.));
-    r.addFunction("Media.Make Pen", makePen, {"Color", "Width"}).makePure().withCategory("Media|Pen")
+    r.addFunction("Graphics.Make Pen", makePen, {"Color", "Width"}).makePure().withCategory("Graphics|Pen")
         .withResultName("Pen").withDefault(0, Value("#2385D9")).withDefault(1, Value(2.));
-    r.addFunction("Media.Make Brush", [](Color color) {
+    r.addFunction("Graphics.Make Brush", [](Color color) {
         if (color.themeIndex) throw ScriptError("Resolve the theme color before drawing.");
         return Brush{color};
     }, {"Color"})
-        .makePure().withCategory("Media|Brush").withResultName("Brush").withDefault(0, Value("#2385D9"));
-    r.registerClass<Image>("Image", "Media")
+        .makePure().withCategory("Graphics|Brush").withResultName("Brush").withDefault(0, Value("#2385D9"));
+    r.registerClass<Image>("Image", "Graphics")
         .doc("An image of decoded pixels. Duplicate Image captures its current pixels.")
         .toString([](const Image& image) {
             return "Image (" + std::to_string(image.width()) + " x " + std::to_string(image.height()) + ")";
@@ -337,7 +337,7 @@ void registerGraphicsTypes(Registry& r) {
         .method("Get Pixel Format", &Image::format)
         .method("Get Alpha Mode", &Image::alphaMode)
         .method("Get Pixel Byte Count", &Image::byteCount);
-    r.registerClass<Painter>("Painter", "Media").abstract()
+    r.registerClass<Painter>("Painter", "Graphics").abstract()
         .method("Get Shape Count", &Painter::count)
         .method("Clear", &Painter::clear)
         .method("Remove Shape", &Painter::remove, {"Key"});

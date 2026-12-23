@@ -1062,7 +1062,7 @@ void checkAppendSinglePoint() {
     auto& graph = form.logic.addEventGraph();
     const auto opened = graph.addNode("event:Form.Opened").id;
     const auto target = graph.addNode("hostvar:Trend").id;
-    auto& point = graph.addNode("fn:Media.Make Point");
+    auto& point = graph.addNode("fn:Graphics.Make Point");
     point.defaults = {{"X", 7.0}, {"Y", 42.0}};
     const auto pointId = point.id;
     fg::Runtime editor;
@@ -1515,9 +1515,9 @@ void checkImageUpdates(const std::string& plugins) {
         check(output.imageSize().width == 60 && output.imageSize().height == 40 &&
               (output.picture().pixels()[0] & 255) == 255, "Get Image must preserve the embedded SVG source size");
     }
-    const auto first = g.addNode("fn:Media.Create Image").id;
+    const auto first = g.addNode("fn:Graphics.Create Image").id;
     g.nodes.back().defaults = {{"Width", 12}, {"Height", 3}};
-    const auto last = g.addNode("fn:Media.Create Image").id;
+    const auto last = g.addNode("fn:Graphics.Create Image").id;
     g.nodes.back().defaults = {{"Width", 18}, {"Height", 4}};
     g.connections = {{opened, "Then", first, "In"}, {first, "Then", last, "In"}};
     {
@@ -1575,18 +1575,18 @@ void checkCanvasDrawing(const std::string& plugins) {
     auto ev = g.addNode("event:Form.Opened").id;
     auto board = g.addNode("hostvar:Board").id;
     auto preview = g.addNode("hostvar:Preview").id;
-    auto line = g.addNode("m:Media.Painter.Draw Line").id;
+    auto line = g.addNode("m:Graphics.Painter.Draw Line").id;
     g.nodes.back().defaults = {{"Key", "path"}, {"End", "74, 49"}, {"Pen", "#11BBAA, 3"}};
-    auto stamp = g.addNode("media.decode").id;
+    auto stamp = g.addNode("graphics.decode").id;
     g.nodes.back().defaults["Bytes"] = fg::Bytes("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><circle cx='4' cy='4' r='3' fill='red'/></svg>");
-    auto add = g.addNode("m:Media.Painter.Draw Image").id;
+    auto add = g.addNode("m:Graphics.Painter.Draw Image").id;
     g.nodes.back().defaults = {{"Key", "stamp"}, {"Destination", "0, 0, 8, 8"}};
-    auto toImage = g.addNode("m:Media.Painter.Snapshot").id;
+    auto toImage = g.addNode("m:Graphics.Painter.Snapshot").id;
     g.nodes.back().defaults = {{"Size", "75, 50"}};
     auto display = g.addNode("m:FormImage.Set Image").id;
     auto press = g.addNode("event:Board.Pressed").id;
     g.nodes.back().props["split.out.Position"] = "1";
-    auto move = g.addNode("m:Media.Painter.Draw Line").id;
+    auto move = g.addNode("m:Graphics.Painter.Draw Line").id;
     g.nodes.back().props["split.in.Start"] = "1";
     g.nodes.back().defaults = {{"Key", "path"}, {"End", "74, 49"}, {"Pen", "#FF0000, 4"}};
     g.connections = {
@@ -2374,7 +2374,7 @@ void checkPaletteControls(const std::string& imagePlugins) {
     a.toggle();
     queue.applyNext();
     check(a.checked() && !b.checked() && other.checked() && pictureView.imageSize().width == 80,
-          "a plugin without Media must be able to display its decoded image");
+          "a plugin without Graphics must be able to display its decoded image");
     third.setChecked(true);
     check(third.checked() && !other.checked() && a.checked() && worker.lock()->waitIdle(2000) && queue.empty(),
           "named groups must work across layout boundaries without emitting programmatic events");

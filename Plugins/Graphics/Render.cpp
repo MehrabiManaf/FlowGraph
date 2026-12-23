@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "Media.hpp"
+#include "Graphics.hpp"
 #include <thorvg.h>
 #include <FlowGraph/Encoding.hpp>
 #include <locale>
@@ -8,7 +8,7 @@
 #include <cstring>
 #include <mutex>
 
-namespace media {
+namespace graphics {
 namespace {
 void check(tvg::Result result) {
     if (result != tvg::Result::Success) throw ScriptError("Could not render the drawing or SVG.");
@@ -191,4 +191,4 @@ std::string exportSvg(const Drawing& drawing, std::int64_t width, std::int64_t h
     xml << "</svg>";
     return std::move(xml).str();
 }
-} // namespace media
+} // namespace graphics

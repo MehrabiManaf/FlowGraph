@@ -20,7 +20,7 @@
         },
         {
           "id": 2,
-          "def": "fn:Media.Create Image",
+          "def": "fn:Graphics.Create Image",
           "x": 255,
           "y": 0,
           "defaults": {
@@ -31,13 +31,13 @@
         },
         {
           "id": 3,
-          "def": "m:Media.Image.Begin Drawing",
+          "def": "m:Graphics.Image.Begin Drawing",
           "x": 595,
           "y": 0
         },
         {
           "id": 4,
-          "def": "m:Media.Painter.Draw Ellipse",
+          "def": "m:Graphics.Painter.Draw Ellipse",
           "x": 940,
           "y": 0,
           "defaults": {
@@ -48,7 +48,7 @@
         },
         {
           "id": 5,
-          "def": "m:Media.Painter.Draw Ellipse",
+          "def": "m:Graphics.Painter.Draw Ellipse",
           "x": 1330,
           "y": 0,
           "defaults": {
@@ -59,13 +59,13 @@
         },
         {
           "id": 6,
-          "def": "m:Media.ImagePainter.End Drawing",
+          "def": "m:Graphics.ImagePainter.End Drawing",
           "x": 1730,
           "y": 0
         },
         {
           "id": 7,
-          "def": "media.save",
+          "def": "graphics.save",
           "x": 2060,
           "y": 0,
           "defaults": {

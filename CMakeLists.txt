@@ -19,7 +19,7 @@ option(FG_BUILD_FLOWGUI  "Build FlowGUI and enable graphical projects in FlowStu
 option(FG_BUILD_TESTS    "Build the unit tests"                            ON)
 option(FG_BUILD_EXAMPLES "Build the examples"                              ON)
 option(FG_SHARED         "Build FlowGraphCore and FlowGraphEditor as shared libraries" ON)
-option(FG_BUILD_PLUGINS  "Build the standard plugins (FileSystem and Media)"         ON)
+option(FG_BUILD_PLUGINS  "Build the standard plugins (FileSystem and Graphics)" ON)
 option(FG_INSTALL        "Generate the install rules"                      ON)
 
 if(FG_SHARED)
@@ -64,6 +64,7 @@ endif()
 # ---- the standard plugins: in bin/plugins, loaded by flow and flowstudio, and in the release packages ----
 if(FG_BUILD_PLUGINS)
     add_subdirectory(Plugins/FileSystem)
+    add_dependencies(flow FileSystem)
 endif()
 
 # ---- FlowGraph Studio: the editor on GLWidgets (its own widgets and GPU drawing on SDL3), no Qt ----------------------
@@ -96,7 +97,8 @@ if(FG_BUILD_GLEDITOR OR FG_BUILD_FLOWGUI)
 endif()
 
 if(FG_BUILD_PLUGINS)
-    add_subdirectory(Plugins/Media)
+    # Configure Graphics after the UI targets so it can reuse GLWidgets' ThorVG build.
+    add_subdirectory(Plugins/Graphics)
 endif()
 
 # ---- the Qt editor: Qt 6 widgets + KDDockWidgets, the ScriptEditor library for Qt applications ----------------------

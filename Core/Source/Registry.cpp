@@ -637,6 +637,8 @@ void Registry::rebuildGenerated() const {
     // ---- classes: properties, constructors, casts; enums
     for (auto& t : types_) {
         const TypeDesc* td = &t;
+        // Keep graphics conversions and pixel format choices beside the drawing nodes.
+        const bool groupByType = td->category == "Graphics";
         if (td->isClass()) {
             std::string cat = (td->category.empty() ? td->name : td->category + "|" + td->name);
             for (auto& p : td->properties) {
@@ -696,7 +698,7 @@ void Registry::rebuildGenerated() const {
             NodeDef cast;
             cast.id = "cast:" + td->name;
             cast.title = "Cast To " + td->name;
-            cast.category = "Casting";
+            cast.category = groupByType ? cat : "Casting";
             cast.keywords = "cast as convert";
             cast.source = td->source;
             cast.pins.push_back(execIn());
@@ -714,7 +716,7 @@ void Registry::rebuildGenerated() const {
             NodeDef e;
             e.id = "enum:" + td->name;
             e.title = td->name;
-            e.category = "Enums|" + td->name;
+            e.category = (groupByType ? td->category : "Enums") + "|" + td->name;
             e.source = td->source;
             e.pure = true;
             e.style = NodeStyle::Pure;
@@ -729,13 +731,13 @@ void Registry::rebuildGenerated() const {
                 if (!value.choices.empty()) value.def = value.choices.front();
                 e.settings.push_back(std::move(value));
             }
-            e.expand = [td](const NodeBuildCtx&, std::vector<NodeTemplate>& out) {
+            e.expand = [td, category = e.category](const NodeBuildCtx&, std::vector<NodeTemplate>& out) {
                 for (auto& v : td->enumValues) {
                     NodeTemplate nt;
                     nt.defId = "enum:" + td->name;
                     nt.props["value"] = v.name;
                     nt.title = td->name + "." + v.name;
-                    nt.category = "Enums|" + td->name;
+                    nt.category = category;
                     nt.doc = v.doc;
                     nt.style = NodeStyle::Pure;
                     nt.pins.push_back(dataOut("Value", td->name));

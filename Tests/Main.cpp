@@ -5381,7 +5381,7 @@ Value bytesOf(const std::string& s) { return Value(Bytes(s)); }
 TEST(graphics_types_work_without_plugins) {
     TestRuntime rt;
     CHECK(rt.registry().findType("Image") && rt.registry().findType("Painter") && !rt.registry().findType("Drawing"));
-    CHECK(!rt.registry().findNode("media.load"));
+    CHECK(!rt.registry().findNode("graphics.load"));
     const std::uint8_t data[]{1, 2, 3, 0, 4, 5, 6};
     auto image = Image::create(1, 2, PixelFormat::BGR8, {Bytes(data, sizeof(data)), 4, -4});
     const auto rgba = image->pixels(PixelFormat::RGBA8);
@@ -5421,26 +5421,26 @@ TEST(drawings_keep_order_and_independent_snapshots) {
     CHECK(bad && d.count() == 2);
 }
 
-#ifdef FG_TEST_MEDIA
-TEST(media_file_roundtrip_and_failed_decode) {
+#ifdef FG_TEST_GRAPHICS
+TEST(graphics_file_roundtrip_and_failed_decode) {
     TestRuntime rt;
-    CHECK(rt.loadPlugin(g_exeDir + "/plugins/Media" + kLibExt));
-    TempFolder dir("media");
-    const auto corrupt = fsNode(rt, "media.decode", {{"Bytes", bytesOf("broken")}});
+    CHECK(rt.loadPlugin(g_exeDir + "/plugins/Graphics" + kLibExt));
+    TempFolder dir("graphics");
+    const auto corrupt = fsNode(rt, "graphics.decode", {{"Bytes", bytesOf("broken")}});
     CHECK(corrupt.way == "failed" && !corrupt.out.at("Error").str().empty());
-    const auto invalid = fsNode(rt, "media.pixels", {{"Width", 1024}, {"Height", 1024}, {"Pixels", bytesOf("abc")}});
+    const auto invalid = fsNode(rt, "graphics.pixels", {{"Width", 1024}, {"Height", 1024}, {"Pixels", bytesOf("abc")}});
     CHECK(invalid.way == "failed");
     for (const auto* file : {"sample.png", "sample.jpeg"}) {
         GoGraph t;
-        auto create = t.node("fn:Media.Create Image", {{"Width", 16}, {"Height", 8}, {"Background", "#12345680"}});
-        auto save = t.node("media.save", {{"Path", dir[file]}});
+        auto create = t.node("fn:Graphics.Create Image", {{"Width", 16}, {"Height", 8}, {"Background", "#12345680"}});
+        auto save = t.node("graphics.save", {{"Path", dir[file]}});
         t.link(t.ev, "Then", create, "In");
         t.link(create, "Then", save, "In");
         t.link(create, "Image", save, "Target");
         t.link(save, "Then", t.say("saved"), "In");
         GoRun run(rt, t.s);
         CHECK(run.prog->ok() && goToEnd(run).ok && !run.log.empty() && run.log.front() == "saved");
-        auto loaded = fsNode(rt, "media.load", {{"Path", dir[file]}}, {{"Image", "Image"}});
+        auto loaded = fsNode(rt, "graphics.load", {{"Path", dir[file]}}, {{"Image", "Image"}});
         CHECK(loaded.way == "then");
         auto image = rt.registry().unwrap<Image>(loaded.out["Image"]);
         CHECK(image && image->width() == 16 && image->height() == 8);
@@ -5451,29 +5451,29 @@ TEST(media_file_roundtrip_and_failed_decode) {
     }
 }
 
-TEST(media_draws_on_decoded_images_and_shares_them_in_both_plugin_orders) {
-    const auto media = g_exeDir + "/plugins/Media" + kLibExt;
+TEST(graphics_draws_on_decoded_images_and_shares_them_in_both_plugin_orders) {
+    const auto graphics = g_exeDir + "/plugins/Graphics" + kLibExt;
     const auto probe = g_exeDir + "/imageplugins/ImageProbe" + kLibExt;
-    for (bool mediaFirst : {true, false}) {
+    for (bool graphicsFirst : {true, false}) {
         TestRuntime rt;
-        CHECK(rt.loadPlugin(mediaFirst ? media : probe));
-        CHECK(rt.loadPlugin(mediaFirst ? probe : media));
+        CHECK(rt.loadPlugin(graphicsFirst ? graphics : probe));
+        CHECK(rt.loadPlugin(graphicsFirst ? probe : graphics));
         auto& reg = rt.registry();
         auto input = fnCall(rt, "Probe.Test Image", {});
-        auto frozen = fnCall(rt, "Media.Image.Duplicate Image", {input});
-        auto painter = fnCall(rt, "Media.Image.Begin Drawing", {input});
-        auto other = fnCall(rt, "Media.Image.Begin Drawing", {input});
+        auto frozen = fnCall(rt, "Graphics.Image.Duplicate Image", {input});
+        auto painter = fnCall(rt, "Graphics.Image.Begin Drawing", {input});
+        auto other = fnCall(rt, "Graphics.Image.Begin Drawing", {input});
         auto start = reg.wrap(std::make_shared<Point2D>(0., 10.));
         auto end = reg.wrap(std::make_shared<Point2D>(79., 10.));
-        auto red = fnCall(rt, "Media.Make Color", {255, 0, 0, 255});
-        auto pen = fnCall(rt, "Media.Make Pen", {red, 6.});
-        fnCall(rt, "Media.Painter.Draw Line", {painter, start, end, pen, "mark"});
-        fnCall(rt, "Media.Painter.Draw Line", {painter, end, start, pen, "mark"});
+        auto red = fnCall(rt, "Graphics.Make Color", {255, 0, 0, 255});
+        auto pen = fnCall(rt, "Graphics.Make Pen", {red, 6.});
+        fnCall(rt, "Graphics.Painter.Draw Line", {painter, start, end, pen, "mark"});
+        fnCall(rt, "Graphics.Painter.Draw Line", {painter, end, start, pen, "mark"});
         CHECK(reg.unwrap<Painter>(painter)->count() == 1);
         CHECK(reg.unwrap<Image>(input)->row(8)[10] == 120);
-        const auto svg = fnCall(rt, "Media.Painter.Export SVG", {painter, reg.wrap(std::make_shared<Size2D>(80., 20.))}).str();
+        const auto svg = fnCall(rt, "Graphics.Painter.Export SVG", {painter, reg.wrap(std::make_shared<Size2D>(80., 20.))}).str();
         CHECK(has(svg, "stroke-width='6'") && has(svg, "width='80'"));
-        auto result = fnCall(rt, "Media.ImagePainter.End Drawing", {painter});
+        auto result = fnCall(rt, "Graphics.ImagePainter.End Drawing", {painter});
         CHECK(fnCall(rt, "ImageProbe.Image.First Red", {result}).toInt() == 120);
         auto pixels = reg.unwrap<Image>(result);
         CHECK(pixels == reg.unwrap<Image>(input) && pixels->revision() == 1);
@@ -5482,12 +5482,12 @@ TEST(media_draws_on_decoded_images_and_shares_them_in_both_plugin_orders) {
         CHECK(reg.unwrap<Image>(frozen)->row(8)[10] == 120);
         for (const auto& stale : {painter, other}) {
             bool rejected = false;
-            try { fnCall(rt, "Media.ImagePainter.End Drawing", {stale}); }
+            try { fnCall(rt, "Graphics.ImagePainter.End Drawing", {stale}); }
             catch (const ScriptError&) { rejected = true; }
             CHECK(rejected && pixels->revision() == 1);
         }
-        CHECK(reg.findNode("m:Media.Painter.Draw Line")->source == "Media");
-        CHECK(!reg.findNode("m:Media.Painter.Draw Circle"));
+        CHECK(reg.findNode("m:Graphics.Painter.Draw Line")->source == "Graphics");
+        CHECK(!reg.findNode("m:Graphics.Painter.Draw Circle"));
         CHECK(reg.findNode("m:ImageProbe.Image.First Red")->source == "ImageProbe");
     }
 }

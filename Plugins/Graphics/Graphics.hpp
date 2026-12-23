@@ -2,7 +2,7 @@
 #pragma once
 #include <FlowGraph/SharedTypes/Drawing.hpp>
 
-namespace media {
+namespace graphics {
 using namespace fg;
 using Picture = std::shared_ptr<Image>;
 
@@ -21,4 +21,4 @@ void save(const Image& image, const std::string& path, std::int64_t quality);
 Picture decodeSvg(std::string_view source);
 std::string exportSvg(const Drawing& drawing, std::int64_t width, std::int64_t height);
 Picture render(const Drawing& drawing, int width, int height, Color background, const Image* base = nullptr);
-} // namespace media
+} // namespace graphics

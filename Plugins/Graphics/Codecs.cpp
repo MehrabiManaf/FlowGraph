@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "Media.hpp"
+#include "Graphics.hpp"
 #include "FileIo.hpp"
 #include <algorithm>
 #include <cctype>
@@ -15,7 +15,7 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
 
-namespace media {
+namespace graphics {
 namespace {
 constexpr std::size_t maxEncoded = 256 * 1024 * 1024;
 struct Output {
@@ -83,4 +83,4 @@ void save(const Image& image, const std::string& path, std::int64_t quality) {
     const auto bytes = encode(image, file::utf8(file::path(path).extension()), quality);
     file::replace(path, bytes.str());
 }
-} // namespace media
+} // namespace graphics

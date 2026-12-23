@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-#include "Media.hpp"
+#include "Graphics.hpp"
 #include <FlowGraph/Plugin.hpp>
 #include <cmath>
 
-namespace media {
+namespace graphics {
 namespace {
 using ColorInput = std::shared_ptr<const Color>;
 
@@ -23,9 +23,9 @@ float number(double value) {
 void operation(Registry& reg, std::string id, std::string name, std::string doc,
                std::vector<PinDef> inputs, std::vector<PinDef> outputs, std::function<void(NodeCtx&)> run) {
     NodeDef def;
-    def.id = "media." + id;
+    def.id = "graphics." + id;
     def.title = std::move(name);
-    def.category = "Media|Image";
+    def.category = "Graphics|Image";
     def.doc = std::move(doc);
     def.pins.push_back(execIn());
     for (auto& pin : inputs) def.pins.push_back(std::move(pin));
@@ -108,7 +108,7 @@ void registerImages(Registry& reg) {
             c.out(0, c.registry().wrap(Image::create(c.in(1).toInt(), h, PixelFormat(c.in(3).toInt()),
                                                       {std::move(data), offset, stride})));
         });
-    reg.addFunction("Media.Create Image", [](std::int64_t w, std::int64_t h, ColorInput background) {
+    reg.addFunction("Graphics.Create Image", [](std::int64_t w, std::int64_t h, ColorInput background) {
         const auto count = pixelCount(w, h);
         const auto c = color(background, transparent);
         std::string pixels(count * 4, '\0');
@@ -117,7 +117,7 @@ void registerImages(Registry& reg) {
             pixels[i + 2] = char(c.blue); pixels[i + 3] = char(c.alpha);
         }
         return Image::create(w, h, PixelFormat::RGBA8, {Bytes(std::move(pixels))});
-    }, {"Width", "Height", "Background"}).withCategory("Media|Image").withResultName("Image")
+    }, {"Width", "Height", "Background"}).withCategory("Graphics|Image").withResultName("Image")
         .withDefault(0, Value(640)).withDefault(1, Value(480));
     reg.addExtension("Get Pixels", [](const Image& image, PixelFormat format) {
         return image.pixels(format);
@@ -125,7 +125,7 @@ void registerImages(Registry& reg) {
     reg.addExtension("Convert Pixel Format", [](const Image& image, PixelFormat format) {
         return Image::create(image.width(), image.height(), format, {image.pixels(format)});
     }, {"Format"}).withResultName("Image");
-    reg.registerClass<ImagePainter>("ImagePainter", "Media").base<Painter>();
+    reg.registerClass<ImagePainter>("ImagePainter", "Graphics").base<Painter>();
     reg.addExtension("Duplicate Image", [](const Image& image) { return image.snapshot(); }).withResultName("Image");
     reg.addExtension("Begin Drawing", [](Image& image) { return std::make_shared<ImagePainter>(image); })
         .withResultName("Painter").withDoc("Record keyed shapes for this image. End Drawing applies them together.");
@@ -180,9 +180,9 @@ void registerDrawing(Registry& reg) {
     }, {"Size"}).withDefault(0, Value("640, 480")).withResultName("Image");
 }
 } // namespace
-} // namespace media
+} // namespace graphics
 
 FG_PLUGIN(reg) {
-    media::registerImages(reg);
-    media::registerDrawing(reg);
+    graphics::registerImages(reg);
+    graphics::registerDrawing(reg);
 }

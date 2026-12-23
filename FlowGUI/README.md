@@ -126,11 +126,11 @@ In Logic, drag a typed reference from **My Script → Form Controls** onto the g
 
 ### Share an image between Logic, plugins and forms
 
-To open a file at runtime, connect **Media → Load Image** to **Image View → Set Image**. If you have encoded file bytes instead, use **Decode Image**. The **Failed** branch carries a diagnostic in **Error**. Any plugin can supply an Image, and a form can show its embedded artwork without Media.
+To open a file at runtime, connect **Graphics → Load Image** to **Image View → Set Image**. If you have encoded file bytes instead, use **Decode Image**. The **Failed** branch carries a diagnostic in **Error**. Any plugin can supply an Image, and a form can show its embedded artwork without Graphics.
 
 **Set Image** returns immediately. When the script sends several images before the view handles them, the newest pending image replaces the earlier ones. **Clear Image** participates in the same ordering. **Has Image** and **Get Image** wait for preceding changes. Use **Get Image** to share the current source snapshot with another view or plugin. Use the Image's **Get Width** and **Get Height** to inspect its dimensions. View alignment and cropping do not affect that snapshot.
 
-For a recording or analysis task, pass every source image directly to the processing nodes. A preview can skip intermediate images. See the [Media guide](../Plugins/Media/README.md) for the shared pixel format and plugin API.
+For a recording or analysis task, pass every source image directly to the processing nodes. A preview can skip intermediate images. See the [Graphics guide](../Plugins/Graphics/README.md) for the shared pixel format and plugin API.
 
 ## Work with charts
 
@@ -163,7 +163,7 @@ In a chart's **Details → Appearance**, set the title above or below the plot a
 
 In Details, click the swatch beside a color field to pick a color. You can still type a hex code, clear the field for automatic color, or enter a palette reference such as `theme:0` where supported. In Logic, click the swatch beside any unconnected **Color** pin, including **Border Color** and **Background**. To recolor a comment, right-click its header and choose **Comment Color...**.
 
-**Theme Color** and **Random Theme Color** return a shared **Color** value. Connect it directly to a chart, control or Media drawing node. Theme Color takes a zero-based index and wraps at the end of the active palette. Random Theme Color chooses a palette entry each time it is evaluated. A returned RGB value is fixed. Evaluate the node again after a theme change to get a color from the new palette.
+**Theme Color** and **Random Theme Color** return a shared **Color** value. Connect it directly to a chart, control or Graphics drawing node. Theme Color takes a zero-based index and wraps at the end of the active palette. Random Theme Color chooses a palette entry each time it is evaluated. A returned RGB value is fixed. Evaluate the node again after a theme change to get a color from the new palette.
 
 For Bar Chart, enter quoted category names separated by commas in Details. Bar layout can be grouped, stacked or percent, with horizontal or vertical bars. Line Chart offers numeric or time X values, fitted or manual Y ranges, a live view window, and a second axis. Configure its rendering mode, markers and initial values under **Series**.
 
@@ -208,7 +208,7 @@ Open [Workspace](examples/Components/Workspace.flowui) and press **F5**. Click t
 
 ## Draw on a Canvas or create an Image
 
-Try [Signal Board](examples/SignalBoard.flowui) in FlowStudio with the Media plugin. Click in the left pane to move the beacon. The right pane shows a snapshot made with **Snapshot → Set Image**. Pan or zoom the canvas to see which parts belong to the view.
+Try [Signal Board](examples/SignalBoard.flowui) in FlowStudio with the Graphics plugin. Click in the left pane to move the beacon. The right pane shows a snapshot made with **Snapshot → Set Image**. Pan or zoom the canvas to see which parts belong to the view.
 
 [Draw Badge](examples/DrawBadge.flow) uses the same drawing nodes without a window. Run `flow FlowGUI/examples/DrawBadge.flow` from the repository root to write `Badge.png` in the current working directory.
 
@@ -216,7 +216,7 @@ Try [Signal Board](examples/SignalBoard.flowui) in FlowStudio with the Media plu
 2. Leave **Key** empty to append a shape. Reuse a key to replace an existing shape in its original layer. Use **Remove Shape** to delete one named item or **Clear** to clear all marks. **Set Background Image** and **Clear Background** control the separate background.
 3. **Pressed** and **Context Requested** provide **Position** in canvas coordinates. Connect it to **Make Rect From Center** and use equal radii for a circle. Connect the resulting **Bounds** to **Draw Ellipse**. Use **Reset View** to restore the initial zoom and position.
 4. **Snapshot** captures the background and shapes, excluding the grid, pan and zoom. Choose an output Size. **Export SVG** produces vector markup.
-5. The same nodes work on an image between **Begin Drawing** and **End Drawing**. See the [Media guide](../Plugins/Media/README.md) for image ownership and pin editing.
+5. The same nodes work on an image between **Begin Drawing** and **End Drawing**. See the [Graphics guide](../Plugins/Graphics/README.md) for image ownership and pin editing.
 
 ### Distribute controls with a plugin
 

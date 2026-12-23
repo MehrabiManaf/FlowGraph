@@ -1,6 +1,6 @@
-# Media
+# Graphics
 
-Media adds still-image and drawing nodes to Flow Script and Form Logic. It runs on the CPU without opening a window. The same **Image** and **Painter** types are available in Core even when Media is absent.
+Graphics adds still-image and drawing nodes to Flow Script and Form Logic. It runs on the CPU without opening a window. The same **Image** and **Painter** types are available in Core even when Graphics is absent.
 
 ## Try it
 
