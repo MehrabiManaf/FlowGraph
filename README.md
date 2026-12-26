@@ -34,11 +34,33 @@ Disk Analyser uses the bundled FileSystem plugin to read file sizes. It groups s
 
 The x64 packages target Windows 10 or later and Linux with glibc 2.28 or newer. FlowStudio and FlowGUI use Direct3D 12 on Windows or Vulkan on Linux with X11 or Wayland. GLWidgets also provides an OpenGL fallback. The command-line runner `flow` works without a graphics device.
 
-## FlowGUI in 0.7.0
+## What's new in 0.8.0
 
-**Form Designer** and **Logic** share one workspace. A `.flowui` file stores the widget tree, properties, timers and event graphs. Preview runs the form with the debugger attached. The standalone `flowgui` runner opens the same file independently.
+### Design several windows and debug one application
 
-![FlowStudio Form Designer with the Charts dashboard, its widget tree and the Telemetry timer](Docs/Images/designer.png)
+A single `.flowui` file can hold multiple forms, shared actions and one graph program. In **Form Designer**, open **Project** to add a form, choose the startup window or embed a form inside another. In **Logic**, set a breakpoint in a shared function and follow calls from any window.
+
+Try `examples/TicketDesks.flowui`. Issue a ticket, open another desk and issue the next ticket there. Each desk remembers its own last ticket. Both increment the same counter.
+
+![Signal Desk in Form Designer with the control palette, widget inspector, gauge and form settings](Docs/Images/designer.png)
+
+Open `examples/SignalDesk.flowui` and press **F5**. Move the slider to change the gauge and add a sample. Try **View → History** and the **History** toolbar button. They share one action. Preview runs with the debugger attached. The standalone runner opens the same project with `bin/flowgui examples/SignalDesk.flowui`.
+
+### Draw with or without a window
+
+From the extracted package folder, run `bin/flow examples/DrawBadge.flow`. The script uses the bundled **Graphics** plugin to draw the ring below and save it as `Badge.png`. Choose a folder where you can write files.
+
+![The turquoise ring on a dark background produced by DrawBadge.flow](Docs/Images/badge.png)
+
+Try the same drawing commands on a FlowGUI canvas. Open `examples/SignalBoard.flowui` and click the canvas to move the beacon and see its snapshot in Image View.
+
+### Upgrade a project
+
+Open a copy of your 0.7 project and check **Compile Results**. Deprecated nodes still run in 0.8. Warnings identify their replacements. For example, add the new **Add Point** node and split its **Point** input to reconnect X and Y. **Make Chart Item** replaces **Make Slice** and **Make Tile**. Color commands now use a **Color** pin. Choose the new command with the same name and use the color picker, **Theme Color** or **Make Color** to set it.
+
+Rebuild third-party binary plugins against the 0.8 SDK before loading them.
+
+### Watch a live dashboard
 
 Open `examples/Charts.flowui` and press **F5**. A timer updates the dashboard every 250 ms. Toggle **Live updates**, move a chart to a different dock, or change the timer interval in the root layout's **Details** panel.
 
@@ -180,7 +202,7 @@ nodes behave and the FileSystem plugin; **[Docs/NodeReference.md](Docs/NodeRefer
 
 ## Development roadmap
 
-The next development goal is native executable export for scripts and forms. The proposed design generates C++ and uses a managed toolchain with target SDKs. One goal is to build Linux applications from Windows. Version 0.7.0 runs projects through the FlowGraph VM.
+The next planned plugins are **Media** for audio and video processing and **Network** for exchanging data between running applications. Native executable export and cross-compilation remain longer-term goals. FlowGraph 0.8 runs scripts and forms in the FlowGraph VM.
 
 ## Languages
 

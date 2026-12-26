@@ -1,11 +1,7 @@
 {
   "language": "fa",
   "texts": {
-    "pin:*/Target": ["Target", "هدف"],
     "node:cast:Message": ["Cast To Message", "تبدیل به Message"],
-    "pin:cast:Message/Success": ["Success", "موفق"],
-    "pin:cast:Message/Failed": ["Failed", "ناموفق"],
-    "pin:cast:Message/Object": ["Object", "شیء"],
     "pin:cast:Message/As Message": ["As Message", "به‌عنوان Message"],
     "node:event:NewMessage": ["NewMessage", "پیام تازه"],
     "node:event:NewMessage#doc": ["A message of the messages file. The script is run once for every message.", "یک پیام از پروندهٔ پیام‌ها. اسکریپت برای هر پیام یک بار اجرا می‌شود."],
