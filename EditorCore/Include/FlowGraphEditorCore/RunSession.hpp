@@ -44,7 +44,7 @@ enum class RunNotice {
 };
 
 struct OutputLogLimits {
-    size_t lines = 100'000;
+    size_t lines = 500'000;
     size_t bytes = 200 * 1024 * 1024;
 };
 
