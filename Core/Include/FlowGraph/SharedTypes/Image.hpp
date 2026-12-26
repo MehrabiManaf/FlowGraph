@@ -34,7 +34,7 @@ public:
     // Packed, top-down conversion. Reuses the underlying Bytes when possible.
     Bytes pixels(PixelFormat format, AlphaMode alpha = AlphaMode::Straight) const;
     Image& operator=(const Image&) = delete;
-    std::shared_ptr<Image> snapshot() const { return std::make_shared<Image>(*this); }
+    std::shared_ptr<Image> snapshot() const;
     // Commit a complete frame without changing the identity of the script object.
     void replacePixels(const Image& frame);
     std::uint64_t revision() const { return revision_; }

@@ -42,6 +42,12 @@ void premultiplyRow(std::span<const std::uint8_t> row, std::uint8_t* dest) {
 
 } // namespace
 
+// Keep the shared_ptr control block and its deleter in Core. A canvas can
+// retain this snapshot after the plugin requesting it has been unloaded.
+std::shared_ptr<Image> Image::snapshot() const {
+    return std::make_shared<Image>(*this);
+}
+
 void Image::replacePixels(const Image& frame) {
     if (frame.width() != width_ || frame.height() != height_) throw ScriptError("Image size mismatch.");
     plane_ = frame.plane_;

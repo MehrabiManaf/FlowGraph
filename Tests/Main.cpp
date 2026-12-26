@@ -5477,6 +5477,22 @@ TEST(drawings_keep_order_and_independent_snapshots) {
 }
 
 #ifdef FG_TEST_GRAPHICS
+TEST(graphics_snapshot_survives_plugin_unload) {
+    std::shared_ptr<Image> retained;
+    {
+        TestRuntime rt;
+        CHECK(rt.loadPlugin(g_exeDir + "/plugins/Graphics" + kLibExt));
+        auto& reg = rt.registry();
+        const std::uint8_t pixel[]{10, 20, 30, 255};
+        auto source = Image::create(1, 1, PixelFormat::RGBA8, {Bytes(pixel, sizeof(pixel))});
+        auto copy = fnCall(rt, "Graphics.Image.Duplicate Image", {reg.wrap(source)});
+        retained = reg.unwrap<Image>(copy);
+        CHECK(retained && retained->row(0).data() == source->row(0).data());
+    }
+    CHECK(retained->row(0)[2] == 30);
+    retained.reset();
+}
+
 TEST(graphics_composites_opaque_partial_and_transparent_pixels) {
     TestRuntime rt;
     CHECK(rt.loadPlugin(g_exeDir + "/plugins/Graphics" + kLibExt));
