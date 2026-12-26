@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -42,9 +43,14 @@ enum class RunNotice {
     StoppedByEdit,      // the script was changed: the run was stopped
 };
 
+struct OutputLogLimits {
+    size_t lines = 100'000;
+    size_t bytes = 200 * 1024 * 1024;
+};
+
 class RunSession {
 public:
-    RunSession(Document& doc, UiThread& ui);
+    RunSession(Document& doc, UiThread& ui, OutputLogLimits limits = {});
     ~RunSession();
     RunSession(const RunSession&) = delete;
     RunSession& operator=(const RunSession&) = delete;
@@ -114,6 +120,9 @@ public:
     Signal<const std::string&, int> paused;                       // graph, node
     Signal<> resumed;
     Signal<bool, const std::string&> finished;                    // ok, message
+    // The same output as logMessage, grouped once per UI drain. The view is valid during delivery.
+    struct LogEntry { fg::LogLevel level; std::string text; };
+    Signal<std::span<const LogEntry>> logBatch;
     Signal<int, const std::string&> logMessage;                   // fg::LogLevel, text
     Signal<RunNotice> notice;
     Signal<const std::string&, int, int, int> linkFired;          // graph, from, exec output, to
@@ -138,20 +147,24 @@ private:
     // the editor's event queue.
     void drainPending();
     void drainLogs();
+    void publishLogs(std::span<const LogEntry> logs);
+    void reportLog(fg::LogLevel level, std::string text);
     void clearPending();
     void reportLink(uint64_t generation, const std::string& graph, int from, int out, int to);
     void startDraining();
     void stopDraining();
     struct LinkEvent { uint64_t generation; std::string graph; int from, out, to; };
-    struct LogEvent { uint64_t generation; int level; std::string text; };
-    static constexpr size_t kMaxPendingLogs = 200000;
+    const OutputLogLimits logLimits_;
     struct LogBuffer {
-        void add(uint64_t generation, fg::LogLevel level, const std::string& text);
+        explicit LogBuffer(OutputLogLimits budget) : limits(budget) {}
+        const OutputLogLimits limits;
+        void add(fg::LogLevel level, const std::string& text);
         std::mutex mutex;
-        std::vector<LogEvent> events;
+        std::vector<LogEntry> events;
+        size_t bytes = 0;
         size_t dropped = 0;
     };
-    std::shared_ptr<LogBuffer> pendingLogs_ = std::make_shared<LogBuffer>();
+    std::shared_ptr<LogBuffer> pendingLogs_ = std::make_shared<LogBuffer>(logLimits_);
     std::mutex pendingLinksMu_;
     std::vector<LinkEvent> pendingLinks_;
     std::atomic<uint32_t> linkTick_{1};                          // advances whenever the editor has taken the pending links

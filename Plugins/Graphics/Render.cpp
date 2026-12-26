@@ -2,6 +2,7 @@
 #include "Graphics.hpp"
 #include <thorvg.h>
 #include <FlowGraph/Encoding.hpp>
+#include <bit>
 #include <locale>
 #include <sstream>
 #include <cmath>
@@ -91,26 +92,46 @@ public:
     }
     Picture finish(const Image* base) {
         if (pending_) {
-            check(canvas_->draw(true));
+            // The freshly allocated target is already zeroed.
+            check(canvas_->draw(false));
             check(canvas_->sync());
         }
         // Composite only the affected pixels. Preserve even transparent RGB
         // bytes outside the overlay when editing a straight-alpha source.
         std::string output = base ? base->pixels(PixelFormat::RGBA8).str() : std::string(pixels_.size() * 4, '\0');
         auto* dest = reinterpret_cast<std::uint8_t*>(output.data());
-        for (auto pixel : pixels_) {
+        auto composite = [](std::uint8_t* rgba, std::uint32_t pixel) {
             const auto a = pixel >> 24;
-            if (a) {
-                const auto behind = dest[3] * (255 - a);
+            if (a == 255) {
+                rgba[0] = std::uint8_t(pixel);
+                rgba[1] = std::uint8_t(pixel >> 8);
+                rgba[2] = std::uint8_t(pixel >> 16);
+                rgba[3] = 255;
+            } else if (a) {
+                const auto behind = rgba[3] * (255 - a);
                 const auto total = a * 255 + behind;
                 for (int i = 0; i < 3; ++i) {
                     const auto channel = (pixel >> (8 * i)) & 255u;
-                    dest[i] = std::uint8_t(std::min(255u, (channel * 65025 + dest[i] * behind + total / 2) / total));
+                    rgba[i] = std::uint8_t(std::min(255u, (channel * 65025 + rgba[i] * behind + total / 2) / total));
                 }
-                dest[3] = std::uint8_t((total + 127) / 255);
+                rgba[3] = std::uint8_t((total + 127) / 255);
             }
-            dest += 4;
+        };
+        // Classify actual coverage, independent of shape, clipping and
+        // antialiasing. Only little-endian ABGR words are already RGBA bytes.
+        std::size_t offset = 0;
+        if constexpr (std::endian::native == std::endian::little) {
+            for (; offset + 4 <= pixels_.size(); offset += 4, dest += 16) {
+                const auto* p = pixels_.data() + offset;
+                if (((p[0] | p[1] | p[2] | p[3]) >> 24) == 0) continue;
+                if (((p[0] & p[1] & p[2] & p[3]) >> 24) == 255) {
+                    std::memcpy(dest, p, 16);
+                    continue;
+                }
+                for (int i = 0; i < 4; ++i) composite(dest + 4 * i, p[i]);
+            }
         }
+        for (; offset < pixels_.size(); ++offset, dest += 4) composite(dest, pixels_[offset]);
         return Image::create(w_, h_, PixelFormat::RGBA8, {Bytes(std::move(output))});
     }
 };

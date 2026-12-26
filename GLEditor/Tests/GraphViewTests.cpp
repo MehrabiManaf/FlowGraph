@@ -549,13 +549,14 @@ TEST(aColorPinStillAcceptsTextAndOpensThePickerBesideTheLiteral) {
 TEST(aModalColorPinLeavesTheGraphReadyToPanAndSelect) {
     for (const auto key : {Key::Enter, Key::Escape}) {
         Edited e;
+        e.rt.registry().addFunction("Paint", [](std::string) {}, {"Color"});
         fg::Script script;
         auto& graph = script.addEventGraph();
-        const auto first = graph.addNode("new:Drawing", 0, 0).id;
-        const auto circle = graph.addNode("m:Drawing.Draw Circle", 340, 0).id;
-        e.doc->setScript(script, "Drawing");
+        const auto first = graph.addNode("util.print", 0, 0).id;
+        const auto paint = graph.addNode("fn:Paint", 340, 0).id;
+        e.doc->setScript(script, "Test");
         e.root.layout();
-        auto* node = e.view->nodeView(circle);
+        auto* node = e.view->nodeView(paint);
         CHECK(node && node->valueRect("Color"));
         if (!node || !node->valueRect("Color")) return;
         const auto rect = *node->valueRect("Color");
@@ -568,7 +569,7 @@ TEST(aModalColorPinLeavesTheGraphReadyToPanAndSelect) {
         e.type("#BAE012", &dialog);
         Edited::key(dialog, key);
         CHECK(e.host.open().empty());
-        CHECK(e.node(circle).defaults.contains("Color") == (key == Key::Enter));
+        CHECK(e.node(paint).defaults.contains("Color") == (key == Key::Enter));
         e.root.layout();
         const Point start{920, 530}, delta{45, 28};
         const auto before = e.view->origin();

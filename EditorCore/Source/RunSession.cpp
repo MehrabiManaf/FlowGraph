@@ -40,7 +40,7 @@ double toFloat(const std::string& text) {
 
 } // namespace
 
-RunSession::RunSession(Document& doc, UiThread& ui) : doc_(doc), ui_(ui) {
+RunSession::RunSession(Document& doc, UiThread& ui, OutputLogLimits limits) : logLimits_(limits), doc_(doc), ui_(ui) {
     // before the views: what they show of a run is gone, or stopped, by the time they hear of the change
     docChanged_ = doc_.changed.connectFirst([this](bool structural) { onDocumentChanged(structural); });
     docOpened_ = doc_.scriptOpened.connectFirst([this] { onScriptOpened(); });
@@ -93,13 +93,14 @@ void RunSession::post(uint64_t generation, std::function<void()> fn) {
     });
 }
 
-void RunSession::LogBuffer::add(uint64_t generation, fg::LogLevel level, const std::string& text) {
+void RunSession::LogBuffer::add(fg::LogLevel level, const std::string& text) {
     std::lock_guard lk(mutex);
-    if (events.size() >= kMaxPendingLogs) {
+    if (events.size() >= limits.lines || text.size() > limits.bytes - bytes) {
         ++dropped;
         return;
     }
-    events.push_back({generation, int(level), text});
+    events.push_back({level, text});
+    bytes += text.size();
 }
 
 // Called for every link the script follows, on the worker thread: that can be millions a second. A link already reported in
@@ -135,22 +136,36 @@ void RunSession::drainPending() {
 }
 
 void RunSession::drainLogs() {
-    std::vector<LogEvent> logs;
+    std::vector<LogEntry> logs;
     size_t dropped;
     {
         std::lock_guard lk(pendingLogs_->mutex);
         logs.swap(pendingLogs_->events);
+        pendingLogs_->bytes = 0;
         dropped = std::exchange(pendingLogs_->dropped, 0);
     }
-    for (auto& l : logs)
-        if (l.generation == generation_) logMessage(l.level, l.text);
     if (dropped)
-        logMessage(int(fg::LogLevel::Warning),
-                   std::to_string(dropped) + " log lines were skipped: the script printed faster than they can be shown.");
+        logs.push_back({fg::LogLevel::Warning, std::to_string(dropped) + " log messages were skipped because the output buffer reached its limit."});
+    if (!logs.empty()) publishLogs(logs);
+}
+
+void RunSession::publishLogs(std::span<const LogEntry> logs) {
+    const auto generation = generation_;
+    logBatch(logs);
+    for (const auto& entry : logs) {
+        if (generation != generation_) break;
+        logMessage(int(entry.level), entry.text);
+    }
+}
+
+void RunSession::reportLog(fg::LogLevel level, std::string text) {
+    const LogEntry entry{level, std::move(text)};
+    publishLogs({&entry, 1});
 }
 
 void RunSession::clearPending() {
-    pendingLogs_ = std::make_shared<LogBuffer>();
+    // Each run owns a separate buffer, so a late callback can only write to its old queue.
+    pendingLogs_ = std::make_shared<LogBuffer>(logLimits_);
     std::lock_guard lk(pendingLinksMu_);
     pendingLinks_.clear();
 }
@@ -201,7 +216,7 @@ bool RunSession::start(const std::string& entry, const std::vector<fg::Value>& a
     clearPending();
     const uint64_t gen = ++generation_;
     fg::AsyncExecutor::Callbacks cb;
-    cb.log = [logs = pendingLogs_, gen](fg::LogLevel l, const std::string& m) { logs->add(gen, l, m); };
+    cb.log = [logs = pendingLogs_](fg::LogLevel l, const std::string& m) { logs->add(l, m); };
     cb.linkFired = [this, gen](const std::string& g, fg::NodeId from, int out, fg::NodeId to) { reportLink(gen, g, from, out, to); };
     cb.taskState = [this, gen](fg::AsyncExecutor::Handle h, fg::TaskState st) { post(gen, [this, h, st] { onTaskState(h, st); }); };
     cb.completed = [this, gen](const fg::Executor::Completion& c) {
@@ -220,7 +235,7 @@ bool RunSession::start(const std::string& entry, const std::vector<fg::Value>& a
     }
     ax_->setStepDelay(delayMs_);
     startDraining();
-    logMessage(int(fg::LogLevel::Info), "--- running " + entry + " ---");
+    reportLog(fg::LogLevel::Info, "--- running " + entry + " ---");
     frame_ = 0;
     setState(RunState::Running);
     handle_ = program->events.count(entry) ? ax_->postEvent(entry, args) : ax_->postFunction(entry, args);
@@ -244,7 +259,7 @@ void RunSession::finishStop() {
     clearPending();
     stopDraining();
     setState(RunState::Idle);
-    logMessage(int(fg::LogLevel::Info), "--- stopped ---");
+    reportLog(fg::LogLevel::Info, "--- stopped ---");
     finished(false, "stopped");
 }
 
@@ -312,8 +327,8 @@ bool RunSession::attach(std::shared_ptr<fg::AsyncExecutor> ax) {
             post(gen, [this, h, st] { onTaskState(h, st); });
         };
         ex.instance().setDebugHooks(dbg);
-        *hostLog = ex.instance().replaceLogHandler([logs = pendingLogs_, hostLog, gen](fg::LogLevel level, const std::string& text) {
-            logs->add(gen, level, text);
+        *hostLog = ex.instance().replaceLogHandler([logs = pendingLogs_, hostLog](fg::LogLevel level, const std::string& text) {
+            logs->add(level, text);
             (*hostLog)(level, text);
         });
     });
@@ -461,9 +476,9 @@ void RunSession::onCompleted(bool ok, bool exited, int exitCode, const std::stri
         std::string text = "--- finished";
         if (exited) text += ", exit code " + std::to_string(exitCode);
         else if (!returns.empty()) text += ", returned " + returns;
-        logMessage(int(fg::LogLevel::Info), text + " ---");
+        reportLog(fg::LogLevel::Info, text + " ---");
     } else {
-        logMessage(int(fg::LogLevel::Error), "--- failed: " + error + " ---");
+        reportLog(fg::LogLevel::Error, "--- failed: " + error + " ---");
     }
     finished(ok, error);
 }

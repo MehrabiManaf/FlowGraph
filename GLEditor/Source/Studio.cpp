@@ -525,6 +525,10 @@ struct Studio::Impl {
         auto output = std::make_unique<glw::TextEdit>();
         log = output.get();
         log->setReadOnly(true);
+        log->setUndoEnabled(false);
+        constexpr core::OutputLogLimits limits;
+        log->setMaximumLineCount(limits.lines);
+        log->setMaximumTextBytes(limits.bytes);
         log->setLineNumbers(false);
         // its menu: Copy, Select All, and Clear
         log->setOnContextMenu([this](std::vector<glw::MenuItem>& items) {
@@ -1103,12 +1107,19 @@ struct Studio::Impl {
             status->showMessage(ok ? tr("The run ended") : tr("The run failed: see the Output Log"), 4s);
         });
         // what the run says, in the colors of its level (the theme's); its own lines ("--- running Main ---") muted
-        run->logMessage.connect([this](int level, const std::string& text) {
-            switch (fg::LogLevel(level)) {
-            case fg::LogLevel::Warning: log->append(text, glw::LineTone::Warning); break;
-            case fg::LogLevel::Error: log->append(text, glw::LineTone::Error); break;
-            default: log->append(text, text.starts_with("--- ") ? glw::LineTone::Muted : glw::LineTone::Normal); break;
+        run->logBatch.connect([this](std::span<const core::RunSession::LogEntry> entries) {
+            // Earlier entries in a very large batch cannot appear in the retained history.
+            if (entries.size() > log->maximumLineCount()) entries = entries.last(log->maximumLineCount());
+            std::vector<glw::TextEdit::AppendLine> lines;
+            lines.reserve(entries.size());
+            for (const auto& [level, text] : entries) {
+                auto tone = glw::LineTone::Normal;
+                if (level == fg::LogLevel::Warning) tone = glw::LineTone::Warning;
+                else if (level == fg::LogLevel::Error) tone = glw::LineTone::Error;
+                else if (text.starts_with("--- ")) tone = glw::LineTone::Muted;
+                lines.push_back({text, tone});
             }
+            log->appendLines(lines);
         });
         run->notice.connect([this](core::RunNotice notice) {
             switch (notice) {

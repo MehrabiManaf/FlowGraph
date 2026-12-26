@@ -3,8 +3,44 @@
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
+#if defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC))
+#include <emmintrin.h>
+#endif
 
 namespace fg {
+namespace {
+
+// RGBA and BGRA have the same alpha position. Work within each logical
+// row: the storage may be unaligned, padded or upside down.
+void premultiplyRow(std::span<const std::uint8_t> row, std::uint8_t* dest) {
+    const auto* src = row.data();
+    size_t remaining = row.size();
+#if defined(__SSE2__) || (defined(_M_X64) && !defined(_M_ARM64EC))
+    const auto scale = [](__m128i channels) {
+        // Two pixels in 16-bit lanes. Multiply the alpha lanes by 255
+        // to preserve them. (x + 128 + ((x + 128) >> 8)) >> 8 is the
+        // exact rounded division by 255 for x in [0, 255 * 255].
+        auto alpha = _mm_shufflelo_epi16(channels, _MM_SHUFFLE(3, 3, 3, 3));
+        alpha = _mm_shufflehi_epi16(alpha, _MM_SHUFFLE(3, 3, 3, 3));
+        alpha = _mm_or_si128(alpha, _mm_set_epi16(255, 0, 0, 0, 255, 0, 0, 0));
+        const auto biased = _mm_add_epi16(_mm_mullo_epi16(channels, alpha), _mm_set1_epi16(128));
+        return _mm_srli_epi16(_mm_add_epi16(biased, _mm_srli_epi16(biased, 8)), 8);
+    };
+    for (; remaining >= 16; remaining -= 16, src += 16, dest += 16) {
+        const auto pixels = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src));
+        const auto lo = scale(_mm_unpacklo_epi8(pixels, _mm_setzero_si128()));
+        const auto hi = scale(_mm_unpackhi_epi8(pixels, _mm_setzero_si128()));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dest), _mm_packus_epi16(lo, hi));
+    }
+#endif
+    for (; remaining; remaining -= 4, src += 4, dest += 4) {
+        for (int i = 0; i < 3; ++i)
+            dest[i] = static_cast<std::uint8_t>((src[i] * src[3] + 127) / 255);
+        dest[3] = src[3];
+    }
+}
+
+} // namespace
 
 void Image::replacePixels(const Image& frame) {
     if (frame.width() != width_ || frame.height() != height_) throw ScriptError("Image size mismatch.");
@@ -52,6 +88,14 @@ Bytes Image::pixels(PixelFormat format, AlphaMode alpha) const {
     if (std::uint64_t(width_) * height_ > std::string().max_size() / dst) throw ScriptError("Image is too large.");
     std::string out(std::size_t(width_) * height_ * dst, '\0');
     auto* to = reinterpret_cast<std::uint8_t*>(out.data());
+    if (format_ == format && src == 4 && alpha_ == AlphaMode::Straight && alpha == AlphaMode::Premultiplied) {
+        for (int y = 0; y < height_; ++y) {
+            const auto source = row(y);
+            premultiplyRow(source, to);
+            to += source.size();
+        }
+        return Bytes(std::move(out));
+    }
     const bool fromBgr = format_ == PixelFormat::BGR8 || format_ == PixelFormat::BGRA8;
     const bool toBgr = format == PixelFormat::BGR8 || format == PixelFormat::BGRA8;
     for (int y = 0; y < height_; ++y) {

@@ -5401,6 +5401,31 @@ TEST(graphics_types_work_without_plugins) {
     CHECK(image->row(0)[0] == 200);
 }
 
+TEST(image_premultiplication_is_exact_for_all_byte_pairs) {
+    // Every channel/alpha pair occurs in a vector lane. The odd width
+    // also exercises the tail, with padding and bottom-up unaligned rows.
+    constexpr int width = 257, height = 256, stride = width * 4 + 3;
+    std::string source(1 + height * stride, '\0');
+    std::string expected(width * height * 4, '\0');
+    for (int a = 0; a < height; ++a) {
+        for (int x = 0; x < width; ++x) {
+            const int from = 1 + (height - 1 - a) * stride + 4 * x;
+            const int to = (a * width + x) * 4;
+            for (int c = 0; c < 3; ++c) {
+                const int value = (x + 71 * c) & 255;
+                source[from + c] = char(value);
+                expected[to + c] = char((value * a + 127) / 255);
+            }
+            source[from + 3] = expected[to + 3] = char(a);
+        }
+    }
+    const Bytes bytes(std::move(source));
+    for (auto format : {PixelFormat::RGBA8, PixelFormat::BGRA8}) {
+        auto image = Image::create(width, height, format, {bytes, 1 + (height - 1) * stride, -stride});
+        CHECK(image->pixels(format, AlphaMode::Premultiplied).str() == expected);
+    }
+}
+
 TEST(drawings_keep_order_and_independent_snapshots) {
     Drawing d;
     Drawing::Line line{1, 3, 5, 8, {{11, 22, 33}, 4}};
@@ -5422,6 +5447,21 @@ TEST(drawings_keep_order_and_independent_snapshots) {
 }
 
 #ifdef FG_TEST_GRAPHICS
+TEST(graphics_composites_opaque_partial_and_transparent_pixels) {
+    TestRuntime rt;
+    CHECK(rt.loadPlugin(g_exeDir + "/plugins/Graphics" + kLibExt));
+    auto& reg = rt.registry();
+    const std::uint8_t rgba[]{90, 32, 11, 0, 0, 0, 255, 255, 2, 4, 8, 32};
+    const auto base = Image::create(3, 1, PixelFormat::RGBA8, {Bytes(rgba, sizeof(rgba))});
+    auto painter = fnCall(rt, "Graphics.Image.Begin Drawing", {reg.wrap(base)});
+    const auto p = reg.unwrap<Painter>(painter);
+    p->draw("", Drawing::Box{1, 0, 1, 1, 0, {{255, 0, 0, 128}}, {{}, 0}});
+    p->draw("", Drawing::Box{2, 0, 1, 1, 0, {{19, 51, 203, 255}}, {{}, 0}});
+    fnCall(rt, "Graphics.ImagePainter.End Drawing", {painter});
+    const std::uint8_t expected[]{90, 32, 11, 0, 128, 0, 127, 255, 19, 51, 203, 255};
+    CHECK(base->pixels(PixelFormat::RGBA8) == Bytes(expected, sizeof(expected)));
+}
+
 TEST(graphics_file_roundtrip_and_failed_decode) {
     TestRuntime rt;
     CHECK(rt.loadPlugin(g_exeDir + "/plugins/Graphics" + kLibExt));
@@ -6311,6 +6351,10 @@ TEST(editor_core_run_session_runs_reports_and_stops_on_edits) {
     std::vector<std::string> log;
     bool done = false, ok = false;
     std::vector<fged::core::RunState> states;
+    std::vector<std::string> batched;
+    run.logBatch.connect([&](std::span<const fged::core::RunSession::LogEntry> entries) {
+        for (const auto& entry : entries) batched.push_back(entry.text);
+    });
     run.logMessage.connect([&](int, const std::string& text) { log.push_back(text); });
     run.finished.connect([&](bool success, const std::string&) { done = true; ok = success; });
     run.stateChanged.connect([&](fged::core::RunState s) { states.push_back(s); });
@@ -6321,6 +6365,7 @@ TEST(editor_core_run_session_runs_reports_and_stops_on_edits) {
     }
     CHECK(done && ok && !run.isActive());
     CHECK(std::find(log.begin(), log.end(), "hello") != log.end());
+    CHECK(batched == log);
     CHECK(!states.empty() && states.front() == fged::core::RunState::Running && states.back() == fged::core::RunState::Idle);
 
     // a script with compile errors does not run: the editor is told, in its own words
@@ -6415,6 +6460,36 @@ TEST(attached_editor_forwards_logs_and_restores_the_host_logger) {
     ui.pump();
     CHECK_EQ(hostLog.size(), size_t(3));
     CHECK_EQ(editorLog.size(), size_t(2));
+}
+
+TEST(attached_editor_bounds_pending_text_without_losing_host_output) {
+    TestRuntime rt;
+    GoGraph graph;
+    fged::core::Document doc(rt);
+    doc.setScript(graph.s, "Preview");
+    PumpedThread ui;
+    std::vector<size_t> hostSizes;
+    auto worker = std::make_shared<AsyncExecutor>(rt.compile(graph.s), AsyncExecutor::Callbacks{
+        .log = [&](LogLevel, const std::string& text) { hostSizes.push_back(text.size()); }
+    });
+    std::vector<LogLevel> levels;
+    constexpr size_t limit = 512;
+    fged::core::RunSession run(doc, ui, {.bytes = limit});
+    run.logBatch.connect([&](std::span<const fged::core::RunSession::LogEntry> entries) {
+        for (const auto& entry : entries) levels.push_back(entry.level);
+    });
+    CHECK(run.attach(worker));
+    CHECK(worker->inspect([&](Executor& ex) {
+        ex.instance().log(LogLevel::Info, std::string(limit, 'a'));
+        ex.instance().log(LogLevel::Info, "b");
+    }));
+    ui.pump();
+    CHECK(levels == (std::vector<LogLevel>{LogLevel::Info, LogLevel::Warning}));
+    CHECK(worker->inspect([](Executor& ex) { ex.instance().log(LogLevel::Error, "ok"); }));
+    ui.pump();
+    CHECK(levels.size() == 3 && levels.back() == LogLevel::Error);
+    CHECK(hostSizes == (std::vector<size_t>{limit, 1, 2}));
+    run.detach();
 }
 
 TEST(editor_stop_returns_while_a_native_function_is_still_running) {
