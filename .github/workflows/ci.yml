@@ -64,7 +64,18 @@ jobs:
       - name: Build
         run: cmake --build --preset linux-release
       - name: Test
+        id: linux_tests
         run: ctest --preset linux-release
+      - name: Diagnose a failed form test
+        if: failure() && steps.linux_tests.outcome == 'failure'
+        working-directory: build/linux-release
+        run: |
+          if grep -q ':FlowGUIFormTests$' Testing/Temporary/LastTestsFailed.log; then
+            command -v gdb || sudo apt-get install -y gdb
+            mapfile -t args < <(ctest --show-only=json-v1 -R '^FlowGUIFormTests$' | jq -r '.tests[0].command[]')
+            cd FlowGUI
+            gdb --batch -ex run -ex 'thread apply all bt' --args "${args[@]}"
+          fi
       # Every text of the editor is in the translation files (lupdate finds nothing new) and every one has a translation.
       - name: The translations are up to date
         run: |
