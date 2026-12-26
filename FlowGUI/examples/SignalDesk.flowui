@@ -589,7 +589,7 @@
             "id": 20,
             "x": 490,
             "y": 920,
-            "def": "m:FormLabel.Set Text Color"
+            "def": "m:FormLabel.Set Text Color (Color)"
           },
           {
             "id": 21,

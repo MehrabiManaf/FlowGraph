@@ -80,7 +80,7 @@
           },
           {
             "id": 3,
-            "def": "m:FormLineChart.Add Point",
+            "def": "m:FormLineChart.Append Point",
             "x": 840,
             "y": 0,
             "defaults": {

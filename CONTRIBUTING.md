@@ -25,6 +25,14 @@ a native speaker. A correction of a single word helps.
 
 You can also open a *Translation* issue with the wrong text and the right one, and it will be changed for you.
 
+## Changing a published node
+
+Keep the old node working for at least one minor release before removing it. A breaking change includes removing or renaming a pin, changing its type or changing what the node does. Give the replacement a new ID when the two signatures cannot coexist. Keep the old ID, pins and behavior available to existing graphs.
+
+Set `deprecation` on the old `NodeDef` before calling `addNode`, or on the `FunctionDesc` during registration. For example, `old.deprecation = {"0.8.0", "Use Add Point and split its Point input to reconnect X and Y."};` hides the old node from the palette and emits a warning at its location. Include the replacement and any rewiring steps in the release notes.
+
+Test loading, executing, saving and reopening an old graph. Verify that the replacement is discoverable and compiles without a deprecation warning. A node deprecated in 0.8 can be removed in 0.9 at the earliest. Provide a loader migration when the old wiring can be translated safely.
+
 ## Code
 
 Build and test (Windows with MSVC 2022; Linux with GCC 13; CMake 3.24 or newer; Qt 6.9 for the Qt editor, which is built when

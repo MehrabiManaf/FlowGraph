@@ -221,6 +221,11 @@ struct GraphCompiler {
                     diag(Severity::Error, g.name, n.id, "Host reference '" + n.def.substr(hostVariablePrefix.size()) + "' is unavailable");
                 else diag(Severity::Error, g.name, n.id, "Unknown node type '" + n.def + "' (missing plugin?)");
             } else {
+                if (const auto& deprecated = w.def->deprecation; deprecated) {
+                    auto message = "'" + w.def->title + "' is deprecated since " + deprecated.since + ".";
+                    if (!deprecated.replacement.empty()) message += " " + deprecated.replacement;
+                    diag(Severity::Warning, g.name, n.id, message);
+                }
                 w.raw = collectPinDefs(n, *w.def, reg, &script, &g, &types);
                 if (w.def->eventGraphOnly && g.kind != GraphKind::Event)
                     diag(Severity::Error, g.name, n.id, "'" + w.def->title + "' can only be used in an event graph");

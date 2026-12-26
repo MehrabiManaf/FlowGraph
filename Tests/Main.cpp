@@ -5378,6 +5378,36 @@ std::vector<Value> pureOutputs(Runtime& rt, const std::string& def, std::map<std
 Value bytesOf(const std::string& s) { return Value(Bytes(s)); }
 } // namespace
 
+TEST(deprecated_nodes_compile_with_guidance_and_still_run) {
+    TestRuntime rt;
+    int calls = 0;
+    rt.registry().addFunction("Test.Former", [&] { ++calls; }).deprecation = {"0.8.0", "Use Current."};
+    GoGraph t;
+    auto former = t.node("fn:Test.Former");
+    t.link(t.ev, "Then", former, "In");
+    GoRun run(rt, t.s);
+    CHECK(run.prog->ok());
+    CHECK(!rt.registry().findNode("fn:Test.Former")->userCreatable);
+    bool warned = false;
+    for (const auto& d : run.prog->diagnostics)
+        warned |= d.severity == Diagnostic::Severity::Warning && d.node == former &&
+                  has(d.message, "deprecated since 0.8.0") && has(d.message, "Use Current.");
+    CHECK(warned);
+    CHECK(goToEnd(run).ok && calls == 1);
+}
+
+TEST(legacy_struct_names_survive_the_new_graphics_types) {
+    Script s;
+    s.structs.push_back({"Color", "", "", {{"Index", "int", Value(), ""}}});
+    s.structs.push_back({"Color_1", "", "", {{"Saved", "Color", Value(), ""}}});
+    s.variables.push_back({"Palette", "array<Color>"});
+    s.addEventGraph().addNode("struct.make").props["struct"] = "Color";
+    const auto loaded = Script::fromJson(s.toJson());
+    CHECK(loaded.findStruct("Color_2") && loaded.findStruct("Color_1")->fields.front().type == "Color_2");
+    CHECK(loaded.variables.front().type == "array<Color_2>");
+    CHECK(loaded.graphs.front().nodes.front().prop("struct") == "Color_2");
+}
+
 TEST(graphics_types_work_without_plugins) {
     TestRuntime rt;
     CHECK(rt.registry().findType("Image") && rt.registry().findType("Painter") && !rt.registry().findType("Drawing"));

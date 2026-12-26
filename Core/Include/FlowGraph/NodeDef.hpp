@@ -144,6 +144,7 @@ struct NodeDef {
     bool customOutputs = false;
     std::string customInputType;       // initial type of a user-added input; empty means any
     bool userCreatable = true;        // shown in the palette
+    NodeDeprecation deprecation;
     // Its string inputs are for showing any value (Print String). Every value converts to a string, but the palette offers that
     // conversion only for bool / int / float; for the other types (a class, an enum, a container) only on nodes with this flag.
     bool printsAnything = false;

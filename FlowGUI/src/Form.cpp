@@ -529,30 +529,51 @@ Form Form::load(const std::string& path, const ControlCatalog& catalog) {
     return fromJson(fg::Json::parse(bytes.str()), catalog);
 }
 
-fg::Script readFormLogic(const fg::Json& json) {
+namespace {
+// The 0.7 event and the current event share a single handler. Preserve
+// its connections by exposing the two components of the new output.
+void upgradePointPins(fg::Graph& graph, const Form* owner) {
+    constexpr std::string_view clicked = ".Point Clicked";
+    std::map<fg::NodeId, fg::Node*> events;
+    std::map<fg::NodeId, fg::Node*> additions;
+    for (auto& node : graph.nodes) {
+        // Pre-release 0.8 forms used the 0.7 ID with the new Point pin.
+        if (node.def == "m:FormLineChart.Add Point") {
+            if (node.defaults.contains("Point") || node.props.contains("split.in.Point"))
+                node.def = "m:FormLineChart.Append Point";
+            else additions.emplace(node.id, &node);
+        }
+        if (!owner || !node.def.starts_with("event:") || !node.def.ends_with(clicked)) continue;
+        const auto* item = owner->find(node.def.substr(6, node.def.size() - 6 - clicked.size()));
+        if (!item || !item->control() || item->control()->type != "LineChart") continue;
+        if (node.prop("sig") == "(Series: string, X: float, Y: float)")
+            node.props["sig"] = "(Series: string, Point: Point2D)";
+        events.emplace(node.id, &node);
+    }
+    for (auto& link : graph.connections) {
+        if (link.toPin == "Point" && additions.contains(link.toNode))
+            additions.at(link.toNode)->def = "m:FormLineChart.Append Point";
+        if (link.fromPin != "X" && link.fromPin != "Y") continue;
+        if (auto it = events.find(link.fromNode); it != events.end()) {
+            it->second->props["split.out.Point"] = "1";
+            link.fromPin = "Point." + link.fromPin;
+        }
+    }
+}
+}
+
+fg::Script readFormLogic(const fg::Json& json, const Form* owner) {
     auto script = fg::Script::fromJson(json);
     // Preserve a user-defined struct that predates the built-in ChartItem type.
     if (script.findStruct("ChartItem")) script.renameStruct("ChartItem", script.uniqueStructName("ChartItem"));
+    if (!script.findStruct("ChartPoint")) script.renameStruct("ChartPoint", "Point2D");
     for (const auto* type : {"PieSlice", "TreeMapTile"})
         if (!script.findStruct(type)) script.renameStruct(type, "ChartItem");
 
     // Upgrade the old controls and byte input without losing existing graph connections.
     for (auto& graph : script.graphs) {
-        std::map<fg::NodeId, std::pair<std::string_view, std::string_view>> outputs;
+        upgradePointPins(graph, owner);
         for (auto& node : graph.nodes) {
-            if (node.def == "fn:Charts.Make Slice" || node.def == "fn:Charts.Make Tile") {
-                outputs[node.id] = {node.def.ends_with("Slice") ? "Slice" : "Tile", "Item"};
-                node.def = "fn:Charts.Make Chart Item";
-            } else if (node.def == "fn:Charts.Slices From Columns" || node.def == "fn:Charts.Tiles From Columns") {
-                outputs[node.id] = {node.def.starts_with("fn:Charts.Slices") ? "Slices" : "Tiles", "Items"};
-                node.def = "fn:Charts.Chart Items From Columns";
-            } else if (node.def == "cast:PieSlice" || node.def == "cast:TreeMapTile") {
-                outputs[node.id] = {node.def == "cast:PieSlice" ? "As PieSlice" : "As TreeMapTile", "As ChartItem"};
-                node.def = "cast:ChartItem";
-            } else if (node.def.starts_with("get:PieSlice.") || node.def.starts_with("set:PieSlice.") ||
-                       node.def.starts_with("get:TreeMapTile.") || node.def.starts_with("set:TreeMapTile.")) {
-                node.def.replace(4, node.def.find('.') - 4, "ChartItem");
-            }
             if (node.def == "form.open" || node.def == "form.dialog.custom") {
                 if (auto old = node.defaults.extract("Path"); !old.empty()) {
                     old.key() = "Form";
@@ -566,12 +587,6 @@ fg::Script readFormLogic(const fg::Json& json) {
             if (node.def == "m:FormStackedWidget.Set Active Page") node.def = "m:FormTabView.Set Active Tab";
             if (node.def == "m:FormStackedWidget.Get Active Page") node.def = "m:FormTabView.Get Active Tab";
             if (node.def == "m:FormStackedWidget.Get Page Count") node.def = "m:FormTabView.Get Tab Count";
-        }
-        if (!outputs.empty()) {
-            for (auto& link : graph.connections) {
-                const auto it = outputs.find(link.fromNode);
-                if (it != outputs.end() && link.fromPin == it->second.first) link.fromPin = it->second.second;
-            }
         }
     }
     return script;
@@ -601,7 +616,7 @@ Form Form::fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage
     if (storage == Storage::Project) {
         if (json.has("logic")) throw std::runtime_error("Project forms must use the application script.");
         form.logic.name = json["name"].asString();
-    } else form.logic = readFormLogic(json["logic"]);
+    } else form.logic = readFormLogic(json["logic"], &form);
     form.actions = readActions(json["actions"]);
     if (storage == Storage::Standalone) form.validateActions(form.actions);
     const auto& timers = json["timers"];

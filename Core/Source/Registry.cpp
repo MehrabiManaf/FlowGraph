@@ -530,6 +530,7 @@ NodeDef& Registry::addNode(NodeDef def) {
         throw std::logic_error("it adds the event node '" + def.id + "': events are declared by the application that raises them");
     std::lock_guard lk(typeMu_);
     if (def.source.empty()) def.source = source_;
+    if (def.deprecation) def.userCreatable = false;
     auto& slot = nodes_[def.id];
     if (slot) *slot = std::move(def);
     else slot = std::make_unique<NodeDef>(std::move(def));
@@ -583,7 +584,8 @@ void Registry::rebuildGenerated() const {
         nd.doc = fd->doc;
         nd.keywords = fd->keywords;
         nd.source = fd->source;
-        nd.userCreatable = fd->userCreatable;
+        nd.deprecation = fd->deprecation;
+        nd.userCreatable = fd->userCreatable && !fd->deprecation;
         const bool latent = fd->latent && fd->start;
         const bool pure = fd->pure && !latent;           // a pure node cannot wait (makePure() of an asynchronous function is ignored)
         nd.pure = pure;

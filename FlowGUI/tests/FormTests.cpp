@@ -616,6 +616,16 @@ void checkTreeMap() {
     bindItem(registry, restored.root.items.front());
     registry.addFunction("Unrelated.Query", [](const fg::Value&) { return true; });
     const auto palette = fg::buildPalette({registry, &restored.logic, &restored.logic.graphs.front()});
+    for (const auto* id : {"m:FormLineChart.Add Point", "fn:Charts.Make Point", "set:ChartPoint.X",
+                           "fn:Charts.Make Slice", "fn:Charts.Tiles From Columns", "cast:TreeMapTile",
+                           "fn:Charts.Theme Color", "m:FormLabel.Set Text Color", "get:PieSlice.Color"}) {
+        const auto* old = registry.findNode(id);
+        check(old && old->deprecation.since == "0.8.0" && !old->deprecation.replacement.empty() &&
+              std::ranges::find(palette, id, &fg::NodeTemplate::defId) == palette.end(),
+              "deprecated chart nodes must stay available to saved graphs only");
+    }
+    check(std::ranges::find(palette, "m:FormLineChart.Append Point", &fg::NodeTemplate::defId) != palette.end(),
+          "the new Add Point must be available to authors");
     const auto fits = fg::filterPalette(registry, palette, {.type = registry.findType("FormTreeMap")});
     const auto has = [&](std::string_view id) { return std::ranges::find(fits, id, &fg::NodeTemplate::defId) != fits.end(); };
     check(has("m:FormTreeMap.Set Tile Value") && has("form.chart.set-named-tiles") && has("m:FormTreeMap.Set Tiles") &&
@@ -642,6 +652,47 @@ void checkTreeMap() {
     check(registry.findNode("form.chart.set-named-series")->customInputType == "array<any>" &&
           registry.canConnect(registry.findType("array<Point2D>"), registry.findType("array<any>")),
           "the default pin of Set Named Series must accept point arrays");
+}
+
+void checkLegacyChartPoints() {
+    using namespace flowgui;
+    auto old = Form::blank();
+    old.root.items.push_back({.id = "Trend", .content = Control{"LineChart"}});
+    old.logic.variables.push_back({"Saved", "array<ChartPoint>"});
+    auto& graph = old.logic.addEventGraph();
+    auto& click = graph.addNode("event:Trend.Point Clicked");
+    click.props["sig"] = "(Series: string, X: float, Y: float)";
+    const auto event = click.id;
+    const auto chart = graph.addNode("hostvar:Trend").id;
+    const auto make = graph.addNode("fn:Charts.Make Point").id;
+    const auto read = graph.addNode("get:ChartPoint.X").id;
+    const auto append = graph.addNode("m:FormLineChart.Add Point").id;
+    auto& next = graph.addNode("m:FormLineChart.Add Point");
+    next.defaults["X"] = 11.0;
+    const auto second = next.id;
+    graph.connections = {{event, "Then", append, "In"}, {chart, "Value", append, "Target"},
+        {event, "X", make, "X"}, {make, "Point", read, "Target"}, {read, "X", append, "X"},
+        {event, "Y", append, "Y"}, {append, "Then", second, "In"}, {chart, "Value", second, "Target"},
+        {event, "Y", second, "Y"}};
+    auto form = Form::fromJson(old.toJson(), standardControls());
+    check(form.logic.variables.front().type == "array<Point2D>", "old point containers must migrate");
+    const auto& g = form.logic.graphs.front();
+    check(g.findNode(event)->prop("split.out.Point") == "1" && g.findNode(append)->def == "m:FormLineChart.Add Point" &&
+          g.findNode(second)->defaults.at("X").toFloat() == 11, "legacy point inputs must keep their IDs and defaults");
+    const auto saved = form.toJson();
+    check(Form::fromJson(saved, standardControls()).toJson().dump() == saved.dump(), "reopening must not rewrite current pins");
+    checkForm(form, {}, {});
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeFormView(form, {}, {}, queue.dispatcher(), &worker);
+    worker.lock()->postEvent("Trend.Point Clicked", {"sample", "7, 9"});
+    queue.applyNext();
+    queue.applyNext();
+    const auto& line = dynamic_cast<const glw::LineChart&>(*view->children().front());
+    check(!line.series().empty() && line.series().front()->data().size() == 2, "the upgraded event must append both points");
+    const auto& values = line.series().front()->data();
+    check(values.x(0) == 7 && values.y(0) == 9 && values.x(1) == 11 && values.y(1) == 9,
+          "click coordinates and defaults must reach the upgraded line chart");
 }
 
 void checkSharedChartItems() {
@@ -1086,7 +1137,7 @@ void checkAppendSinglePoint() {
           "Append Points must append exactly the one point produced by Make Array");
 }
 
-void checkChartDecorationAndColors() {
+void checkChartDecorationAndColors(bool legacy) {
     using namespace flowgui;
     auto form = Form::blank();
     form.root.items = {
@@ -1099,20 +1150,20 @@ void checkChartDecorationAndColors() {
     const auto opened = graph.addNode("event:Form.Opened").id;
     const auto trend = graph.addNode("hostvar:Trend").id;
     const auto share = graph.addNode("hostvar:Share").id;
-    auto& palette = graph.addNode("fn:Charts.Theme Color");
+    auto& palette = graph.addNode(legacy ? "fn:Charts.Theme Color" : "fn:Charts.Theme Color (Color)");
     palette.defaults["Index"] = fg::Value(12);
     const auto picked = palette.id;
-    const auto random = graph.addNode("fn:Charts.Random Theme Color").id;
-    auto& slice = graph.addNode("fn:Charts.Make Slice");
+    const auto random = graph.addNode(legacy ? "fn:Charts.Random Theme Color" : "fn:Charts.Random Theme Color (Color)").id;
+    auto& slice = graph.addNode(legacy ? "fn:Charts.Make Slice" : "fn:Charts.Make Chart Item");
     slice.defaults = {{"Key", "online"}, {"Label", "Online"}, {"Value", 10.0}};
     const auto sliceId = slice.id;
     auto& slices = graph.addNode("array.make");
     slices.props["count"] = "1";
     const auto slicesId = slices.id;
     const auto setPie = graph.addNode("m:FormPieChart.Set Slices").id;
-    const auto setLine = graph.addNode("m:FormLineChart.Set Series Color").id;
+    const auto setLine = graph.addNode(legacy ? "m:FormLineChart.Set Series Color" : "m:FormLineChart.Set Series Color (Color)").id;
     graph.connections = {{opened, "Then", setPie, "In"}, {share, "Value", setPie, "Target"},
-                         {picked, "Color", sliceId, "Color"}, {sliceId, "Slice", slicesId, "[0]"}, {slicesId, "Array", setPie, "Slices"},
+                         {picked, "Color", sliceId, "Color"}, {sliceId, legacy ? "Slice" : "Item", slicesId, "[0]"}, {slicesId, "Array", setPie, "Slices"},
                          {setPie, "Then", setLine, "In"}, {trend, "Value", setLine, "Target"}, {random, "Color", setLine, "Color"}};
     form.save("ChartDecoration-roundtrip.flowui");
     const auto restored = Form::load("ChartDecoration-roundtrip.flowui", standardControls());
@@ -1194,7 +1245,7 @@ void checkChartGetters() {
     auto& editBar = graph.addNode("m:FormBarChart.Set Bar Value");
     editBar.defaults = {{"Category Index", 1}, {"Value", 41.0}};
     const auto changeBar = editBar.id;
-    auto& addPoint = graph.addNode("m:FormLineChart.Add Point");
+    auto& addPoint = graph.addNode("m:FormLineChart.Append Point");
     addPoint.defaults = {{"Point", "3, 11"}};
     const auto newPoint = addPoint.id;
     auto& sliceColor = graph.addNode("m:FormPieChart.Set Slice Color");
@@ -2485,6 +2536,7 @@ int main(int argc, char** argv) {
         checkChildExitScope(true);
         checkSetSlice();
         checkTreeMap();
+        checkLegacyChartPoints();
         checkSharedChartItems();
         checkDialogs();
         checkPanelAndTheme();
@@ -2494,7 +2546,8 @@ int main(int argc, char** argv) {
         checkReusableTargets();
         checkDeletedTarget();
         checkAppendSinglePoint();
-        checkChartDecorationAndColors();
+        checkChartDecorationAndColors(true);
+        checkChartDecorationAndColors(false);
         checkChartGetters();
         checkFormTimers();
         checkZeroIntervalChart();

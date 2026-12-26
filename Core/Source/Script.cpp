@@ -604,6 +604,10 @@ Script Script::fromJson(const Json& j) {
     for (auto& st : j["structs"].items()) s.structs.push_back(structFromJson(st));
     for (auto& v : j["variables"].items()) s.variables.push_back(variableFromJson(v));
     for (auto& g : j["graphs"].items()) s.graphs.push_back(graphFromJson(g));
+    // A 0.7 script could declare structs with names now used by shared
+    // graphics types. Move the declaration and its references together.
+    for (const auto* name : {"Point2D", "Size2D", "Rect2D", "Color", "Pen", "Brush", "Image", "Painter", "PixelFormat", "AlphaMode"})
+        if (s.findStruct(name)) s.renameStruct(name, s.uniqueStructName(name));
     return s;
 }
 

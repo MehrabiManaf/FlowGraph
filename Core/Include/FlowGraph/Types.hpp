@@ -32,6 +32,13 @@ struct PendingCall {
     std::function<Value()> result;
 };
 
+// Deprecated nodes still compile and run for one release. Give users
+// a concrete replacement, including any pins they need to reconnect.
+struct NodeDeprecation {
+    std::string since, replacement;
+    explicit operator bool() const { return !since.empty(); }
+};
+
 // A callable exposed to scripts. Free functions and class methods share this description:
 // for methods `owner` is the class and `args[0]` of `invoke` is the target object.
 struct FunctionDesc {
@@ -50,6 +57,7 @@ struct FunctionDesc {
     std::function<Value(Value* args)> invoke;
     std::function<PendingCall(Value* args)> start;     // latent functions only
     bool userCreatable = true;
+    NodeDeprecation deprecation;
 
     bool isMethod() const { return owner != nullptr; }
     FunctionDesc& makePure(bool p = true) { pure = p; return *this; }

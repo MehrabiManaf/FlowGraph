@@ -82,10 +82,31 @@ std::optional<glw::Color> resolveColor(const ChartColor& color, const glw::UiCon
     return palette[*color.themeIndex % palette.size()];
 }
 
-void registerPaletteColor(fg::Registry& registry, bool random) {
+// A 0.7 Color input is a string, including in graphs that generate it at
+// runtime. Keep the old conversion local to these commands.
+template<class CommandsType, class Text, class Typed, class Apply>
+void colorCommand(CommandsType& commands, const std::string& title, std::vector<std::string> pins,
+                  Text fromText, Typed fromColor, Apply apply) {
+    commands.validated(title.c_str(), pins, fromText, apply);
+    if (!commands.methods) return;
+    const auto prefix = commands.methods->type()->name + ".";
+    const auto current = title + " (Color)";
+    commands.validated(current.c_str(), std::move(pins), fromColor, apply);
+    commands.registry.mutableFunction(prefix + current)->withTitle(title);
+    commands.registry.mutableFunction(prefix + title)->deprecation =
+        {"0.8.0", "Use " + title + " with a Color input."};
+}
+
+auto partColor(std::string key, std::string color) {
+    parseChartColor(color);
+    return std::pair{std::move(key), std::move(color)};
+}
+
+void registerPaletteColor(fg::Registry& registry, bool random, bool asText) {
     const std::string title = random ? "Random Theme Color" : "Theme Color";
     fg::NodeDef node;
-    node.id = "fn:Charts." + title;
+    node.id = "fn:Charts." + title + (asText ? "" : " (Color)");
+    if (asText) node.deprecation = {"0.8.0", "Use " + title + " with a Color output."};
     node.title = title;
     node.category = "Charts|Colors";
     node.pure = true;
@@ -93,8 +114,8 @@ void registerPaletteColor(fg::Registry& registry, bool random) {
     node.doc = random ? "Chooses a color from the active theme palette and returns its RGB value as #RRGGBB."
                       : "Returns the RGB value (#RRGGBB) at a zero-based index in the active theme palette. The index wraps.";
     if (!random) node.pins.push_back(fg::dataIn("Index", "int"));
-    node.pins.push_back(fg::dataOut("Color", "Color"));
-    node.run = [random](fg::NodeCtx& context) {
+    node.pins.push_back(fg::dataOut("Color", asText ? "string" : "Color"));
+    node.run = [random, asText](fg::NodeCtx& context) {
         const auto* bindings = static_cast<const FormBindings*>(context.instance().userData());
         const auto snapshot = bindings ? bindings->chartPalette.load() : nullptr;
         const auto& colors = snapshot ? *snapshot : defaultChartPalette();
@@ -107,7 +128,9 @@ void registerPaletteColor(fg::Registry& registry, bool random) {
             if (value < 0) throw fg::ScriptError("Theme color index must be nonnegative.");
             index = static_cast<std::size_t>(value % static_cast<std::int64_t>(colors.size()));
         }
-        context.out(0, context.registry().wrap(std::make_shared<fg::Color>(fg::Color::parse(rgbText(colors[index])))));
+        auto text = rgbText(colors[index]);
+        if (asText) context.out(0, std::move(text));
+        else context.out(0, context.registry().wrap(std::make_shared<fg::Color>(fg::Color::parse(text))));
     };
     registry.addNode(std::move(node));
 }
@@ -220,8 +243,8 @@ std::vector<ChartItem> chartParts(const fg::Json& rows) {
     return parts;
 }
 
-std::shared_ptr<ChartItem> makeChartItem(std::string key, std::string label, double value, ColorInput input, std::string parent) {
-    auto color = colorText(input);
+std::shared_ptr<ChartItem> makeChartItem(std::string key, std::string label, double value, std::string color, std::string parent) {
+    parseChartColor(color);
     if (label.empty()) label = key;
     return std::make_shared<ChartItem>(checkedLevelName(std::move(key)), std::move(label), finite(value),
                                        std::move(color), std::move(parent));
@@ -1017,7 +1040,9 @@ ControlType buttonType() {
             Commands<FormButton> commands{reg, id, widget, dispatch, "FormButton"};
             commands.add("Set Text", {"Text"}, +[](FormButton& button, std::string text) { button.setText(glw::LocalizedText(std::move(text))); });
             commands.add("Set Enabled", {"Enabled"}, +[](FormButton& button, bool value) { button.setEnabled(value); });
-            commands.validated("Set Accent Color", {"Color"}, +[](ColorInput color) { return parseChartColor(colorText(color)); },
+            colorCommand(commands, "Set Accent Color", {"Color"},
+                +[](std::string color) { return parseChartColor(color); },
+                +[](ColorInput color) { return parseChartColor(colorText(color)); },
                 +[](FormButton& button, ChartColor color) { button.setAccent(color); });
         },
         .properties = {{"tooltip", "Tooltip", ""}, {"enabled", "Enabled", true},
@@ -1040,7 +1065,9 @@ ControlType labelType() {
             if (!id.empty()) return;
             Commands<FormLabel, ValueReference<FormLabel>> commands{reg, id, widget, dispatch, "FormLabel"};
             addValueCommands(commands, "Get Text", "Set Text", "Text");
-            commands.validated("Set Text Color", {"Color"}, +[](ColorInput color) { return parseChartColor(colorText(color)); },
+            colorCommand(commands, "Set Text Color", {"Color"},
+                +[](std::string color) { return parseChartColor(color); },
+                +[](ColorInput color) { return parseChartColor(colorText(color)); },
                 +[](FormLabel& label, ChartColor color) { label.setTextColor(color); });
         },
         .properties = {{"tooltip", "Tooltip", ""}, {"color", "Text color", ""}, {"fontSize", "Font size", 0.0, {}, 0, 96},
@@ -1132,7 +1159,8 @@ ControlType lineType() {
             commands.validated("Set Values", {"Values"}, legacyValues, setValues);
             if (!id.empty()) commands.validated("SetSeries", {"Values"}, legacyValues, setValues);
             if (id.empty()) {
-                reg.mutableFunction("FormLineChart.Set Values")->userCreatable = false;
+                reg.mutableFunction("FormLineChart.Set Values")->deprecation =
+                    {"0.8.0", "Use Set Series Values with an empty Series."};
                 reg.markDirty();
                 commands.validated("Set Series Values", {"Series", "Values"}, +[](std::string series, std::vector<fg::Value> values) {
                     return Data{std::move(series), numberedPoints(numericValues(values))};
@@ -1144,10 +1172,18 @@ ControlType lineType() {
                 reg.mutableFunction("FormLineChart.Set Series Values")->doc =
                     "Replaces a series using X values starting at zero. Leave Series empty to use the first series.";
                 struct Sample { std::string series; double x, y; };
-                commands.validated("Add Point", {"Series", "Point"}, +[](std::string series, fg::Point2D point) {
+                const auto append = +[](FormLineChart& chart, Sample sample) {
+                    chart.ensure(sample.series).append(sample.x, sample.y);
+                };
+                commands.validated("Add Point", {"Series", "X", "Y"}, +[](std::string series, double x, double y) {
+                    return Sample{std::move(series), finite(x), finite(y)};
+                }, append);
+                reg.mutableFunction("FormLineChart.Add Point")->deprecation =
+                    {"0.8.0", "Use Add Point with a Point2D. Split the Point pin to reconnect X and Y."};
+                commands.validated("Append Point", {"Series", "Point"}, +[](std::string series, fg::Point2D point) {
                     return Sample{std::move(series), finite(point.x), finite(point.y)};
-                }, +[](FormLineChart& chart, Sample sample) { chart.ensure(sample.series).append(sample.x, sample.y); });
-                reg.mutableFunction("FormLineChart.Add Point")->doc =
+                }, append);
+                reg.mutableFunction("FormLineChart.Append Point")->withTitle("Add Point").doc =
                     "Appends one X/Y point. Leave Series empty to use the first series.";
             }
             const auto convert = +[](std::string id, Points points) { return Data{std::move(id), chartPoints(points)}; };
@@ -1165,13 +1201,16 @@ ControlType lineType() {
                 auto& line = chart.ensure(id);
                 if (!label.empty()) line.setName(glw::LocalizedText(std::move(label)));
             });
-            commands.validated("Set Series Color", {"Series", "Color"}, +[](std::string id, ColorInput color) {
-                return std::pair{std::move(id), parseChartColor(colorText(color))};
-            }, +[](FormLineChart& chart, std::pair<std::string, ChartColor> data) {
-                auto& series = chart.ensure(data.first);
-                if (data.second.themeIndex) series.setThemeColor(*data.second.themeIndex);
-                else series.setColor(data.second.fixed);
-            });
+            colorCommand(commands, "Set Series Color", {"Series", "Color"},
+                +[](std::string id, std::string color) { return std::pair{std::move(id), parseChartColor(color)}; },
+                +[](std::string id, ColorInput color) {
+                    return std::pair{std::move(id), parseChartColor(colorText(color))};
+                },
+                +[](FormLineChart& chart, std::pair<std::string, ChartColor> data) {
+                    auto& series = chart.ensure(data.first);
+                    if (data.second.themeIndex) series.setThemeColor(*data.second.themeIndex);
+                    else series.setColor(data.second.fixed);
+                });
             commands.add("Remove Series", {"Series"}, +[](FormLineChart& chart, std::string id) { chart.remove(id); });
             commands.validated("Set View Range", {"X Min", "X Max"}, +[](double low, double high) {
                 if (!(finite(low) < finite(high))) throw fg::ScriptError("The minimum must be below the maximum.");
@@ -1242,9 +1281,14 @@ ControlType barType() {
                 }, "Updates a bar at a zero-based category index. Leave Series empty to use the first series.");
             commands.add("Clear Categories", {}, +[](FormBarChart& chart) { chart.setLabels({}); });
             commands.add("Reset View", {}, +[](FormBarChart& chart) { chart.resetView(); });
-            commands.validated("Add Series", {"Series", "Name", "Color"}, +[](std::string key, std::string name, ColorInput color) {
-                return Series{checkedLevelName(std::move(key)), std::move(name), parseColor(colorText(color))};
-            }, +[](FormBarChart& chart, Series series) { chart.add(series.key, std::move(series.name), series.color); });
+            colorCommand(commands, "Add Series", {"Series", "Name", "Color"},
+                +[](std::string key, std::string name, std::string color) {
+                    return Series{checkedLevelName(std::move(key)), std::move(name), parseColor(color)};
+                },
+                +[](std::string key, std::string name, ColorInput color) {
+                    return Series{checkedLevelName(std::move(key)), std::move(name), parseColor(colorText(color))};
+                },
+                +[](FormBarChart& chart, Series series) { chart.add(series.key, std::move(series.name), series.color); });
             commands.validated("Set Series Values", {"Series", "Values"}, +[](std::string key, std::vector<fg::Value> values) {
                 if (!key.empty()) key = checkedLevelName(std::move(key));
                 return Values{std::move(key), numericValues(values)};
@@ -1311,15 +1355,19 @@ ControlType pieType() {
                 return std::pair{checkedLevelName(std::move(key)), finite(value)};
             }, +[](FormPieChart& chart, std::pair<std::string, double> data) { chart.changeValue(data.first, data.second); });
             if (id.empty()) {
-                reg.mutableFunction("FormPieChart.Set Slice Value")->userCreatable = false;
+                reg.mutableFunction("FormPieChart.Set Slice Value")->deprecation =
+                    {"0.8.0", "Use Set Slice Value with a path. It also creates missing slices."};
                 reg.markDirty();
                 commands.add("Remove Slice", {"Key"}, +[](FormPieChart& chart, std::string key) { chart.removePart(key); });
                 commands.add("Clear Slices", {}, +[](FormPieChart& chart) { chart.replace({}, {}); });
-                commands.validated("Set Slice Color", {"Key", "Color"}, +[](std::string key, ColorInput color) {
-                    return std::pair{std::move(key), colorText(color)};
-                }, +[](FormPieChart& chart, std::pair<std::string, std::string> data) {
-                    chart.setPartColor(data.first, std::move(data.second));
-                });
+                colorCommand(commands, "Set Slice Color", {"Key", "Color"},
+                    partColor,
+                    +[](std::string key, ColorInput color) {
+                        return std::pair{std::move(key), colorText(color)};
+                    },
+                    +[](FormPieChart& chart, std::pair<std::string, std::string> data) {
+                        chart.setPartColor(data.first, std::move(data.second));
+                    });
             }
             commands.add("Set Focus", {"Key"}, +[](FormPieChart& chart, std::string id) { chart.drillTo(std::move(id)); });
             commands.add("Go Up", {}, +[](FormPieChart& chart) { chart.zoomOut(); });
@@ -1365,11 +1413,14 @@ ControlType treeMapType() {
             }, +[](FormTreeMap& chart, Data data) { chart.replace(std::move(data.first), std::move(data.second)); });
             commands.add("Remove Tile", {"Key"}, +[](FormTreeMap& chart, std::string key) { chart.removePart(key); });
             commands.add("Clear Tiles", {}, +[](FormTreeMap& chart) { chart.replace({}, {}); });
-            commands.validated("Set Tile Color", {"Key", "Color"}, +[](std::string key, ColorInput color) {
-                return std::pair{std::move(key), colorText(color)};
-            }, +[](FormTreeMap& chart, std::pair<std::string, std::string> data) {
-                chart.setPartColor(data.first, std::move(data.second));
-            });
+            colorCommand(commands, "Set Tile Color", {"Key", "Color"},
+                partColor,
+                +[](std::string key, ColorInput color) {
+                    return std::pair{std::move(key), colorText(color)};
+                },
+                +[](FormTreeMap& chart, std::pair<std::string, std::string> data) {
+                    chart.setPartColor(data.first, std::move(data.second));
+                });
             commands.add("Set Visible Levels", {"Levels"}, +[](FormTreeMap& chart, std::int64_t levels) {
                 chart.setDepth(static_cast<int>(std::clamp<std::int64_t>(levels, 1, Form::maxDepth)));
             });
@@ -1698,6 +1749,22 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
         c.exit(code);
     };
     reg.addNode(std::move(exit));
+    // ChartPoint used to expose writable properties. Keep these two old
+    // node IDs available to saved forms without offering setters on Point2D.
+    for (const std::string axis : {"X", "Y"}) {
+        fg::NodeDef setter;
+        setter.id = "set:ChartPoint." + axis;
+        setter.title = "Set " + axis;
+        setter.deprecation = {"0.8.0", "Use Make Point and assign the new Point2D."};
+        setter.mutatesFirstInput = true;
+        setter.pins = {fg::execIn(), fg::execOut(), fg::modifies(fg::dataIn("Target", "Point2D")), fg::dataIn(axis, "float")};
+        setter.run = [x = axis == "X"](fg::NodeCtx& c) {
+            auto point = c.registry().unwrap<fg::Point2D>(c.in(0));
+            if (!point) c.error("Missing chart point.");
+            (x ? point->x : point->y) = finite(c.inFloat(1));
+        };
+        reg.addNode(std::move(setter));
+    }
     reg.registerClass<ChartItem>("ChartItem", "Charts").property("Key", &ChartItem::id).property("Label", &ChartItem::label)
         .property("Value", &ChartItem::value).accessor("Color", [](const ChartItem& item) -> ColorInput {
             if (item.color.empty()) return {};
@@ -1737,8 +1804,10 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
     registerSetPartValue<FormTreeMap>(reg, "m:FormTreeMap.Set Tile Value", "Set Tile Value", "FormTreeMap",
         "Adds or updates a TreeMap tile. In Details, increase Path Levels to add a name pin for each nested level.");
     registerChartBatches(reg);
-    registerPaletteColor(reg, false);
-    registerPaletteColor(reg, true);
+    for (const bool random : {false, true}) {
+        registerPaletteColor(reg, random, false);
+        registerPaletteColor(reg, random, true);
+    }
     reg.addFunction("Charts.Points From Columns", [](std::vector<fg::Value> x, std::vector<fg::Value> y) {
         if (x.size() != y.size()) throw fg::ScriptError("X and Y must have the same number of values.");
         std::vector<std::shared_ptr<fg::Point2D>> points;
@@ -1746,12 +1815,70 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
         for (std::size_t i = 0; i < x.size(); ++i) points.push_back(std::make_shared<fg::Point2D>(chartNumber(x[i]), chartNumber(y[i])));
         return points;
     }, {"X", "Y"}).makePure().withCategory("Charts|Data").withResultName("Points");
-    reg.addFunction("Charts.Make Chart Item", makeChartItem, {"Key", "Label", "Value", "Color", "Parent"})
+    reg.addFunction("Charts.Make Chart Item", [](std::string key, std::string label, double value, ColorInput color, std::string parent) {
+        return makeChartItem(std::move(key), std::move(label), value, colorText(color), std::move(parent));
+    }, {"Key", "Label", "Value", "Color", "Parent"})
         .makePure().withCategory("Charts|Data").withResultName("Item").withKeywords("pie slice treemap tile")
         .withDoc("Builds a pie slice or TreeMap tile. Use a unique key. Leave Parent empty for a root item.");
     reg.addFunction("Charts.Chart Items From Columns", chartItemsFromColumns, {"Keys", "Values", "Labels", "Parents"})
         .makePure().withCategory("Charts|Data").withResultName("Items").withKeywords("pie slices treemap tiles")
         .withDoc("Builds data for Set Slices and Set Tiles. Labels and parent keys are optional.");
+
+    // Keep the 0.7 IDs and pin names. These definitions share the new
+    // implementation, including its validation and snapshot semantics.
+    const auto legacy = [&](std::string id, const std::string& current, std::string title,
+                            std::string replacement, std::string output = {}) {
+        const auto* source = reg.findNode(current);
+        if (!source) throw std::logic_error("Missing replacement node: " + current);
+        auto node = *source;
+        node.id = std::move(id);
+        node.generated = false;
+        node.title = std::move(title);
+        node.deprecation = {"0.8.0", "Use " + replacement + "."};
+        if (!output.empty()) node.pins.back().name = std::move(output);
+        reg.addNode(std::move(node));
+    };
+    legacy("fn:Charts.Make Point", "fn:Graphics.Make Point", "Make Point", "Graphics > Make Point");
+    legacy("cast:ChartPoint", "cast:Point2D", "Cast To ChartPoint", "Cast To Point2D", "As ChartPoint");
+    for (const std::string axis : {"X", "Y"})
+        legacy("get:ChartPoint." + axis, "get:Point2D." + axis, "Get " + axis, "Point2D > Get " + axis);
+    for (const std::string part : {"Slice", "Tile"}) {
+        const std::string type = part == "Slice" ? "PieSlice" : "TreeMapTile";
+        reg.addFunction("Charts.Make " + part, makeChartItem, {"Key", "Label", "Value", "Color", "Parent"})
+            .makePure().withCategory("Charts|Data").withResultName(part).deprecation = {"0.8.0", "Use Make Chart Item."};
+        legacy("fn:Charts." + part + "s From Columns", "fn:Charts.Chart Items From Columns",
+               part + "s From Columns", "Chart Items From Columns", part + "s");
+        legacy("cast:" + type, "cast:ChartItem", "Cast To " + type, "Cast To ChartItem", "As " + type);
+        fg::NodeDef get;
+        get.id = "get:" + type + ".Color";
+        get.title = "Get Color";
+        get.pure = true;
+        get.style = fg::NodeStyle::Pure;
+        get.deprecation = {"0.8.0", "Use ChartItem > Get Color."};
+        get.pins = {fg::reads(fg::dataIn("Target", "ChartItem")), fg::dataOut("Color", "string")};
+        get.run = [](fg::NodeCtx& c) {
+            auto item = c.registry().unwrap<ChartItem>(c.in(0));
+            if (!item) c.error("Missing chart item.");
+            c.out(0, item->color);
+        };
+        reg.addNode(std::move(get));
+        fg::NodeDef set;
+        set.id = "set:" + type + ".Color";
+        set.title = "Set Color";
+        set.mutatesFirstInput = true;
+        set.deprecation = {"0.8.0", "Use ChartItem > Set Color."};
+        set.pins = {fg::execIn(), fg::execOut(), fg::modifies(fg::dataIn("Target", "ChartItem")), fg::dataIn("Color", "string")};
+        set.run = [](fg::NodeCtx& c) {
+            auto item = c.registry().unwrap<ChartItem>(c.in(0));
+            if (!item) c.error("Missing chart item.");
+            item->color = c.inString(1);
+        };
+        reg.addNode(std::move(set));
+        for (const std::string field : {"Key", "Label", "Value", "Parent"}) {
+            legacy("get:" + type + "." + field, "get:ChartItem." + field, "Get " + field, "ChartItem > Get " + field);
+            legacy("set:" + type + "." + field, "set:ChartItem." + field, "Set " + field, "ChartItem > Set " + field);
+        }
+    }
 }
 
 }
