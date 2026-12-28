@@ -21,6 +21,7 @@ Standard applications also make [bundled providers](ExtensionManager.md#bundled-
 - Each manifest supplies its own dependencies. The resolver intersects their constraints, revisits earlier choices if needed and returns one compatible version per ID in dependency order. Missing versions, duplicate candidates, conflicts and cycles produce errors. Search is bounded to 256 IDs and 10,000 attempts.
 - FlowStudio keeps explicit requirements even if the graph does not reference them. On save it updates the recorded versions of active providers and tracks inferred dependencies with `"inferred": true`. Sources include nodes, variables, nested container types, struct fields, function signatures, custom pins and embedded plugin controls across forms. Removing the last use removes an inferred requirement for a known provider. Importing a form intersects project constraints before adding the imported forms.
 - A script loads the declared runtime modules. Forms also load declared GUI companions and expose packaged controls such as `plugin:flowgraph.signal/Meter.flowui`. The companion loads after form nodes are available. Native modules live for the lifetime of their runtime. Restart the editor to replace a loaded module.
+- In Studio, [Open Anyway](ExtensionManager.md#open-a-project-with-missing-extensions) lets you edit when resolution fails. Saving in this mode can add newly inferred providers but preserves existing requirements and their recorded versions. The runners always require successful resolution.
 
 ## Trying a local build
 

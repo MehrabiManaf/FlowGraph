@@ -61,7 +61,7 @@ void Launches::scriptCreated() {
     file_.current();
 }
 
-bool Launches::scriptOpened(const std::string& path, std::vector<std::string>* problems) {
+bool Launches::scriptOpened(const std::string& path, std::vector<std::string>* problems, bool activatePlugins) {
     script_ = path;
     try {
         file_ = fg::standard::LaunchFile::load(fg::standard::LaunchFile::pathFor(path));
@@ -71,6 +71,7 @@ bool Launches::scriptOpened(const std::string& path, std::vector<std::string>* p
         file_ = {};
     }
     file_.current();
+    if (!activatePlugins) return false;
     bool loaded = false;
     for (const fg::standard::LaunchConfig& c : file_.configs)
         loaded = loadPlugins(c, problems) || loaded;

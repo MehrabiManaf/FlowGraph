@@ -57,14 +57,17 @@ public:
     void refresh();
     // An empty script with one event graph, or what `init` builds (a template of the application).
     void newScript(const std::function<void(fg::Script&)>& init = {});
-    bool load(const std::string& path, std::string* error = nullptr);
+    // A host may explicitly open for editing without activating unresolved packages.
+    // The diagnostic blocks execution until a normal open replaces this document.
+    bool load(const std::string& path, std::string* error = nullptr, std::string extensionError = {});
+    const std::string& extensionError() const { return extensionError_; }
     // Hosts opt into package loading. Embedded editors retain their own plugin policy.
     std::function<void(const fg::Script&)> prepareExtensions;
     std::function<void(fg::Script&)> updateExtensions;
     // Into `path`, or the document's file when it is empty.
     bool save(const std::string& path = {}, std::string* error = nullptr);
     // A script that does not come from a file: the application owns it (an embedded editor). `title` is what the window shows.
-    void setScript(const fg::Script& script, const std::string& title);
+    void setScript(const fg::Script& script, const std::string& title, std::string extensionError = {});
     // Optional choices for string literals supplied by the host. Store keys, display labels.
     using Choices = std::vector<std::pair<std::string, std::string>>;
     std::function<const Choices*(const std::string& nodeType, const std::string& pin)> literalChoices;
@@ -107,7 +110,7 @@ public:
 private:
     void recompile();
     void markDirty(bool d);
-    void replaced(const std::string& path, const std::string& title);     // a new script: history, breakpoints, signals
+    void replaced(const std::string& path, const std::string& title, std::string extensionError = {});
 
     fg::Runtime& rt_;
     fg::Script script_;
@@ -115,6 +118,7 @@ private:
     fg::Debugger debugger_;
     std::string path_;
     std::string title_;
+    std::string extensionError_;
     bool dirty_ = false;
     struct Step {
         std::string label, script;

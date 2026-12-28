@@ -158,8 +158,10 @@ public:
     }
 
     void attach(glw::MajorTabs& tabs, Continuation attached, Continuation saveRequested, Continuation browseRequested,
-                std::vector<glw::MenuItem> fileMenu, std::unique_ptr<glw::ToolBar> toolbar, const FormWorkspaceOptions& host) {
-        packages_ = fg::extensions::applicationPackages(plugins_, project_.logic);
+                std::vector<glw::MenuItem> fileMenu, std::unique_ptr<glw::ToolBar> toolbar, const FormWorkspaceOptions& host,
+                const std::string& extensionError) {
+        packages_ = extensionError.empty() ? fg::extensions::applicationPackages(plugins_, project_.logic)
+                                           : fg::extensions::bundledPackages(plugins_);
         for (const auto& error : configureRuntime(runtime_, path_, plugins_, packages_)) std::cerr << error << '\n';
         const auto& catalog = standardControls();
         pluginForms_ = PluginForms(runtime_, packages_);
@@ -260,6 +262,8 @@ public:
         auto designer = std::make_unique<DocumentPage>(designer_, attached);
         auto previewAction = std::make_shared<glw::Action>(tr("Preview"), [this] { openPreview(*designer_); });
         auto currentForm = std::make_shared<glw::Action>(tr("Preview Current Form"), [this] { openPreview(*designer_, true); });
+        previewAction->setEnabled(extensionError.empty());
+        currentForm->setEnabled(extensionError.empty());
         currentForm->setIcon(fged::gl::studioIcon("continue"));
         previewAction->setShortcut({glw::platform::Key::F5});
         previewAction->setIcon(fged::gl::studioIcon("continue"));
@@ -371,7 +375,7 @@ public:
             undo->setEnabled(doc.canUndo());
             redo->setEnabled(doc.canRedo());
         });
-        editor_->document().setScript(project_.logic, project_.logic.name);
+        editor_->document().setScript(project_.logic, project_.logic.name, extensionError);
         reserveReferencedIds(editor_->document().script());
         editor_->document().changed.connect([this](bool structural) {
             if (!structural) return;
@@ -535,6 +539,7 @@ private:
     }
 
     void openPreview(DocumentPage& owner, bool currentForm = false) {
+        if (!editor_->document().extensionError().empty()) return;
         if (preview_ && preview_->latest()) {
             if (editor_->runSession().state() == fged::core::RunState::Paused) editor_->runSession().resume();
             app_.docking().raiseWindow(preview_->latest()->ui());
@@ -783,7 +788,8 @@ private:
         auto project = project_;
         project.logic = script;
         project.forms.at(active_) = form_;
-        fg::extensions::updateRequirements(project.logic, runtime_.registry(), packages_, pluginForms_.providers(project));
+        fg::extensions::updateRequirements(project.logic, runtime_.registry(), packages_, pluginForms_.providers(project),
+                                           !editor_->document().extensionError().empty());
         auto& form = project.forms.at(project.startup);
         // Preserve declared requirements, including plugins that only supply types.
         for (const auto& plugin : runtime_.loadedPlugins()) {
@@ -884,7 +890,7 @@ public:
         auto& window = app_.openWindow({.title = tr("FlowStudio"), .size = normalSize_}, std::move(tabs));
         window.frame()->titleBar().setCenter(std::move(strip));
         try {
-            setDocument(std::move(form), path, *group);
+            setDocument(std::move(form), path, *group, options_.initialExtensionError);
         } catch (...) {
             window.close();
             throw;
@@ -960,7 +966,7 @@ private:
         whenReadyToLeave(options_.onProjectBrowserRequested);
     }
 
-    void setDocument(FormProject form, const std::string& path, glw::MajorTabs& tabs) {
+    void setDocument(FormProject form, const std::string& path, glw::MajorTabs& tabs, const std::string& extensionError = {}) {
         if (document_) document_->saveDesignerLayout();
         auto next = std::make_unique<DocumentSession>(std::move(form), path, app_, plugins_, settings_);
         Continuation browse;
@@ -971,7 +977,7 @@ private:
         next->attach(tabs, [this, alive = std::weak_ptr<int>(alive_)] {
             // A page may be attaching during construction of a tear-off window.
             app_.post([this, alive] { if (!alive.expired()) updateWindows(); });
-        }, [this] { save({}); }, std::move(browse), std::move(menu), std::move(toolbar), options_);
+        }, [this] { save({}); }, std::move(browse), std::move(menu), std::move(toolbar), options_, extensionError);
         if (document_ && options_.onDocumentReplacing) options_.onDocumentReplacing();
         document_ = std::move(next);
         document_->restoreDesignerLayout();
@@ -985,14 +991,14 @@ private:
         if (!path.empty() && options_.onProjectPath) options_.onProjectPath(path);
     }
 
-    void setDocument(FormProject form, const std::string& path) {
+    void setDocument(FormProject form, const std::string& path, std::string extensionError = {}) {
         // The page owns the actions that request a new document. Keep it alive until input dispatch has ended.
-        app_.post([this, alive = std::weak_ptr<int>(alive_), form = std::move(form), path]() mutable {
+        app_.post([this, alive = std::weak_ptr<int>(alive_), form = std::move(form), path, extensionError = std::move(extensionError)]() mutable {
             if (alive.expired()) return;
-            try { setDocument(std::move(form), path, *document_->designer().tabs()); }
+            try { setDocument(std::move(form), path, *document_->designer().tabs(), extensionError); }
             catch (const std::exception& e) {
-                if (!path.empty() && options_.onOpenFailed && options_.onOpenFailed(path, [this, alive, path] {
-                        if (!alive.expired()) openFile(path);
+                if (extensionError.empty() && !path.empty() && options_.onOpenFailed && options_.onOpenFailed(path, [this, alive, path](std::string reason) {
+                        if (!alive.expired()) openFile(path, std::move(reason));
                     })) return;
                 warn(e.what());
             }
@@ -1018,7 +1024,9 @@ private:
                 return false;
             });
         }
-        const auto file = document_->path().empty() ? std::string("Untitled") : fg::file::utf8(fg::file::path(document_->path()).filename());
+        auto file = document_->path().empty() ? std::string("Untitled") : fg::file::utf8(fg::file::path(document_->path()).filename());
+        if (!logic().document().extensionError().empty())
+            file += " (" + app_.translator().resolve(tr("Missing extensions")) + ")";
         if (designerWindow) designerWindow->setTitle(tr("{file} - FlowStudio · Form Designer").arg("file", file));
         if (logicWindow && logicWindow != designerWindow) logicWindow->setTitle(tr("{file} - FlowStudio · Logic").arg("file", file));
     }
@@ -1049,8 +1057,8 @@ private:
         glw::showMessage(document_->designer(), tr("FlowGUI Designer"), glw::LocalizedText(error), {tr("Close")});
     }
 
-    void openFile(const std::string& path) {
-        try { setDocument(FormProject::load(path, standardControls()), path); }
+    void openFile(const std::string& path, std::string extensionError = {}) {
+        try { setDocument(FormProject::load(path, standardControls()), path, std::move(extensionError)); }
         catch (const std::exception& e) { warn(e.what()); }
     }
 

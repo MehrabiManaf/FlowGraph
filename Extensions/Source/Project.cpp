@@ -156,7 +156,7 @@ Requirements mergeRequirements(Requirements current, const Requirements& added) 
 }
 
 void updateRequirements(Script& script, const Registry& registry, const Packages& selected,
-                        const std::set<std::string>& controlProviders) {
+                        const std::set<std::string>& controlProviders, bool preserveRecorded) {
     if (selected.empty()) return;
     std::set<std::string> sources;
     auto type = [&](auto&& self, const TypeExpr& expr) -> void {
@@ -182,6 +182,7 @@ void updateRequirements(Script& script, const Registry& registry, const Packages
     for (const auto& package : selected) {
         const auto& m = package.manifest;
         auto entry = std::ranges::find(script.extensions, m.id, &ExtensionRequirement::id);
+        if (preserveRecorded && entry != script.extensions.end()) continue;
         const bool used = controlProviders.contains(m.id) ||
             std::ranges::any_of(sources, [&](const auto& source) { return package.provides(source); });
         if (entry == script.extensions.end()) {

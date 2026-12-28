@@ -4,8 +4,10 @@ This feature is available in development builds after 0.8.0. FileSystem and Grap
 
 ## Browse and update
 
-Open **File → Extensions** in a script or form. **Installed** works offline and lists every local version. The other two tabs require a build configured with a [trusted catalog key](ExtensionCatalog.md). The public service has not launched yet.
+Open **File → Extensions** in a script or form. **Installed** and **Project** work offline. **Discover** and **Updates** require a build configured with a [trusted catalog key](ExtensionCatalog.md). The public service has not launched yet.
 
+- **Installed** lists local versions. Choose a version here to add, switch or remove a project requirement.
+- **Project** lists manually added extensions, providers inferred from the project and their indirect dependencies. Select a row to see the version range, recorded version and resolution problems. **Show in Installed** takes you to the corresponding local build. Checking project dependencies does not contact the catalog.
 - **Discover** offers the newest compatible release for each extension you do not have.
 - **Updates** offers a release only when it is newer than your latest compatible installed version.
 
@@ -14,6 +16,10 @@ Selecting either online tab requests the signed catalog on first use. Choose **R
 ## Open a project with missing extensions
 
 If a script or form needs unavailable packages, Studio keeps the current document or Project Browser open. Use **Check catalog…** in a configured build and review all required downloads before choosing **Install & Open**. Alternatively choose **Install from file…** for each trusted offline package and then **Retry open**. **Cancel** leaves the project file untouched. The command-line runners and unattended Studio launches report errors without downloading anything.
+
+Choose **Open Anyway** to edit and save while a dependency is missing. Studio skips project package activation for this open. Other optional packages may also be unavailable. The editor retains the saved definitions, custom pins, defaults and connections of unknown nodes. A missing plugin control appears as a placeholder that keeps its source and properties. Existing version requirements survive saving, even if Studio cannot identify all their uses.
+
+Run and both form preview commands stay disabled for that session. Open **File → Extensions → Project** to see the problem and install missing packages. Save any edits and reopen the project normally to resolve its dependencies and enable execution. Opening a different project uses its own requirements.
 
 ## Bundled extensions
 

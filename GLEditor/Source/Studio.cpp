@@ -644,6 +644,7 @@ struct Studio::Impl {
         // another script: views of its own (not those of the graphs of the same name the other had)
         doc.scriptOpened.connect([this] {
             dropGraphs();
+            showRunState(run->state());
             if (profiler) { run->enableProfiling(true); profiler->sync(); }
         });
     }
@@ -1139,6 +1140,10 @@ struct Studio::Impl {
     bool hasPreview() const { return options.embedded && options.embedded->preview.has_value(); }
 
     void startRun() {
+        if (!doc.extensionError().empty()) {
+            status->showMessage(glw::LocalizedText(doc.extensionError()), 6s);
+            return;
+        }
         if (hasPreview()) {
             options.embedded->preview->open();
             return;
@@ -1269,7 +1274,8 @@ struct Studio::Impl {
                 runAction->setIcon(studioIcon(!paused && attaches ? "attach" : "continue"));
             }
             const bool canStart = previews || !options.embedded || attaches;
-            runAction->setEnabled(!stopping && (paused || previews || (!active && canStart)));
+            const bool ready = doc.extensionError().empty();
+            runAction->setEnabled(ready && !stopping && (paused || previews || (!active && canStart)));
             pauseAction->setEnabled(active && !paused && !stopping);
             stopAction->setEnabled(active && !stopping);
             stepOverAction->setEnabled(paused);
@@ -1277,14 +1283,14 @@ struct Studio::Impl {
             stepOutAction->setEnabled(paused);
             // the toolbar's: Pause while it runs, Continue while it is paused, Run otherwise
             const bool pauses = !previews && active && !paused && !stopping;
-            runPauseAction->setEnabled(!stopping && (active || canStart));
+            runPauseAction->setEnabled(ready && !stopping && (active || canStart));
             runPauseAction->setText(pauses ? tr("&Pause") : paused ? tr("&Continue") : idleAction);
             runPauseAction->setToolTip(pauses ? tr("Pause (F6)") : paused ? tr("Continue (F5)") :
                                       options.embedded ? idleAction : tr("Run (F5)"));
             runPauseAction->setIcon(studioIcon(pauses ? "interrupt" : !paused && attaches ? "attach" : "continue"));
         }
         switch (state) {
-        case core::RunState::Idle: runState->setText(tr("Idle")); break;
+        case core::RunState::Idle: runState->setText(doc.extensionError().empty() ? tr("Idle") : tr("Missing extensions")); break;
         case core::RunState::Running: runState->setText(tr("Running")); break;
         case core::RunState::Waiting: runState->setText(tr("Waiting")); break;
         case core::RunState::Paused: runState->setText(tr("Paused")); break;
@@ -1504,14 +1510,14 @@ struct Studio::Impl {
         status->showMessage(tr("A new script"), 3s);
     }
 
-    bool open(const std::string& given, std::string* failure = nullptr) {
+    bool open(const std::string& given, std::string* failure = nullptr, std::string extensionError = {}) {
         // by its whole path: what the document and the files opened lately keep (a command line's may be relative)
         std::error_code ec;
         const std::filesystem::path whole = std::filesystem::absolute(std::filesystem::path(std::u8string(given.begin(), given.end())), ec);
         const std::u8string text = (ec ? std::filesystem::path(std::u8string(given.begin(), given.end())) : whole.lexically_normal()).u8string();
         const std::string path(text.begin(), text.end());
         std::string error;
-        if (!doc.load(path, &error)) {
+        if (!doc.load(path, &error, std::move(extensionError))) {
             if (failure) *failure = error;
             else if (!options.onOpenFailed || !options.onOpenFailed(path))
                 glw::showMessage(*area, tr("The script was not opened"), glw::LocalizedText(error), {tr("Close")});
@@ -1519,13 +1525,14 @@ struct Studio::Impl {
         }
         // its launch configurations, and the plugins they name (the script compiled again when they bring nodes)
         std::vector<std::string> problems;
-        if (launches.scriptOpened(path, &problems))
+        if (launches.scriptOpened(path, &problems, doc.extensionError().empty()))
             doc.refresh();
         for (const std::string& p : problems)
             log->append(app.translator().resolve(tr("Warning: {text}").arg("text", p)), glw::LineTone::Warning);
         showLaunches();
         addRecent(path);
-        status->showMessage(tr("Opened {file}").arg("file", path), 3s);
+        if (doc.extensionError().empty()) status->showMessage(tr("Opened {file}").arg("file", path), 3s);
+        else status->showMessage(tr("Missing extensions. Reopen the project after installation to run it."), 8s);
         return true;
     }
 
@@ -1706,8 +1713,8 @@ void Studio::newScript() {
     impl_->newScript();
 }
 
-bool Studio::open(const std::string& path, std::string* error) {
-    return impl_->open(path, error);
+bool Studio::open(const std::string& path, std::string* error, std::string extensionError) {
+    return impl_->open(path, error, std::move(extensionError));
 }
 
 void Studio::focusNode(const std::string& graph, fg::NodeId node) { impl_->focusNode(graph, node); }

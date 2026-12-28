@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Install.hpp"
+#include "ProjectStatus.hpp"
 #include <FlowGraph/Runtime.hpp>
 #include <chrono>
 #include <fstream>
@@ -51,6 +52,22 @@ int main(int argc, char** argv) {
         rejects([&] { inspectArchive(rewrite("controls/Meter.flowui", "Controls/Meter.flowui")); }, "collision");
         rejects([&] { inspectArchive(rewrite("icon.svg", "gone.svg")); }, "Missing file: icon.svg");
         const auto pkg = install(zip, info.sha256, root);
+        {
+            const Requirements needs{{"flowgraph.signal", "^1.0.0", "1.0.0", true}};
+            auto dependent = pkg;
+            dependent.manifest.dependencies.push_back({"example.base", VersionRange::parse("1.0.0")});
+            auto base = pkg;
+            base.manifest.id = "example.base";
+            const auto ok = inspectProject(needs, {base, dependent}, host);
+            check(ok.problem.empty() && ok.entries.size() == 2 && ok.entries[0].direct->inferred &&
+                  !ok.entries[1].direct && ok.entries[1].id == "example.base", "Project dependency roles");
+            const auto missing = inspectProject(needs, {dependent}, host);
+            check(!missing.entries[0].package && missing.entries[0].problem.find("example.base") != std::string::npos,
+                  "Missing transitive dependency");
+            const auto partial = inspectProject({needs.front(), {"example.other", "1.0.0", ""}}, {pkg}, host);
+            check(!partial.problem.empty() && partial.entries[0].package && !partial.entries[1].package,
+                  "One missing requirement hid a valid package");
+        }
         check(info.manifest.icon == "icon.svg" && fs::is_regular_file(pkg.directory / info.manifest.icon),
               "Installed package icon missing");
         check(installed(root).size() == 1 && fs::exists(pkg.directory / info.manifest.runtime), "discover installed package");

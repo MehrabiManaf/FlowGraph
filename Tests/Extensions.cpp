@@ -153,6 +153,10 @@ void inference() {
     refresh();
     check(script.extensions.size() == 2, "node dependency");
     graph.nodes.clear();
+    script.extensions.back().resolved = "1.2.0";
+    updateRequirements(script, reg, active, {}, true);
+    check(script.extensions.size() == 2 && script.extensions.back().resolved == "1.2.0",
+          "editing without all providers must preserve recorded versions and inferred requirements");
     refresh();
     check(script.extensions.size() == 1 && script.extensions.front().id == "studio.manual",
           "only remove unused inferred requirements from known packages");

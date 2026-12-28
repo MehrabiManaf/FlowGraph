@@ -29,7 +29,7 @@ public:
     // The script of `path` (UTF-8) opened: its launch file read (none: one default configuration), the plugins of its
     // configurations loaded. What went wrong (a launch file that is not one, a plugin that did not load) in `problems`.
     // True when plugins were loaded (the script is to be compiled again: they may have nodes it uses).
-    bool scriptOpened(const std::string& path, std::vector<std::string>* problems = nullptr);
+    bool scriptOpened(const std::string& path, std::vector<std::string>* problems = nullptr, bool activatePlugins = true);
     // Saved as `path`: its configurations go with it (saved next to it, when it is another file).
     void scriptSaved(const std::string& path);
     const std::string& scriptPath() const { return script_; }

@@ -35,6 +35,10 @@ StructNameProblem Document::structNameProblem(const std::string& name, const std
 void Document::recompile() {
     if (beforeCompile_) beforeCompile_();
     program_ = fg::compile(script_, rt_.registry());
+    if (!extensionError_.empty()) {
+        program_->hasErrors = true;
+        program_->diagnostics.push_back({fg::Diagnostic::Severity::Error, {}, 0, extensionError_});
+    }
     compiled();
 }
 
@@ -44,7 +48,8 @@ void Document::refresh() {
 }
 
 // script_ holds a different script now: whatever belonged to the one before goes, and everybody hears of it.
-void Document::replaced(const std::string& path, const std::string& title) {
+void Document::replaced(const std::string& path, const std::string& title, std::string extensionError) {
+    extensionError_ = std::move(extensionError);
     path_ = path;
     title_ = title;
     undo_.clear();
@@ -69,10 +74,10 @@ void Document::newScript(const std::function<void(fg::Script&)>& init) {
     replaced({}, {});
 }
 
-void Document::setScript(const fg::Script& script, const std::string& title) {
+void Document::setScript(const fg::Script& script, const std::string& title, std::string extensionError) {
     script_ = script;
     fg::stampHostEvents(script_, registry());
-    replaced({}, title);
+    replaced({}, title, std::move(extensionError));
 }
 
 bool Document::exportTo(const std::string& path, std::string* error) const {
@@ -89,16 +94,16 @@ bool Document::exportTo(const std::string& path, std::string* error) const {
     return true;
 }
 
-bool Document::load(const std::string& path, std::string* error) {
+bool Document::load(const std::string& path, std::string* error, std::string extensionError) {
     try {
         auto script = fg::Script::load(path);
-        if (prepareExtensions) prepareExtensions(script);
+        if (extensionError.empty() && prepareExtensions) prepareExtensions(script);
         script_ = std::move(script);
     } catch (const std::exception& e) {
         if (error) *error = e.what();
         return false;
     }
-    replaced(path, {});
+    replaced(path, {}, std::move(extensionError));
     return true;
 }
 

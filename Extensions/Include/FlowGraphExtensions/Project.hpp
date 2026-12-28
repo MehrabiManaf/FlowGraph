@@ -43,6 +43,8 @@ void loadModules(Runtime& runtime, const Packages& selected, bool gui = false);
 void activate(Runtime& runtime, const Script& script, Packages& active, bool includeGui = false);
 
 // Supply provider IDs for non-script resources such as embedded form controls.
+// An editor with incomplete providers can infer additions but cannot reliably
+// decide that a recorded requirement is unused or has changed versions.
 void updateRequirements(Script& script, const Registry& registry, const Packages& selected,
-                        const std::set<std::string>& controlProviders = {});
+                        const std::set<std::string>& controlProviders = {}, bool preserveRecorded = false);
 } // namespace fg::extensions

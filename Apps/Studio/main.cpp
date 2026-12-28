@@ -161,7 +161,8 @@ public:
               }),
           offerTutorials_(offerTutorials) {}
 
-    fged::gl::Studio& open(flowstudio::ProjectType type, const std::string& path, bool introduction = true) {
+    fged::gl::Studio& open(flowstudio::ProjectType type, const std::string& path, bool introduction = true,
+                           const std::string& extensionError = {}) {
         const auto recent = [this](const std::string& file) { browser_.remember(file); };
         const auto browse = [this] { returnToBrowser(); };
         const auto samples = [this](glw::Widget& owner) { chooseSample(owner); };
@@ -177,7 +178,8 @@ public:
                 .onTutorialRequested = [this] { tutorials_.restart(true); },
                 .onTutorialSamplesRequested = samples,
                 .onDocumentReplacing = [this] { tutorials_.close(); },
-                .wrapTutorialWorkspace = flowstudio::Tutorials::wrap
+                .wrapTutorialWorkspace = flowstudio::Tutorials::wrap,
+                .initialExtensionError = extensionError
             });
             if (offerTutorials_ && introduction) tutorials_.offer(true);
             return form_->logic();
@@ -205,8 +207,8 @@ public:
             .onProjectBrowserRequested = browse,
             .onExtensionsRequested = [this](glw::Widget& owner) { extensions.show(app_, owner, script_.get()); },
             .onOpenFailed = [this](const std::string& file) {
-                return recover(flowstudio::ProjectType::Script, file, [this, editor = script_.get(), file] {
-                    if (script_ && script_.get() == editor) script_->open(file);
+                return recover(flowstudio::ProjectType::Script, file, [this, editor = script_.get(), file](std::string reason) {
+                    if (script_ && script_.get() == editor) script_->open(file, nullptr, std::move(reason));
                 });
             },
             .onTutorialRequested = [this] { tutorials_.restart(false); },
@@ -217,11 +219,11 @@ public:
         editor->document().prepareExtensions = [active, host = runtime.get()](const fg::Script& script) {
             fg::extensions::activate(*host, script, *active);
         };
-        editor->document().updateExtensions = [active, &registry](fg::Script& script) {
-            fg::extensions::updateRequirements(script, registry, *active);
+        editor->document().updateExtensions = [active, &registry, doc = &editor->document()](fg::Script& script) {
+            fg::extensions::updateRequirements(script, registry, *active, {}, !doc->extensionError().empty());
         };
         std::string error;
-        if (!path.empty() && !editor->open(path, &error)) {
+        if (!path.empty() && !editor->open(path, &error, extensionError)) {
             editor->window().close();
             app_.setOnQuitRequested({});
             app_.setOnQuitting({});
@@ -258,12 +260,17 @@ public:
 
 private:
     bool recoverInBrowser(flowstudio::ProjectType type, const std::string& path, bool introduction) {
-        return recover(type, path, [this, type, path, introduction, source = browser_.window()] {
-            if (source && source == browser_.window()) browser_.retry(type, path, introduction);
+        return recover(type, path, [this, type, path, introduction, source = browser_.window()](std::string reason) {
+            if (!source || source != browser_.window()) return;
+            if (reason.empty()) return browser_.retry(type, path, introduction);
+            try {
+                open(type, path, false, reason);
+                browser_.close();
+            } catch (const std::exception& e) { browser_.warn(e.what()); }
         });
     }
 
-    bool recover(flowstudio::ProjectType type, const std::string& path, std::function<void()> retry) {
+    bool recover(flowstudio::ProjectType type, const std::string& path, flowstudio::ExtensionManager::Reopen retry) {
         auto* host = window();
         if (!host || !host->ui().content() || path.empty()) return false;
         // Inspect only after a failed open. Ordinary loads, missing files and

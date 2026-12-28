@@ -2103,6 +2103,19 @@ void checkPluginPackage(const std::string& directory) {
         page.find("Meter")->control()->properties.set("source", "plugin:demo.signal/Meter.flowui");
         const auto secondary = app.add(std::move(page));
         check(managed.providers(app).contains("demo.signal"), "secondary page must retain the control provider");
+        app.logic.extensions = {{"demo.signal", "^1.0.0", "1.0.0", true}};
+        app.forms.at(secondary).find("Meter")->control()->properties.set("custom", "retain me");
+        app.save("Unresolved.flowui");
+        auto unresolved = FormProject::load("Unresolved.flowui", standardControls());
+        const PluginForms missing;
+        fg::extensions::updateRequirements(unresolved.logic, gui.registry(), {provider}, missing.providers(unresolved), true);
+        unresolved.forms.at(secondary).find("Report")->title = "Changed";
+        unresolved.save("Unresolved.flowui");
+        auto saved = FormProject::load("Unresolved.flowui", standardControls());
+        const auto& properties = saved.forms.at(secondary).find("Meter")->control()->properties;
+        check(properties["custom"].asString() == "retain me" && properties["source"].asString() == "plugin:demo.signal/Meter.flowui" &&
+              saved.logic.extensions == app.logic.extensions && managed.providers(saved).contains("demo.signal"),
+              "saving without the provider must preserve its control, properties and inferred requirement");
         app.erase(secondary);
         check(managed.providers(app).empty(), "deleted page retained a control provider");
     }

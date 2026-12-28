@@ -2,6 +2,7 @@
 #include "ExtensionManager.hpp"
 #include "Install.hpp"
 #include "Online.hpp"
+#include "ProjectStatus.hpp"
 #include "FileIo.hpp"
 #include <FlowGraphEditorCore/RunSession.hpp>
 #include <FlowGraphGLEditor/Icons.hpp>
@@ -70,12 +71,12 @@ public:
         version_ = &add(std::make_unique<glw::Label>(glw::Label::Props{.muted = true}));
         version_->setAlignment(glw::Alignment::Center, glw::Alignment::Center);
     }
-    void bind(const Manifest& m, const glw::Icon& icon) {
+    void bind(const std::string& name, glw::LocalizedText subtitle, glw::LocalizedText version, const glw::Icon& icon) {
         badge_->icon = icon;
         badge_->invalidatePaint();
-        name_->setText(m.name);
-        publisher_->setText(m.publisher);
-        version_->setText(m.version.str());
+        name_->setText(name);
+        publisher_->setText(std::move(subtitle));
+        version_->setText(std::move(version));
     }
 private:
     Badge* badge_;
@@ -84,23 +85,35 @@ private:
 
 class PackageRows final : public glw::ListDelegate {
 public:
-    explicit PackageRows(const Packages& items) : items_(items), icons_(items.size()) {}
+    explicit PackageRows(const Packages& items, const ProjectStatus* project = nullptr)
+        : items_(items), project_(project), icons_(project ? project->entries.size() : items.size()) {}
     std::unique_ptr<glw::Widget> makeRow() override { return std::make_unique<PackageRow>(); }
     void bindRow(glw::Widget& widget, std::size_t index) override {
-        const auto& item = items_.at(index);
+        auto& row = static_cast<PackageRow&>(widget);
+        const auto* dep = project_ ? &project_->entries.at(index) : nullptr;
+        if (dep && !dep->package) {
+            row.bind(dep->id, dep->direct->version, tr("Unresolved"), fallback_);
+            return;
+        }
+        const auto& item = dep ? *dep->package : items_.at(index);
         auto& icon = icons_[index];
         if (icon.empty()) icon = packageIcon(item, fallback_);
-        static_cast<PackageRow&>(widget).bind(item.manifest, icon);
+        const auto& m = item.manifest;
+        auto subtitle = glw::LocalizedText(m.publisher);
+        if (dep) subtitle = !dep->direct ? tr("Indirect dependency") :
+                            dep->direct->inferred ? tr("Used by the project") : tr("Added manually");
+        row.bind(m.name, std::move(subtitle), m.version.str(), icon);
     }
 private:
     const Packages& items_;
+    const ProjectStatus* project_;
     std::vector<glw::Icon> icons_;
     glw::Icon fallback_ = fged::gl::studioIcon("extensions");
 };
 
 class ManagerPanel final : public glw::Widget {
     static constexpr float rowHeight = 52.f;
-    enum Page : std::size_t { Installed, Discover, Updates };
+    enum Page : std::size_t { Installed, Discover, Updates, Project, PageCount };
     struct PageData {
         glw::ListView* list = nullptr;
         glw::Label* empty = nullptr;
@@ -124,6 +137,7 @@ public:
             addPage(Installed, tr("Installed"));
             addPage(Discover, tr("Discover"));
             addPage(Updates, tr("Updates"));
+            if (project_) addPage(Project, tr("Project"));
             tabs_->setCurrent(Installed);
         }
         summary_ = &add(std::make_unique<glw::ScrollArea>());
@@ -135,9 +149,20 @@ public:
         install_ = &actions->add(std::make_unique<glw::Button>(tr("Install from file…"), [this] { choose(); }));
         download_ = &actions->add(std::make_unique<glw::Button>(tr("Install…"), [this] { review(); }));
         reload_ = &actions->add(std::make_unique<glw::Button>(tr("Refresh"), [this] { fetchCatalog(); }));
-        if (!required_.empty() && client_.configured())
+        if ((!required_.empty() || project_) && client_.configured())
             restore_ = &actions->add(std::make_unique<glw::Button>(tr("Check catalog…"), [this] { fetchCatalog(); }));
-        if (project_) toggle_ = &actions->add(std::make_unique<glw::Button>(tr("Add to project"), [this] { toggle(); }));
+        if (project_) {
+            toggle_ = &actions->add(std::make_unique<glw::Button>(tr("Add to project"), [this] { toggle(); }));
+            locate_ = &actions->add(std::make_unique<glw::Button>(tr("Show in Installed"), [this] {
+                const auto* item = current();
+                if (!item) return;
+                const auto& items = pages_[Installed].items;
+                const auto it = std::ranges::find(items, item->directory, &Package::directory);
+                if (it == items.end()) return;
+                tabs_->setCurrent(Installed);
+                pages_[Installed].list->setCurrent(static_cast<std::size_t>(it - items.begin()));
+            }));
+        }
         remove_ = &actions->add(std::make_unique<glw::Button>(tr("Uninstall…"), [this] { remove(); }));
         add(std::move(actions));
         status_ = &add(std::make_unique<glw::Label>(glw::Label::Props{.muted = true, .wrap = true}));
@@ -149,9 +174,11 @@ public:
         tabs_->setOnCurrentChanged([this](auto index) {
             if (!index) return;
             page_ = static_cast<Page>(*index);
-            if (page_ != Installed && !catalog_ && client_.configured()) fetchCatalog();
+            if (page_ == Project) showProject();
+            else if (page_ != Installed && !catalog_ && client_.configured()) fetchCatalog();
             else describe();
         });
+        if (project_ && !project_->document().extensionError().empty()) tabs_->setCurrent(Project);
     }
 
     ~ManagerPanel() override {
@@ -184,12 +211,34 @@ private:
             if (!selected.empty() && selected == item.directory) row = names.size();
             names.emplace_back(item.manifest.name);
         }
-        page.list->setDelegate(std::make_unique<PackageRows>(page.items));
+        if (index == Project)
+            for (const auto& dep : dependencies_.entries) names.emplace_back(dep.id);
+        const bool empty = names.empty();
+        page.list->setDelegate(std::make_unique<PackageRows>(page.items, index == Project ? &dependencies_ : nullptr));
         page.list->setModel(std::make_shared<glw::StringListModel>(std::move(names)));
-        page.list->setVisible(!page.items.empty());
-        page.empty->setVisible(page.items.empty());
-        if (!page.items.empty()) page.list->setCurrent(row);
+        page.list->setVisible(!empty);
+        page.empty->setVisible(empty);
+        if (!empty) page.list->setCurrent(row);
         else if (index == page_) describe();
+    }
+
+    void showProject() {
+        auto& doc = project_->document();
+        dependencies_ = {};
+        projectRequirements_.clear();
+        try {
+            auto snapshot = doc.script();
+            if (doc.updateExtensions) doc.updateExtensions(snapshot);
+            projectRequirements_ = std::move(snapshot.extensions);
+            dependencies_ = inspectProject(projectRequirements_, applicationCandidates(applicationPluginPath()), Host::current());
+        } catch (const std::exception& e) { dependencies_.problem = e.what(); }
+        pages_[Project].empty->setText(tr("No project extensions."));
+        bind(Project);
+    }
+
+    const ProjectDependency* dependency() const {
+        const auto index = pages_[Project].list->current();
+        return index && *index < dependencies_.entries.size() ? &dependencies_.entries[*index] : nullptr;
     }
 
     void showOffers() {
@@ -217,6 +266,7 @@ private:
                 details_->setText(tr("Choose Retry open to continue."));
                 if (restore_) restore_->setVisible(false);
                 install_->setVisible(false);
+                if (auto* dialog = dynamic_cast<glw::Dialog*>(root()->content())) dialog->button(1)->setEnabled(false);
             } catch (const std::exception& e) { problem_->setText(e.what()); }
             status_->setText("");
             return;
@@ -225,11 +275,13 @@ private:
         auto packages = bundledPackages(applicationPluginPath());
         for (auto& package : installed(extensionHome(), &errors))
             packages.push_back(std::move(package));
+        const bool restoreProject = page_ == Project;
         tabs_->setCurrent(Installed);
         pages_[Installed].items = std::move(packages);
         pages_[Installed].empty->setText(tr("No extensions installed."));
         bind(Installed, selected);
         showOffers();
+        if (restoreProject) tabs_->setCurrent(Project);
         if (!errors.empty()) status_->setText(errors);
     }
 
@@ -240,6 +292,10 @@ private:
 
     const Package* current() const {
         if (!tabs_) return nullptr;
+        if (page_ == Project) {
+            const auto* dep = dependency();
+            return dep && dep->package ? &*dep->package : nullptr;
+        }
         const auto& page = pages_[page_];
         const auto index = page.list->current();
         return index && *index < page.items.size() ? &page.items[*index] : nullptr;
@@ -249,17 +305,40 @@ private:
         const auto* item = current();
         const bool optional = item && item->origin == PackageOrigin::Installed;
         summary_->setOffset({});
-        install_->setVisible(page_ == Installed);
-        reload_->setVisible(page_ != Installed && client_.configured());
-        download_->setVisible(page_ != Installed && item);
-        remove_->setVisible(optional && required_.empty());
-        if (toggle_) toggle_->setVisible(optional);
+        const bool online = page_ == Discover || page_ == Updates;
+        const bool missing = page_ == Project && !dependencies_.problem.empty();
+        const bool blocked = project_ && !project_->document().extensionError().empty();
+        install_->setVisible(page_ == Installed || missing);
+        reload_->setVisible(online && client_.configured());
+        download_->setVisible(online && item);
+        remove_->setVisible(page_ == Installed && optional);
+        if (toggle_) toggle_->setVisible(page_ == Installed && optional && !blocked);
+        if (locate_) locate_->setVisible(page_ == Project && item && item->origin != PackageOrigin::Staged);
+        if (restore_) restore_->setVisible(!required_.empty() || missing);
         status_->setText(project_ ? tr("Save the project to keep your extension choices.")
                                   : tr("Open a project and choose File → Extensions to use an installed version."));
         if (!required_.empty()) {
-            details_->setText(restore_ ? tr("Review the missing packages in the signed catalog or install trusted .fgext files.") :
-                                        tr("Install the missing .fgext files, then retry opening the project."));
+            details_->setText(tr("Install the missing extensions or choose Open Anyway to edit without running or previewing. Reopen after installation to enable execution."));
             status_->setText("");
+            return;
+        }
+        if (page_ == Project) {
+            const auto* dep = dependency();
+            std::string info;
+            if (dep) {
+                info = dep->id;
+                if (dep->direct) {
+                    info += "   " + dep->direct->version;
+                    if (!dep->direct->resolved.empty())
+                        info += "\n" + app_.translator().resolve(tr("Recorded version: {version}").arg("version", dep->direct->resolved));
+                }
+                if (item && !item->manifest.description.empty()) info += "\n" + item->manifest.description;
+                if (!dep->problem.empty() && dep->problem != dependencies_.problem) info += "\n" + dep->problem;
+            }
+            details_->setText(std::move(info));
+            if (missing) status_->setText(dependencies_.problem);
+            else if (blocked) status_->setText(tr("Reopen the project to enable execution."));
+            else status_->setText(tr("Manage project versions in Installed. Save the project to keep changes."));
             return;
         }
         if (!item) {
@@ -284,6 +363,10 @@ private:
             return;
         }
         details_->setText(text);
+        if (blocked) {
+            status_->setText(tr("Reopen the project after installing missing extensions."));
+            return;
+        }
         if (!optional) {
             status_->setText(tr("Included with FlowGraph. Always available and updated with the application."));
             return;
@@ -348,7 +431,7 @@ private:
         }, [this](auto catalog) {
             catalog_ = std::move(catalog);
             if (required_.empty()) showOffers();
-            else review();
+            if (!required_.empty() || page_ == Project) review();
         });
     }
 
@@ -356,7 +439,7 @@ private:
         const auto* item = current();
         if (!catalog_) return;
         try {
-            auto requested = required_;
+            auto requested = page_ == Project ? projectRequirements_ : required_;
             if (requested.empty()) {
                 if (!item || item->origin != PackageOrigin::Catalog) return;
                 const auto& m = item->manifest;
@@ -409,8 +492,13 @@ private:
         if (tabs_) tabs_->setEnabled(!pending);
         reload_->setEnabled(!pending);
         if (restore_) restore_->setEnabled(!pending);
-        if (!required_.empty() && root())
-            if (auto* dialog = dynamic_cast<glw::Dialog*>(root()->content())) dialog->button(0)->setEnabled(!pending);
+        if (locate_) locate_->setEnabled(!pending);
+        if (!required_.empty() && root()) {
+            if (auto* dialog = dynamic_cast<glw::Dialog*>(root()->content())) {
+                dialog->button(0)->setEnabled(!pending);
+                dialog->button(1)->setEnabled(!pending);
+            }
+        }
         download_->setEnabled(!pending);
         remove_->setEnabled(!pending);
         const auto* item = current();
@@ -493,7 +581,9 @@ private:
     fged::gl::Studio* project_;
     glw::TabView* tabs_ = nullptr;
     Page page_ = Installed;
-    std::array<PageData, 3> pages_;
+    std::array<PageData, PageCount> pages_;
+    ProjectStatus dependencies_;
+    Requirements projectRequirements_;
     CatalogClient client_ = CatalogClient::official();
     std::shared_ptr<const Catalog> catalog_;
     glw::ScrollArea* summary_ = nullptr;
@@ -501,6 +591,7 @@ private:
     glw::Button *install_ = nullptr, *toggle_ = nullptr, *remove_ = nullptr;
     glw::Button *download_ = nullptr, *reload_ = nullptr;
     glw::Button* restore_ = nullptr;
+    glw::Button* locate_ = nullptr;
     Requirements required_;
     std::stop_source stop_;
     std::shared_ptr<int> life_ = std::make_shared<int>();
@@ -523,7 +614,7 @@ void ExtensionManager::show(glw::Application& app, glw::Widget& owner, fged::gl:
     }
 }
 
-bool ExtensionManager::restore(glw::Application& app, glw::Widget& owner, const fg::Script& script, std::function<void()> retry) {
+bool ExtensionManager::restore(glw::Application& app, glw::Widget& owner, const fg::Script& script, Reopen retry) {
     if (script.extensions.empty()) return false;
     const auto candidates = applicationCandidates(applicationPluginPath());
     try {
@@ -532,9 +623,10 @@ bool ExtensionManager::restore(glw::Application& app, glw::Widget& owner, const 
     } catch (const std::exception& e) {
         return glw::showDialog(owner, {.title = tr("Project extensions"),
             .content = std::make_unique<ManagerPanel>(*this, app, nullptr, script.extensions, e.what()),
-            .buttons = {tr("Retry open"), tr("Cancel")}, .defaultButton = 1,
-            .onClosed = [&app, retry = std::move(retry)](auto result) {
-                if (result == 0u) app.post(retry);
+            .buttons = {tr("Retry open"), tr("Open Anyway"), tr("Cancel")}, .defaultButton = 2,
+            .onClosed = [&app, retry = std::move(retry), reason = std::string(e.what())](auto result) {
+                if (result == 0u || result == 1u)
+                    app.post([retry, error = result == 1u ? reason : std::string{}] { retry(error); });
             }});
     }
 }

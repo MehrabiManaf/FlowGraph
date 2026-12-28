@@ -6129,6 +6129,52 @@ TEST(editor_core_document_undoes_coalesces_and_tells) {
     std::filesystem::remove(file);
 }
 
+TEST(open_anyway_preserves_unknown_nodes_and_blocks_even_valid_graphs_until_reopened) {
+    TestRuntime rt;
+    fged::core::Document doc(rt);
+    GoGraph t;
+    t.s.extensions.push_back({"example.missing", "^1.0.0", "1.1.0", true});
+    auto& graph = t.s.graphs.front();
+    auto& node = graph.addNode("fn:Unknown.Sample", 30, 40);
+    node.inputs.push_back({"Gain", "float", false, false, Value(1.5)});
+    node.outputs.push_back({"Data", "string", false, false, {}});
+    node.defaults["Gain"] = Value(2.5);
+    node.props["mode"] = "test";
+    const auto id = node.id;
+    const auto target = t.say("");
+    t.link(id, "Data", target, "String");
+    stampHostEvents(t.s, rt.registry());
+    const auto path = (std::filesystem::temp_directory_path() / "fg_open_anyway.flow").string();
+    t.s.save(path);
+    int attempts = 0;
+    doc.prepareExtensions = [&](const Script&) { ++attempts; throw std::runtime_error("Unavailable"); };
+    CHECK(!doc.load(path) && attempts == 1);
+    CHECK(doc.load(path, nullptr, "Unavailable") && attempts == 1);
+    doc.edit("Comment", [](Script& script) { script.doc = "Edited"; });
+    doc.undo();
+    doc.redo();
+    CHECK(doc.save() && !doc.extensionError().empty());
+    t.s.doc = "Edited";
+    CHECK_EQ(Script::load(path).toText(0), t.s.toText(0));
+    GoGraph valid;
+    valid.s.extensions = t.s.extensions;
+    valid.s.save(path);
+    CHECK(doc.load(path, nullptr, "Unavailable"));
+    doc.refresh();
+    CHECK(doc.hasErrors() && doc.program()->diagnostics.back().message == "Unavailable");
+    PumpedThread ui;
+    fged::core::RunSession run(doc, ui);
+    CHECK(!run.start("Go", {}) && !run.isActive());
+    CHECK(!doc.load(path) && !doc.extensionError().empty());
+    doc.prepareExtensions = {};
+    CHECK(doc.load(path) && doc.extensionError().empty() && doc.program()->ok());
+    doc.setScript(valid.s, "Embedded", "Unavailable");
+    CHECK(doc.hasErrors());
+    doc.newScript();
+    CHECK(doc.extensionError().empty());
+    std::filesystem::remove(path);
+}
+
 TEST(native_numeric_steps_update_the_variable_and_return_the_new_value) {
     TestRuntime rt;
     for (const bool increment : {true, false}) {
