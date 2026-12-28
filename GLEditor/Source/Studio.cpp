@@ -1513,7 +1513,8 @@ struct Studio::Impl {
         std::string error;
         if (!doc.load(path, &error)) {
             if (failure) *failure = error;
-            else glw::showMessage(*area, tr("The script was not opened"), glw::LocalizedText(error), {tr("Close")});
+            else if (!options.onOpenFailed || !options.onOpenFailed(path))
+                glw::showMessage(*area, tr("The script was not opened"), glw::LocalizedText(error), {tr("Close")});
             return false;
         }
         // its launch configurations, and the plugins they name (the script compiled again when they bring nodes)

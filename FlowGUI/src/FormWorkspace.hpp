@@ -16,6 +16,7 @@ struct FormWorkspaceOptions {
     std::function<void(const std::string&)> onProjectPath;
     std::function<void()> onProjectBrowserRequested;
     std::function<void(glw::Widget&)> onExtensionsRequested;
+    std::function<bool(const std::string&, std::function<void()>)> onOpenFailed;
     std::function<void()> onTutorialRequested;
     std::function<void(glw::Widget&)> onTutorialSamplesRequested;
     std::function<void()> onDocumentReplacing;

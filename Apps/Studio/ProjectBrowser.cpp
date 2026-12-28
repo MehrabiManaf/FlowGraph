@@ -354,7 +354,7 @@ std::unique_ptr<glw::Widget> ProjectBrowser::examplePage() {
     return page;
 }
 
-glw::Window& ProjectBrowser::show(OpenProject openProject, std::function<void(glw::Widget&)> samples, const std::string& error) {
+glw::Window& ProjectBrowser::show(OpenProject openProject, std::function<void(glw::Widget&)> samples) {
     openProject_ = std::move(openProject);
     auto page = std::make_unique<BrowserPage>();
     page->setLayout(std::make_unique<glw::GridLayout>(
@@ -424,7 +424,6 @@ glw::Window& ProjectBrowser::show(OpenProject openProject, std::function<void(gl
         window_ = nullptr;
         return true;
     });
-    if (!error.empty()) warn(error);
     return *window_;
 }
 
@@ -482,8 +481,7 @@ void ProjectBrowser::open(ProjectType type, std::string path, std::function<void
             return;
         }
         try {
-            openProject_(type, path, introduction);
-            close();
+            if (openProject_(type, path, introduction)) close();
         } catch (const std::exception& error) {
             if (missing()) forgetMissing();
             warn(error.what());

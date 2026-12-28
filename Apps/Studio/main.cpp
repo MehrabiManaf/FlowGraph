@@ -32,6 +32,7 @@
 #include "Tutorials.hpp"
 
 #ifdef FG_STUDIO_FLOWGUI
+#include "Form.hpp"
 #include "FormWorkspace.hpp"
 #endif
 
@@ -147,6 +148,7 @@ constexpr char scriptLayout[] = R"json({
 
 class StudioProjects {
 public:
+    flowstudio::ExtensionManager extensions;
     StudioProjects(glw::Application& app, std::string plugins, bool offerTutorials)
         : app_(app), plugins_(std::move(plugins)), browser_(app, formsAvailable),
           tutorials_(app, [this](auto page, std::string_view panel, bool reveal) { return tutorialLocation(page, panel, reveal); },
@@ -168,7 +170,10 @@ public:
             form_ = std::make_unique<flowgui::FormWorkspace>(app_, path, plugins_, flowgui::FormWorkspaceOptions{
                 .onProjectPath = recent,
                 .onProjectBrowserRequested = browse,
-                .onExtensionsRequested = [this](glw::Widget& owner) { flowstudio::showExtensions(app_, owner, &form_->logic()); },
+                .onExtensionsRequested = [this](glw::Widget& owner) { extensions.show(app_, owner, &form_->logic()); },
+                .onOpenFailed = [this](const std::string& file, auto retry) {
+                    return recover(flowstudio::ProjectType::Form, file, std::move(retry));
+                },
                 .onTutorialRequested = [this] { tutorials_.restart(true); },
                 .onTutorialSamplesRequested = samples,
                 .onDocumentReplacing = [this] { tutorials_.close(); },
@@ -198,7 +203,12 @@ public:
             .launchConfigurations = true,
             .onProjectPath = recent,
             .onProjectBrowserRequested = browse,
-            .onExtensionsRequested = [this](glw::Widget& owner) { flowstudio::showExtensions(app_, owner, script_.get()); },
+            .onExtensionsRequested = [this](glw::Widget& owner) { extensions.show(app_, owner, script_.get()); },
+            .onOpenFailed = [this](const std::string& file) {
+                return recover(flowstudio::ProjectType::Script, file, [this, editor = script_.get(), file] {
+                    if (script_ && script_.get() == editor) script_->open(file);
+                });
+            },
             .onTutorialRequested = [this] { tutorials_.restart(false); },
             .onTutorialSamplesRequested = samples,
             .wrapTutorialWorkspace = flowstudio::Tutorials::wrap,
@@ -224,11 +234,18 @@ public:
         return *script_;
     }
 
-    void showBrowser(const std::string& error = {}) {
+    void showBrowser(const std::string& error = {}, const std::string& failedPath = {}) {
         browser_.show([this](flowstudio::ProjectType type, const std::string& path, bool introduction) {
-                          open(type, path, introduction);
+                          try { open(type, path, introduction); }
+                          catch (const std::exception&) {
+                              if (recoverInBrowser(type, path, introduction)) return false;
+                              throw;
+                          }
+                          return true;
                       },
-                      [this](glw::Widget& owner) { chooseSample(owner); }, error);
+                      [this](glw::Widget& owner) { chooseSample(owner); });
+        if (!error.empty() && (failedPath.empty() || !recoverInBrowser(flowstudio::projectType(failedPath), failedPath, true)))
+            browser_.warn(error);
     }
 
     glw::Window* window() const {
@@ -240,6 +257,30 @@ public:
     }
 
 private:
+    bool recoverInBrowser(flowstudio::ProjectType type, const std::string& path, bool introduction) {
+        return recover(type, path, [this, type, path, introduction, source = browser_.window()] {
+            if (source && source == browser_.window()) browser_.retry(type, path, introduction);
+        });
+    }
+
+    bool recover(flowstudio::ProjectType type, const std::string& path, std::function<void()> retry) {
+        auto* host = window();
+        if (!host || !host->ui().content() || path.empty()) return false;
+        // Inspect only after a failed open. Ordinary loads, missing files and
+        // parse errors never trigger a catalog request or replace the editor.
+        try {
+            if (type == flowstudio::ProjectType::Script)
+                return extensions.restore(app_, *host->ui().content(), fg::Script::load(path), std::move(retry));
+#ifdef FG_STUDIO_FLOWGUI
+            auto project = flowgui::FormProject::load(path, flowgui::standardControls());
+            return extensions.restore(app_, *host->ui().content(), project.logic, std::move(retry));
+#endif
+        } catch (const std::exception&) {
+            // Keep the original open diagnostic when inspection also failed.
+        }
+        return false;
+    }
+
     void chooseSample(glw::Widget& owner) {
         if (returning_) return;
         flowstudio::chooseTutorialSample(owner, formsAvailable, [this](const auto& sample, bool practice) {
@@ -516,15 +557,15 @@ int main(int argc, char** argv) {
             } catch (const std::exception& error) {
                 if (unattended || executionRequested) throw;
                 fged::gl::applyStudioPreferences(app, {});
-                projects.showBrowser(error.what());
+                projects.showBrowser(error.what(), script);
             }
         } else {
             fged::gl::applyStudioPreferences(app, {});
             projects.showBrowser();
         }
 
-        if (extensions && projects.window() && projects.window()->ui().content())
-            flowstudio::showExtensions(app, *projects.window()->ui().content(), opened);
+        if (extensions && (opened || script.empty()) && projects.window() && projects.window()->ui().content())
+            projects.extensions.show(app, *projects.window()->ui().content(), opened);
         Pictures pictures(app, projects);
         if (!screenshot.empty())
             pictures.screenshot(screenshot, delay);

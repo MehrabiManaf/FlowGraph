@@ -1,6 +1,14 @@
 # Signed extension catalog
 
-The first part of milestone 5 covers publishing metadata, verification, planning downloads and checking an archive before installation. It runs locally. FlowStudio still installs files offline. No catalog server, release key or automatic network request is enabled.
+Milestone 5 includes publishing metadata, verification, download planning and HTTPS installation in [FlowStudio](ExtensionManager.md). The public catalog and production signing key have not been published. Builds without a pinned key keep offline installation and do not attempt network access.
+
+## Configure a distribution
+
+Supply `-DFG_CATALOG_PUBLIC_KEY=/absolute/path/to/trusted-key.bin` when configuring FlowStudio. The build embeds the 32 raw public key bytes. The key file is not a runtime setting. A project cannot substitute another key or server. Only configure a key you independently trust for the official source.
+
+Studio requests `catalog.sig` and `catalog.json` from the latest GitHub Release of `MehrabiManaf/FlowGraph-Extensions`. Publish both assets together after the package releases are available. Use a higher sequence for every content change, including expiry changes. Studio records the highest accepted sequence and digest per key in the extension store. An older catalog or different content under an accepted sequence is rejected. A refresh failure leaves installed versions unchanged.
+
+Studio uses WinHTTP on Windows and libcurl 7.61 or newer on other platforms. On Ubuntu install `libcurl4-openssl-dev` when building Studio. The runners do not link the downloader.
 
 ## Prepare a catalog
 
@@ -50,4 +58,4 @@ Run `fgext-catalog verify catalog.json catalog.sig test-key.bin`. Verification u
 - `Catalog::downloads` uses the project dependency resolver. Pass the installed and bundled packages as the local set. Recorded versions have priority, followed by local compatible builds and then compatible downloads. The returned indices identify only missing builds in dependency order. This operation does not activate code or write to the store.
 - After user approval, `Catalog::installApproved` checks freshness, byte count, digest and manifest against the selected catalog entry. It reuses the offline installer's archive validation, staging directory and atomic publication per package.
 
-The remaining Studio work includes pinning the production key, persisting the accepted sequence, fetching the catalog and archives over HTTPS, and showing the complete download plan for confirmation. The runners stay offline.
+The automated tests inject a local transport and exercise valid and invalid signed downloads without contacting GitHub. To check the HTTPS transport separately, run `ExtensionCatalogTests --https-smoke`. This reads the public GitHub homepage and does not install packages.

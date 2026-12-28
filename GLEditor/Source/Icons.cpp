@@ -66,6 +66,8 @@ void giveIcons(std::vector<glw::MenuItem>& items) {
         {"&Style", "style"},
         {"&Language", "language"},
         {"Execution &Speed", "speed"},
+        {"Tutorials", "tutorials"},
+        {"Tutorial Samples", "tutorial-samples"},
         {"&About FlowGraph Studio", "about"},
         {"Move Up", "move-up"},
         {"Move Down", "move-down"},

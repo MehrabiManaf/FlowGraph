@@ -15,10 +15,7 @@ bool Package::provides(const std::string& source) const {
                                (!manifest.gui.empty() && fs::path(manifest.gui).stem() == source));
 }
 
-enum class Discovery { Application, ExplicitHostPaths };
-static Packages discover(const Requirements& requested, const std::string& trustedPaths, Packages available,
-                         std::string errors, Discovery source) {
-    if (requested.empty()) return {};
+static void discover(const std::string& trustedPaths, Packages& available, std::string& errors) {
 #ifdef _WIN32
     constexpr char separator = ';';
 #else
@@ -40,13 +37,10 @@ static Packages discover(const Requirements& requested, const std::string& trust
             errors += "\n" + file::utf8(path) + ": " + e.what();
         }
     }
+}
+
+static Packages selectPackages(const Requirements& requested, const Packages& available, const std::string& errors) {
     try {
-        // Environment and user packages cannot replace the application's providers.
-        // An embedded host supplies its entire trusted set explicitly.
-        if (source == Discovery::Application)
-            std::erase_if(available, [](const auto& p) {
-                return p.origin != PackageOrigin::Bundled && bundledId(p.manifest.id);
-            });
         return resolve(requested, available, Host::current());
     } catch (const std::exception& e) {
         throw std::runtime_error(std::string(e.what()) + errors);
@@ -54,20 +48,14 @@ static Packages discover(const Requirements& requested, const std::string& trust
 }
 
 Packages projectPackages(const Script& script, const std::string& trustedPaths) {
-    return discover(script.extensions, trustedPaths, {}, {}, Discovery::ExplicitHostPaths);
+    if (script.extensions.empty()) return {};
+    Packages available;
+    std::string errors;
+    discover(trustedPaths, available, errors);
+    return selectPackages(script.extensions, available, errors);
 }
 
-static Packages resolveProject(const Script& script, Packages available, bool includeDefaults = true) {
-    if (script.extensions.empty()) return available;
-    auto requirements = script.extensions;
-    if (includeDefaults) {
-        for (const auto& package : available) {
-            const auto& m = package.manifest;
-            if (std::ranges::find(requirements, m.id, &ExtensionRequirement::id) == requirements.end())
-                requirements.push_back({m.id, m.version.str(), {}, false});
-        }
-    }
-    std::string errors;
+static void discoverApplication(Packages& available, std::string& errors) {
     try {
         auto local = installed(extensionHome(), &errors);
         for (auto& package : local) available.push_back(std::move(package));
@@ -83,7 +71,33 @@ static Packages resolveProject(const Script& script, Packages available, bool in
     const auto* value = std::getenv("FLOW_EXTENSION_PATH");
     const auto paths = value ? value : "";
 #endif
-    return discover(requirements, paths, std::move(available), std::move(errors), Discovery::Application);
+    discover(paths, available, errors);
+    // Environment and user packages cannot replace the application's providers.
+    std::erase_if(available, [](const auto& p) {
+        return p.origin != PackageOrigin::Bundled && bundledId(p.manifest.id);
+    });
+}
+
+Packages applicationCandidates(const std::string& pluginDirectory) {
+    auto available = bundledPackages(pluginDirectory);
+    std::string errors;
+    discoverApplication(available, errors);
+    return available;
+}
+
+static Packages resolveProject(const Script& script, Packages available, bool includeDefaults = true) {
+    if (script.extensions.empty()) return available;
+    auto requirements = script.extensions;
+    if (includeDefaults) {
+        for (const auto& package : available) {
+            const auto& m = package.manifest;
+            if (std::ranges::find(requirements, m.id, &ExtensionRequirement::id) == requirements.end())
+                requirements.push_back({m.id, m.version.str(), {}, false});
+        }
+    }
+    std::string errors;
+    discoverApplication(available, errors);
+    return selectPackages(requirements, available, errors);
 }
 
 Packages projectPackages(const Script& script) {

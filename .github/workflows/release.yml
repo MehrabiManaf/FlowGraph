@@ -137,7 +137,7 @@ jobs:
           dnf install -y dnf-plugins-core epel-release
           dnf config-manager --set-enabled powertools
           # the compiler, the build tools, git for the checkout
-          dnf install -y gcc-toolset-13-gcc-c++ git cmake ninja-build which file findutils tar gzip xz binutils pkgconf-pkg-config
+          dnf install -y gcc-toolset-13-gcc-c++ git cmake ninja-build which file findutils tar gzip xz binutils pkgconf-pkg-config libcurl-devel
           # SDL3 for flowstudio: X11, Wayland, the input methods; fontconfig for the system's fonts (strict=0: what this
           # system does not have is left out, as SDL3 leaves out what it does not find)
           dnf install -y --setopt=strict=0 libX11-devel libXext-devel libXrandr-devel libXcursor-devel libXfixes-devel libXi-devel \

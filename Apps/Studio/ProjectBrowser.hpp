@@ -15,20 +15,22 @@ ProjectType projectType(const std::string& path);
 
 class ProjectBrowser {
 public:
-    using OpenProject = std::function<void(ProjectType, const std::string&, bool introduction)>;
+    // False keeps the browser open while the host handles a recoverable error.
+    using OpenProject = std::function<bool(ProjectType, const std::string&, bool introduction)>;
 
     ProjectBrowser(glw::Application& app, bool formsAvailable);
-    glw::Window& show(OpenProject openProject, std::function<void(glw::Widget&)> samples, const std::string& error = {});
+    glw::Window& show(OpenProject openProject, std::function<void(glw::Widget&)> samples);
     glw::Window* window() const { return window_; }
     void close();
     void remember(const std::string& path);
+    void retry(ProjectType type, const std::string& path, bool introduction) { open(type, path, {}, introduction); }
+    void warn(const std::string& error);
 
 private:
     void chooseFile();
     void open(ProjectType type, std::string path, std::function<void()> forgetMissing = {}, bool introduction = true);
     std::unique_ptr<glw::Widget> examplePage();
     void forgetRecent(const std::string& path);
-    void warn(const std::string& error);
 
     glw::Application& app_;
     bool formsAvailable_;

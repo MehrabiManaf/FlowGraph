@@ -181,7 +181,7 @@ Use `flowgui --check form.flowui` to check a form and its logic without opening 
 
 The planned **Media** plugin for audio and video will be a separate download. The standard packages do not require FFmpeg.
 
-In development builds, open **File → Extensions** in a script or form to install a trusted `.fgext` file. Select its version in the list, choose **Add to project** and save. See the [offline Extension Manager guide](Docs/ExtensionManager.md) for a working example and version management.
+In development builds, open **File → Extensions** in a script or form to install a trusted `.fgext` file. Select its version in the list, choose **Add to project** and save. The [Extension Manager guide](Docs/ExtensionManager.md) covers offline installation, version management and signed downloads in configured builds.
 
 ### Profile a script
 

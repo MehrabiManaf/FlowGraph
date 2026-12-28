@@ -33,6 +33,8 @@ Packages projectPackages(const Script& script);
 std::string applicationPluginPath();
 bool bundledId(std::string_view id);
 Packages bundledPackages(const std::string& pluginDirectory);
+// The same local candidates used to open projects, including trusted development paths.
+Packages applicationCandidates(const std::string& pluginDirectory);
 Packages applicationPackages(const std::string& pluginDirectory, const Script& script);
 void loadApplicationPlugins(Runtime& runtime, const std::string& pluginDirectory, const Packages& packages,
                             std::vector<std::string>& errors);

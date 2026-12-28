@@ -68,6 +68,8 @@ struct StudioOptions {
     // Add a File menu command to return to the host's project browser. A page host handles its own save and close.
     std::function<void()> onProjectBrowserRequested;
     std::function<void(glw::Widget&)> onExtensionsRequested;
+    // Return true if the host is handling an interactive file-open failure.
+    std::function<bool(const std::string&)> onOpenFailed;
     std::function<void()> onTutorialRequested;
     std::function<void(glw::Widget&)> onTutorialSamplesRequested;
     std::function<std::unique_ptr<glw::Widget>(std::unique_ptr<glw::Widget>)> wrapTutorialWorkspace;

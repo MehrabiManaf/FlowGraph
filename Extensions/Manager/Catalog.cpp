@@ -3,6 +3,7 @@
 #include "Install.hpp"
 #include <FlowGraph/Json.hpp>
 #include <optional/monocypher-ed25519.h>
+#include <picosha2.h>
 #include <algorithm>
 #include <chrono>
 #include <map>
@@ -86,7 +87,9 @@ Catalog Catalog::verify(const std::string& json, std::span<const std::uint8_t> s
             "missing or invalid trusted public key");
     require(signature.size() == 64 && crypto_ed25519_check(signature.data(), publicKey.data(),
                 reinterpret_cast<const std::uint8_t*>(json.data()), json.size()) == 0, "invalid signature");
-    return parse(json, minimumSequence);
+    auto result = parse(json, minimumSequence);
+    result.digest_ = picosha2::hash256_hex_string(json);
+    return result;
 }
 
 Catalog Catalog::parse(const std::string& json, std::int64_t minimumSequence) {
@@ -121,6 +124,29 @@ Catalog Catalog::parse(const std::string& json, std::int64_t minimumSequence) {
         require(urls.insert(release.url).second, "duplicate asset URL");
         result.releases_.push_back(std::move(release));
     }
+    return result;
+}
+
+std::vector<std::size_t> Catalog::offers(const Packages& local, const Host& host, bool updates) const {
+    checkExpiry();
+    std::map<std::string, Version> installed;
+    for (const auto& p : local) {
+        const auto& m = p.manifest;
+        if (!m.incompatibility(host).empty()) continue;
+        auto [it, added] = installed.emplace(m.id, m.version);
+        if (!added) it->second = std::max(it->second, m.version);
+    }
+    std::map<std::string, std::size_t> latest;
+    for (std::size_t i = 0; i < releases_.size(); ++i) {
+        const auto& m = releases_[i].manifest;
+        if (!m.incompatibility(host).empty()) continue;
+        const auto found = installed.find(m.id);
+        if (updates != (found != installed.end()) || (updates && m.version <= found->second)) continue;
+        auto [it, added] = latest.emplace(m.id, i);
+        if (!added && m.version > releases_[it->second].manifest.version) it->second = i;
+    }
+    std::vector<std::size_t> result;
+    for (const auto& entry : latest) result.push_back(entry.second);
     return result;
 }
 

@@ -1,6 +1,19 @@
-# Offline Extension Manager
+# Extension Manager
 
 This feature is available in development builds after 0.8.0. FileSystem and Graphics still ship with the applications. Optional extensions are installed once per user and selected independently for each project.
+
+## Browse and update
+
+Open **File → Extensions** in a script or form. **Installed** works offline and lists every local version. The other two tabs require a build configured with a [trusted catalog key](ExtensionCatalog.md). The public service has not launched yet.
+
+- **Discover** offers the newest compatible release for each extension you do not have.
+- **Updates** offers a release only when it is newer than your latest compatible installed version.
+
+Selecting either online tab requests the signed catalog on first use. Choose **Refresh** to check again. Review the publisher, license, release notes, capabilities and dependencies. Clicking **Install…** or **Update…** shows the exact downloads and total size. Cancel is the default. After confirmation, Studio downloads the packages and checks all hashes before installing dependencies first. Closing the panel requests cancellation during download. Publication is atomic per package. A successful installation does not change the versions a project uses.
+
+## Open a project with missing extensions
+
+If a script or form needs unavailable packages, Studio keeps the current document or Project Browser open. Use **Check catalog…** in a configured build and review all required downloads before choosing **Install & Open**. Alternatively choose **Install from file…** for each trusted offline package and then **Retry open**. **Cancel** leaves the project file untouched. The command-line runners and unattended Studio launches report errors without downloading anything.
 
 ## Bundled extensions
 

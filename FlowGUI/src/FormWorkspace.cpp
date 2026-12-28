@@ -486,10 +486,11 @@ private:
         auto menus = designerMenus_;
         menus.push_back({.text = tr("&View"), .items = std::move(view)});
         std::vector<glw::MenuItem> help;
-        if (tutorialRequested_) help.push_back({.text = tr("Tutorials"), .onTriggered = tutorialRequested_});
+        if (tutorialRequested_) help.push_back({.text = tr("Tutorials"), .onTriggered = tutorialRequested_,
+                                                .icon = fged::gl::studioIcon("tutorials")});
         if (tutorialSamplesRequested_) help.push_back({.text = tr("Tutorial Samples"), .onTriggered = [this] {
             tutorialSamplesRequested_(*designerArea_);
-        }});
+        }, .icon = fged::gl::studioIcon("tutorial-samples")});
         if (!help.empty()) menus.push_back({.text = tr("&Help"), .items = std::move(help)});
         designer_->setMenus(std::move(menus));
     }
@@ -989,7 +990,12 @@ private:
         app_.post([this, alive = std::weak_ptr<int>(alive_), form = std::move(form), path]() mutable {
             if (alive.expired()) return;
             try { setDocument(std::move(form), path, *document_->designer().tabs()); }
-            catch (const std::exception& e) { warn(e.what()); }
+            catch (const std::exception& e) {
+                if (!path.empty() && options_.onOpenFailed && options_.onOpenFailed(path, [this, alive, path] {
+                        if (!alive.expired()) openFile(path);
+                    })) return;
+                warn(e.what());
+            }
         });
     }
 
@@ -1043,6 +1049,11 @@ private:
         glw::showMessage(document_->designer(), tr("FlowGUI Designer"), glw::LocalizedText(error), {tr("Close")});
     }
 
+    void openFile(const std::string& path) {
+        try { setDocument(FormProject::load(path, standardControls()), path); }
+        catch (const std::exception& e) { warn(e.what()); }
+    }
+
     void open() {
         app_.showFileDialog({.kind = glw::platform::FileDialogKind::Open, .title = app_.translator().resolve(tr("Open Form")),
                              .location = document_->path(), .filters = {{app_.translator().resolve(tr("FlowGUI forms")), "flowui"}}},
@@ -1050,8 +1061,7 @@ private:
                 if (alive.expired()) return;
                 if (result.failed()) { warn(result.error); return; }
                 if (result.files.empty()) return;
-                try { setDocument(FormProject::load(result.files.front(), standardControls()), result.files.front()); }
-                catch (const std::exception& e) { warn(e.what()); }
+                openFile(result.files.front());
             }, &window());
     }
 
