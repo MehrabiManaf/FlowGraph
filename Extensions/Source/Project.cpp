@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <map>
 #include <stdexcept>
+#include <tuple>
 
 namespace fg::extensions {
 namespace {
@@ -28,7 +29,7 @@ VersionRange requirement(const ExtensionRequirement& entry) {
     return range;
 }
 
-// Try recorded versions first, then newest compatible alternatives. A later
+// Try recorded versions first, then local alternatives before downloads. A later
 // dependency may narrow a constraint on an earlier choice, requiring a retry.
 struct Solver {
     const Packages& available;
@@ -79,16 +80,17 @@ struct Solver {
             if (!rejected.empty()) error += " (" + rejected + ")";
             return false;
         }
+        std::set<Version> versions;
+        for (const auto* candidate : candidates)
+            if (!versions.insert(candidate->manifest.version).second)
+                throw std::runtime_error("Duplicate package for " + id + " " + candidate->manifest.version.str());
         auto rank = [&](const Package* p) {
             const auto version = p->manifest.version;
             auto pin = preferred.find(id);
-            return std::pair{pin != preferred.end() && pin->second == version, version};
+            return std::tuple{pin != preferred.end() && pin->second == version,
+                              p->origin != PackageOrigin::Catalog, version};
         };
         std::ranges::sort(candidates, std::greater<>(), rank);
-        for (std::size_t i = 1; i < candidates.size(); ++i)
-            if (candidates[i]->manifest.version == candidates[i - 1]->manifest.version)
-                throw std::runtime_error("Duplicate package for " + id + " " + candidates[i]->manifest.version.str());
-
         for (const auto* candidate : candidates) {
             auto narrowed = limits;
             bool valid = true;

@@ -2,7 +2,7 @@
 
 This is the accepted design and rollout plan following FlowGraph 0.8.0. The milestones below distinguish the target design from what the released applications support today.
 
-**Current implementation** covers the package format, [project dependencies](ExtensionProjects.md) and an [offline Extension Manager](ExtensionManager.md). Build `SignalPackage` to try a script and a form against the same installed extension. FileSystem and Graphics ship as [bundled extensions](ExtensionManager.md#bundled-extensions). The next milestone is the official catalog and online installation.
+**Current implementation** covers the package format, [project dependencies](ExtensionProjects.md) and an [offline Extension Manager](ExtensionManager.md). Build `SignalPackage` to try a script and a form against the same installed extension. FileSystem and Graphics ship as [bundled extensions](ExtensionManager.md#bundled-extensions). The [signed catalog](ExtensionCatalog.md) can be prepared and tested locally. Online discovery and downloads in Studio are still in development.
 
 ## Decisions
 
@@ -40,7 +40,7 @@ Keep Media processing usable from scripts and UI controls optional. Ship one Med
 | 2 | [Shared project dependency management](ExtensionProjects.md) | Both formats preserve explicit and inferred requirements, resolve transitive versions and report conflicts |
 | 3 | [Local installation and a simple Extension Manager](ExtensionManager.md) | Install an offline `.fgext`, inspect, activate, update and remove safely |
 | 4 | Migrate FileSystem and Graphics | Both remain bundled and existing projects run |
-| 5 | Official catalog and online installation | Discover and verify compatible releases, restore missing requirements with consent |
+| 5 | [Official catalog](ExtensionCatalog.md) and online installation | Discover and verify compatible releases, restore missing requirements with consent |
 | 6 | Media | Independent package and CI, script processing and optional GUI features |
 | 7 | Network | Independent package and CI, script and form examples |
 | 8 | Database | Shared database API and independently selectable providers |

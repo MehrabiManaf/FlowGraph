@@ -7,6 +7,8 @@ struct ArchiveInfo {
     Manifest manifest;
     std::string sha256;
     std::uint64_t unpackedBytes = 0;
+    std::uint64_t archiveBytes = 0;
+    std::string manifestJson;
 };
 
 ArchiveInfo inspectArchive(const std::filesystem::path& archive);

@@ -39,7 +39,7 @@ Install another version from its file. The manager keeps both copies. Choose **U
 
 Use `FLOW_EXTENSION_HOME` to select an absolute store directory for a portable setup or isolated testing. Use the same environment for Studio and the runners. Choose a private, writable directory. Each build has a directory keyed by ID, version, platform, architecture and ABI. Small lock files coordinate running applications and the installer.
 
-Studio reads the archive without loading native code, checks its [manifest](ExtensionManifest.md) and displays its SHA-256. On confirmation the installer checks that digest against the bytes it will extract. A digest alone cannot establish who produced the file. Signed catalog verification and online downloads are planned separately.
+Studio reads the archive without loading native code, checks its [manifest](ExtensionManifest.md) and displays its SHA-256. On confirmation the installer checks that digest against the bytes it will extract. A digest alone cannot establish who produced the file. The [signed catalog](ExtensionCatalog.md) is available for testing with developer tools. Studio's **Install from file** still treats the publisher as unverified.
 
 The installer accepts ZIP packages up to 512 MiB with at most 4096 entries, 512 MiB per extracted file and 1 GiB total. Paths use the manifest's portable naming rules and are limited to 240 bytes. It rejects links, special files, duplicate names, case collisions and conflicting file/directory names. It extracts regular files to a private staging directory in the store, checks the staged manifest and publishes the directory by rename. A failed install leaves existing versions intact.
 

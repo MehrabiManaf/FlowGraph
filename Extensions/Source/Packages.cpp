@@ -102,6 +102,8 @@ void loadModules(Runtime& runtime, const Packages& selected, bool gui) {
         providers.emplace(runtime.loadedPlugins()[i], file::path(runtime.loadedPluginFiles()[i]));
     std::vector<fs::path> files;
     for (const auto& package : selected) {
+        if (package.origin == PackageOrigin::Catalog)
+            throw std::runtime_error("Extension must be installed before loading: " + package.manifest.id);
         const auto& module = gui ? package.manifest.gui : package.manifest.runtime;
         if (module.empty()) continue;
         const auto path = fs::canonical(package.directory / module);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Install.hpp"
+#include "Catalog.hpp"
 #include <miniz.h>
 #include <picosha2.h>
 #include <algorithm>
@@ -17,10 +18,11 @@ struct Reader {
     std::vector<unsigned char> bytes;
     mz_zip_archive zip{};
     Reader(const Reader&) = delete;
-    explicit Reader(const fs::path& path) {
+    explicit Reader(const fs::path& path, const CatalogRelease* expected = nullptr) {
         if (path.extension() != ".fgext" || !fs::is_regular_file(path))
             throw std::runtime_error("Choose a .fgext file.");
         const auto size = fs::file_size(path);
+        if (expected && size != expected->bytes) throw std::runtime_error("Catalog archive size mismatch.");
         if (!size || size > 512 * MiB) throw std::runtime_error("Empty archive or file larger than 512 MiB.");
         bytes.resize(static_cast<std::size_t>(size));
         std::ifstream input(path, std::ios::binary);
@@ -31,6 +33,7 @@ struct Reader {
 
     ArchiveInfo inspect(const std::string* expected = nullptr) {
         ArchiveInfo info{};
+        info.archiveBytes = bytes.size();
         info.sha256 = picosha2::hash256_hex_string(bytes);
         if (expected && *expected != info.sha256) throw std::runtime_error("Extension archive SHA-256 mismatch.");
         if (!mz_zip_reader_init_mem(&zip, bytes.data(), bytes.size(), MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY))
@@ -75,6 +78,7 @@ struct Reader {
                 if (!mz_zip_reader_extract_to_mem(&zip, i, json.data(), json.size(), 0))
                     throw std::runtime_error("Cannot read extension.json.");
                 info.manifest = Manifest::parse(json);
+                info.manifestJson = std::move(json);
             }
         }
         const auto& m = info.manifest;
@@ -134,9 +138,12 @@ struct Staging {
 
 ArchiveInfo inspectArchive(const fs::path& path) { return Reader(path).inspect(); }
 
-Package install(const fs::path& path, const std::string& approved, const fs::path& root) {
-    Reader reader(path);
+static Package installChecked(const fs::path& path, const std::string& approved, const fs::path& root,
+                              const CatalogRelease* expected) {
+    Reader reader(path, expected);
     auto info = reader.inspect(&approved);
+    if (expected && info.manifest != expected->manifest)
+        throw std::runtime_error("Archive manifest differs from the catalog.");
     if (auto reason = info.manifest.incompatibility(Host::current()); !reason.empty()) throw std::runtime_error(reason);
     const auto target = installPath(root, info.manifest);
     fs::create_directories(root);
@@ -148,6 +155,16 @@ Package install(const fs::path& path, const std::string& approved, const fs::pat
     fs::rename(staging.path, target);
     staging.path.clear();
     return {std::move(manifest), fs::canonical(target), PackageOrigin::Installed};
+}
+
+Package install(const fs::path& path, const std::string& approved, const fs::path& root) {
+    return installChecked(path, approved, root, nullptr);
+}
+
+Package Catalog::installApproved(std::size_t index, const fs::path& path, const fs::path& root) const {
+    checkExpiry();
+    const auto& entry = releases_.at(index);
+    return installChecked(path, entry.sha256, root, &entry);
 }
 
 void uninstall(const Package& package, const fs::path& root) {

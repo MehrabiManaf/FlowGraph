@@ -10,7 +10,7 @@ class Registry;
 }
 
 namespace fg::extensions {
-enum class PackageOrigin { Staged, Installed, Bundled };
+enum class PackageOrigin { Staged, Installed, Bundled, Catalog };
 
 struct Package {
     Manifest manifest;

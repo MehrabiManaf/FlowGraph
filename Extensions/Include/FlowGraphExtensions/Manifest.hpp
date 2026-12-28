@@ -24,6 +24,7 @@ struct Version {
 struct VersionRange {
     Version minimum;
     std::optional<Version> before;  // absent for an exact version
+    bool operator==(const VersionRange&) const = default;
     static VersionRange parse(std::string_view text);
     bool contains(Version version) const;
     std::string str() const;
@@ -32,6 +33,7 @@ struct VersionRange {
 struct Requirement {
     std::string id;
     VersionRange version;
+    bool operator==(const Requirement&) const = default;
 };
 
 struct Host {
@@ -51,6 +53,7 @@ struct Manifest {
     std::string runtime, gui;
     std::vector<std::string> controls, capabilities;
     std::vector<Requirement> dependencies;
+    bool operator==(const Manifest&) const = default;
 
     // Parse metadata without accessing the filesystem. Throws on malformed or unsupported data.
     static Manifest parse(const std::string& json);
