@@ -2,7 +2,7 @@
 
 This is the accepted design and rollout plan following FlowGraph 0.8.0. The milestones below distinguish the target design from what the released applications support today.
 
-**Current implementation** covers the package format and [project dependencies](ExtensionProjects.md). Build `SignalPackage` to try a script and a form against the same staged extension. The next milestone is offline installation and a local manager.
+**Current implementation** covers the package format, [project dependencies](ExtensionProjects.md) and an [offline Extension Manager](ExtensionManager.md). Build `SignalPackage` to try a script and a form against the same installed extension. The next milestone is migrating the bundled plugins.
 
 ## Decisions
 
@@ -38,7 +38,7 @@ Keep Media processing usable from scripts and UI controls optional. Ship one Med
 | --- | --- | --- |
 | 1 | [Extension package format and manifest](ExtensionManifest.md), versioning and host compatibility | Validate packages and reject incompatible metadata without running plugins |
 | 2 | [Shared project dependency management](ExtensionProjects.md) | Both formats preserve explicit and inferred requirements, resolve transitive versions and report conflicts |
-| 3 | Local installation and a simple Extension Manager | Install an offline `.fgext`, inspect, activate, update and remove safely |
+| 3 | [Local installation and a simple Extension Manager](ExtensionManager.md) | Install an offline `.fgext`, inspect, activate, update and remove safely |
 | 4 | Migrate FileSystem and Graphics | Both remain bundled and existing projects run |
 | 5 | Official catalog and online installation | Discover and verify compatible releases, restore missing requirements with consent |
 | 6 | Media | Independent package and CI, script processing and optional GUI features |

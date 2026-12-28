@@ -12,6 +12,7 @@
 namespace fg::extensions {
 
 void validateId(std::string_view id);
+void validatePackagePath(std::string_view path);
 
 struct Version {
     std::uint32_t major, minor, patch;

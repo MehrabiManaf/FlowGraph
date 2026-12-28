@@ -1113,6 +1113,8 @@ public:
 
     std::shared_ptr<glw::Action> deleteAction() const { return deleteAction_; }
     void restored() {
+        if (callbacks_.pluginForms && pluginCount_ != callbacks_.pluginForms->files().size())
+            paletteList_->setContent(paletteContent());
         if (const auto current = formTabs_->current(); current && pageAt(*current).id == callbacks_.activeForm()) {
             pageAt(*current).selection = selection_;
             pageAt(*current).shownTabs = shownTabs_;
@@ -1374,7 +1376,17 @@ private:
         }
     }
 
+    ToolPanelScroll* paletteList_ = nullptr;
+    std::size_t pluginCount_ = 0;
     std::unique_ptr<glw::Widget> makePalette() {
+        auto scroll = std::make_unique<ToolPanelScroll>();
+        paletteList_ = scroll.get();
+        scroll->setContent(paletteContent());
+        return searchable(std::move(scroll), [this](const auto& text) { filterPanel(*paletteList_, text); });
+    }
+
+    std::unique_ptr<glw::Widget> paletteContent() {
+        pluginCount_ = callbacks_.pluginForms ? callbacks_.pluginForms->files().size() : 0;
         auto palette = std::make_unique<glw::Widget>();
         palette->setPadding(glw::Insets::all(6));
         stack(*palette);
@@ -1437,10 +1449,7 @@ private:
         addPaletteItem(containers, {layoutDrag, "scroll"}, tr("Scroll Area"), Glyph::Scroll);
         addPaletteItem(layouts, {paletteDrag, "Spacer"}, tr("Spacer"), Glyph::Spacer);
         addPaletteItem(layouts, {paletteDrag, "Separator"}, tr("Separator"), Glyph::Separator);
-        auto scroll = std::make_unique<ToolPanelScroll>();
-        scroll->setContent(std::move(palette));
-        auto* list = scroll.get();
-        return searchable(std::move(scroll), [this, list](const auto& text) { filterPanel(*list, text); });
+        return palette;
     }
 
     static void addPaletteItem(EditorSection& palette, glw::DragData data, glw::LocalizedText label, Glyph glyph) {

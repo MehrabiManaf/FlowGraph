@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ProjectBrowser.hpp"
+#include "ExtensionManager.hpp"
 #include "ExampleDocuments.hpp"
 #include "FileIo.hpp"
 #include "ProjectCopy.hpp"
@@ -360,7 +361,7 @@ glw::Window& ProjectBrowser::show(OpenProject openProject, std::function<void(gl
     page->setLayout(std::make_unique<glw::GridLayout>(
         std::vector<glw::GridColumn>{{.stretch = 4, .minimum = 272}, {.stretch = 5, .minimum = 296}}, 16.0f));
     page->setPadding(glw::Insets::all(20));
-    page->setMinimumSize({624, 320});
+    page->setMinimumSize({624, 370});
 
     auto create = panel();
     create->add(std::make_unique<glw::Label>(glw::Label::Props{.text = tr("New Project"), .fontSize = 21.0f}));
@@ -372,6 +373,9 @@ glw::Window& ProjectBrowser::show(OpenProject openProject, std::function<void(gl
     if (formsAvailable_) addChoice(ProjectType::Form, tr("FlowGUI Form"), tr("Design a graphical application."));
     if (samples) create->add(std::make_unique<glw::Button>(tr("Tutorial Samples"), [this, samples = std::move(samples)] {
         if (window_ && window_->ui().content()) samples(*window_->ui().content());
+    }));
+    create->add(std::make_unique<glw::Button>(tr("Extensions…"), [this] {
+        if (window_ && window_->ui().content()) showExtensions(app_, *window_->ui().content());
     }));
     page->add(std::move(create));
 

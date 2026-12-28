@@ -19,6 +19,7 @@
 namespace fg {
 
 struct Runtime::Libs {
+    std::vector<std::shared_ptr<void>> resources;
 #if defined(_WIN32)
     std::vector<HMODULE> handles;
     ~Libs() { for (auto it = handles.rbegin(); it != handles.rend(); ++it) FreeLibrary(*it); }
@@ -27,6 +28,10 @@ struct Runtime::Libs {
     ~Libs() { for (auto it = handles.rbegin(); it != handles.rend(); ++it) dlclose(*it); }
 #endif
 };
+
+void Runtime::retainPluginResource(std::shared_ptr<void> resource) {
+    libs_->resources.push_back(std::move(resource));
+}
 
 Runtime::Runtime() : libs_(std::make_unique<Libs>()), reg_(std::make_unique<Registry>()) { registerBuiltins(*reg_); }
 

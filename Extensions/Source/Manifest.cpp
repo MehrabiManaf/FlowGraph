@@ -106,6 +106,10 @@ fs::path fileIn(const fs::path& directory, const std::string& relative) {
 }
 } // namespace
 
+void validatePackagePath(std::string_view path) {
+    checkPath(path, "archive entry");
+}
+
 Manifest Manifest::parse(const std::string& json) {
     if (json.size() > maxManifest) invalid("manifest exceeds 256 KiB");
     const auto root = Json::parse(json);

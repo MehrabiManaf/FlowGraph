@@ -179,7 +179,9 @@ Pass a `.flow` or `.flowui` file to `flowstudio` to open it directly. Choose **F
 
 Use `flowgui --check form.flowui` to check a form and its logic without opening a window. The standard packages include **FileSystem** for file operations and **Graphics** for still images and drawing. Both runners and FlowStudio load plugins from the `plugins` directory beside the executable and from `FLOW_PLUGIN_PATH`.
 
-The planned **Media** plugin for audio and video will be a separate download. The standard packages do not require FFmpeg. For optional plugins, use a build matching your FlowGraph version and platform. Point `FLOW_PLUGIN_PATH` at the folder containing the plugin library before starting the application.
+The planned **Media** plugin for audio and video will be a separate download. The standard packages do not require FFmpeg.
+
+In development builds, open **Extensions** in the Project Browser to install a trusted `.fgext` file. Choose **File → Extensions → Add to project** in a script or form and save it. See the [offline Extension Manager guide](Docs/ExtensionManager.md) for a working example and version management.
 
 ### Profile a script
 

@@ -24,7 +24,7 @@ The outer form format stays unchanged. Scripts without requirements still save a
 
 ## Trying a local build
 
-For development, set `FLOW_EXTENSION_PATH` to absolute paths of **trusted, unpacked package directories**, each containing an `extension.json`. Separate entries with a semicolon on Windows or a colon on Unix. The applications skip this lookup for projects with no requirements. The project supplies IDs and versions only. Packages contain native code and run with your account's permissions. Manifest checks do not authenticate publishers. Offline installation and catalog verification are future [milestones](Extensions.md).
+For normal use, install the archive with the [offline Extension Manager](ExtensionManager.md). For development, you can also set `FLOW_EXTENSION_PATH` to absolute paths of **trusted, unpacked package directories**, each containing an `extension.json`. Separate entries with a semicolon on Windows or a colon on Unix. Avoid listing a second copy of an installed ID and version. The applications skip this lookup for projects with no requirements. The project supplies IDs and versions only. Packages contain native code and run with your account's permissions. Manifest checks do not authenticate publishers.
 
 With tests, plugins and FlowGUI enabled, run these PowerShell commands from the repository root. Substitute your Release build directory.
 

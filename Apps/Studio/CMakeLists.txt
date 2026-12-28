@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # flowstudio: FlowGraph Studio, the editor and debugger of the standard applications, on GLWidgets (no Qt).
 add_executable(flowstudio main.cpp ProjectBrowser.cpp Tutorials.cpp TutorialDemo.cpp TutorialSamples.cpp TutorialPractice.cpp)
-target_link_libraries(flowstudio PRIVATE FlowGraphGLEditor FlowGraph::Extensions)
+target_sources(flowstudio PRIVATE ExtensionManager.cpp)
+target_link_libraries(flowstudio PRIVATE FlowGraphGLEditor FlowGraph::ExtensionManager)
 target_include_directories(flowstudio PRIVATE "${PROJECT_SOURCE_DIR}/Core/Source" "${CMAKE_CURRENT_BINARY_DIR}")
 
 # Keep the examples available in standalone and installed copies of FlowStudio.

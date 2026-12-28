@@ -13,6 +13,7 @@ namespace fg::extensions {
 struct Package {
     Manifest manifest;
     std::filesystem::path directory;
+    bool managed = false;
     bool provides(const std::string& source) const;
 };
 

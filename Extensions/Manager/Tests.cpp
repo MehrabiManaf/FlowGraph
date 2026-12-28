@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+#include "Install.hpp"
+#include <FlowGraph/Runtime.hpp>
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+namespace fs = std::filesystem;
+using namespace fg::extensions;
+
+static void check(bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+template<class Action>
+static void rejects(Action action, std::string_view message) {
+    try { action(); }
+    catch (const std::exception& error) {
+        if (std::string_view(error.what()).find(message) != message.npos) return;
+        throw;
+    }
+    throw std::runtime_error("Expected rejection: " + std::string(message));
+}
+
+int main(int argc, char** argv) {
+    try {
+        check(argc == 3, "Missing package directory or test update");
+        auto host = Host::current();
+        auto zip = fs::path(argv[1]) / ("Signal-1.0.0-" + host.platform + "-" + host.architecture + ".fgext");
+        auto root = fs::current_path() / ("store-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        check(fs::create_directory(root), "Unable to allocate a temporary store");
+        const auto info = inspectArchive(zip);
+        check(info.manifest.id == "flowgraph.signal" && info.sha256.size() == 64 && info.unpackedBytes > 0, "preview");
+        rejects([&] { install(zip, "unapproved", root); }, "SHA-256");
+        check(fs::is_empty(root), "preview wrote to disk");
+        auto rewrite = [&](std::string before, std::string after) {
+            check(before.size() == after.size(), "fixture filename length");
+            std::ifstream file(zip, std::ios::binary);
+            std::string data{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+            auto i = data.find(before);
+            check(i != data.npos, "Missing entry");
+            while (i != data.npos) {
+                data.replace(i, before.size(), after);
+                i = data.find(before, i + after.size());
+            }
+            auto bad = root / "bad.fgext";
+            std::ofstream(bad, std::ios::binary) << data;
+            return bad;
+        };
+        rejects([&] { inspectArchive(rewrite("runtime/", "../evil/")); }, "path");
+        rejects([&] { inspectArchive(rewrite("controls/Meter.flowui", "Controls/Meter.flowui")); }, "collision");
+        const auto pkg = install(zip, info.sha256, root);
+        check(installed(root).size() == 1 && fs::exists(pkg.directory / info.manifest.runtime), "discover installed package");
+        rejects([&] { install(zip, info.sha256, root); }, "already installed");
+        auto other = pkg;
+        other.directory = root;
+        rejects([&] { uninstall(other, root); }, "installed extension");
+        {
+            fg::Runtime first, second;
+            loadModules(first, {pkg});
+            loadModules(second, {pkg});
+            check(first.registry().findNode("fn:Signal.Level") && !first.registry().findNode("fn:Signal.Meter Text"),
+                  "script loaded the wrong module set");
+            rejects([&] { uninstall(pkg, root); }, "busy");
+            check(installed(root).size() == 1, "an active extension disappeared");
+        }
+        uninstall(pkg, root);
+        check(installed(root).empty(), "uninstall");
+        fs::remove_all(root);
+        const auto home = extensionHome();
+        check(home == fs::current_path() / "home" && !fs::exists(home), "Expected an isolated test home");
+        const auto original = install(zip, info.sha256, home);
+        const auto update = install(argv[2], inspectArchive(argv[2]).sha256, home);
+        check(installed(home).size() == 2, "Update replaced a previous version");
+        fg::Script script;
+        script.extensions = {{"flowgraph.signal", "^1.0.0", "1.0.0", true}};
+        check(projectPackages(script).at(0).directory == original.directory, "Recorded version ignored");
+        script.extensions.front().resolved.clear();
+        check(projectPackages(script).at(0).directory == update.directory, "Latest version not detected");
+        uninstall(update, home);
+        check(projectPackages(script).at(0).directory == original.directory, "Rollback failed");
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

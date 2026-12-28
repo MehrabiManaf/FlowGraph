@@ -52,6 +52,8 @@ public:
 
     // Loads a plugin library and lets it register its extensions. Returns false and sets `error` on failure.
     bool loadPlugin(const std::string& path, std::string* error = nullptr);
+    // Hosts may keep resources such as an installation lease until after all modules unload.
+    void retainPluginResource(std::shared_ptr<void> resource);
     // Loads every plugin library (.dll / .so / .dylib) found in a directory; returns how many were loaded.
     int loadPluginsFrom(const std::string& dir, std::vector<std::string>* errors = nullptr);
     // Several directories separated like PATH (';' on Windows, ':' elsewhere).

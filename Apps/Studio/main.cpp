@@ -7,6 +7,7 @@
 // Plugins are loaded like `flow` does: FLOW_PLUGIN_PATH and the plugins folder next to the program. The options are aids
 // for tests and for the pictures of the documentation:
 //   --profile             opens the script profiler (combine with --run to capture from entry)
+//   --extensions          opens the offline extension manager
 //   --run                 runs the script once it is open (what Debug > Run does)
 //   --break GRAPH:NODE    a breakpoint on that node (its id) before the run; may be repeated
 //   --screenshot FILE     saves a picture of the window as a PNG file after --delay, then exits (1: it could not)
@@ -18,6 +19,7 @@
 //   --register-file-types / --unregister-file-types (Windows) manage per-user Open with entries
 #include <FlowGraph/Runtime.hpp>
 #include <FlowGraphExtensions/Project.hpp>
+#include "ExtensionManager.hpp"
 #include <FlowGraph/StandardApp.hpp>
 #include <FlowGraph/Vm.hpp>
 #include <FlowGraphGLEditor/Studio.hpp>
@@ -166,6 +168,7 @@ public:
             form_ = std::make_unique<flowgui::FormWorkspace>(app_, path, plugins_, flowgui::FormWorkspaceOptions{
                 .onProjectPath = recent,
                 .onProjectBrowserRequested = browse,
+                .onExtensionsRequested = [this](glw::Widget& owner) { flowstudio::showExtensions(app_, owner, &form_->logic()); },
                 .onTutorialRequested = [this] { tutorials_.restart(true); },
                 .onTutorialSamplesRequested = samples,
                 .onDocumentReplacing = [this] { tutorials_.close(); },
@@ -194,6 +197,7 @@ public:
             .launchConfigurations = true,
             .onProjectPath = recent,
             .onProjectBrowserRequested = browse,
+            .onExtensionsRequested = [this](glw::Widget& owner) { flowstudio::showExtensions(app_, owner, script_.get()); },
             .onTutorialRequested = [this] { tutorials_.restart(false); },
             .onTutorialSamplesRequested = samples,
             .wrapTutorialWorkspace = flowstudio::Tutorials::wrap,
@@ -441,7 +445,7 @@ int main(int argc, char** argv) {
     std::vector<std::pair<std::string, fg::NodeId>> breakpoints;
     int frames = -1, recordCount = 50;
     std::chrono::milliseconds delay{1500}, recordEvery{100};
-    bool runAtStart = false, profile = false;
+    bool runAtStart = false, profile = false, extensions = false;
     for (std::size_t i = 1; i < args.size(); ++i) {
         const std::string& a = args[i];
         const bool more = i + 1 < args.size();
@@ -453,6 +457,8 @@ int main(int argc, char** argv) {
             attachConsole();
             std::printf("flowstudio %s\n", FG_VERSION);
             return 0;
+        } else if (a == "--extensions") {
+            extensions = true;
         } else if (a == "--profile") {
             profile = true;
         } else if (a == "--run") {
@@ -498,10 +504,12 @@ int main(int argc, char** argv) {
         glw::Application app;
         const auto pluginPath = (std::filesystem::absolute(pathOf(args.empty() ? std::string() : args[0])).parent_path() / "plugins").u8string();
         const bool executionRequested = runAtStart || profile || !breakpoints.empty();
-        StudioProjects projects(app, {pluginPath.begin(), pluginPath.end()}, !unattended && !executionRequested);
+        StudioProjects projects(app, {pluginPath.begin(), pluginPath.end()}, !unattended && !executionRequested && !extensions);
+        fged::gl::Studio* opened = nullptr;
         if (!script.empty() || executionRequested) {
             try {
                 auto& editor = projects.open(flowstudio::projectType(script), script);
+                opened = &editor;
                 for (const auto& [graph, node] : breakpoints)
                     editor.document().debugger().setBreakpoint(graph, node, true);
                 if (profile) editor.openProfiler();
@@ -516,6 +524,8 @@ int main(int argc, char** argv) {
             projects.showBrowser();
         }
 
+        if (extensions && projects.window() && projects.window()->ui().content())
+            flowstudio::showExtensions(app, *projects.window()->ui().content(), opened);
         Pictures pictures(app, projects);
         if (!screenshot.empty())
             pictures.screenshot(screenshot, delay);

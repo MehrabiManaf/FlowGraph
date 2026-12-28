@@ -319,6 +319,7 @@ public:
 
         auto options = editorOptions();
         options.onProjectBrowserRequested = std::move(browseRequested);
+        options.onExtensionsRequested = host.onExtensionsRequested;
         options.onTutorialRequested = host.onTutorialRequested;
         options.onTutorialSamplesRequested = host.onTutorialSamplesRequested;
         options.wrapTutorialWorkspace = host.wrapTutorialWorkspace;
@@ -351,6 +352,15 @@ public:
             .appearanceChanged = [this] { refreshDesignerMenu(); }
         };
         editor_ = std::make_unique<fged::gl::Studio>(app_, runtime_, std::move(options));
+        editor_->document().prepareExtensions = [this](const fg::Script& script) {
+            closePreview();
+            fg::extensions::activate(runtime_, script, packages_, true);
+            pluginForms_ = PluginForms(runtime_, packages_);
+            refreshDesigner_();
+        };
+        editor_->document().updateExtensions = [this](fg::Script& script) {
+            script.extensions = snapshot(script).logic.extensions;
+        };
         rebuildChoices();
         editor_->document().literalChoices = [this](const std::string& type, const std::string& pin) {
             if (pin == "Form" && type == "std.exit") return &closeChoices_;
@@ -931,6 +941,8 @@ private:
             command(tr("Save As"), [this] { chooseSave({}); }, {Key::S, shortcutModifier | KeyModifiers::Shift}, "save-as"),
             glw::MenuItem::separatorItem()
         };
+        if (options_.onExtensionsRequested)
+            items.push_back({.text = tr("Extensions…"), .onTriggered = [this] { options_.onExtensionsRequested(document_->designer()); }});
         if (options_.onProjectBrowserRequested) {
             auto browser = command(tr("Project Browser…"), [this] { requestBrowser(); },
                                    {Key::O, shortcutModifier | KeyModifiers::Shift}, "project-browser");
