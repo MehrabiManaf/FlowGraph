@@ -7,10 +7,15 @@
 namespace flowgui {
 namespace fs = std::filesystem;
 
-void loadPluginUi(fg::Runtime& runtime, std::vector<std::string>& errors) {
+static bool managed(const fg::extensions::Packages& packages, const std::string& module) {
+    return std::ranges::any_of(packages, [&](const auto& package) { return package.provides(module); });
+}
+
+void loadPluginUi(fg::Runtime& runtime, std::vector<std::string>& errors, const fg::extensions::Packages& packages) {
     // Loading a companion appends to both plugin vectors. Visit only the original providers.
     const auto count = runtime.loadedPlugins().size();
     for (std::size_t i = 0; i < count; ++i) {
+        if (managed(packages, runtime.loadedPlugins()[i])) continue;
         auto file = fg::file::path(runtime.loadedPluginFiles()[i]);
         if (file.parent_path().extension() == ".controls") continue;
         const auto name = runtime.loadedPlugins()[i] + "UI";
@@ -31,8 +36,16 @@ void loadPluginUi(fg::Runtime& runtime, std::vector<std::string>& errors) {
     }
 }
 
-PluginForms::PluginForms(const fg::Runtime& runtime) {
+PluginForms::PluginForms(const fg::Runtime& runtime, const fg::extensions::Packages& packages) {
+    for (const auto& package : packages) {
+        for (const auto& control : package.manifest.controls) {
+            const auto key = "plugin:" + package.manifest.id + "/" + control.substr(std::string_view("controls/").size());
+            files_.emplace(key, fg::file::utf8(package.directory / control));
+            owners_.emplace(key, fg::ExtensionRequirement{package.manifest.id, package.manifest.version.str(), {}, false});
+        }
+    }
     for (std::size_t i = 0; i < runtime.loadedPlugins().size(); ++i) {
+        if (managed(packages, runtime.loadedPlugins()[i])) continue;
         auto file = fg::file::path(runtime.loadedPluginFiles()[i]);
         if (file.parent_path().extension() == ".controls") continue;
         const auto folder = file.replace_extension(".controls");
@@ -46,14 +59,35 @@ PluginForms::PluginForms(const fg::Runtime& runtime) {
     }
 }
 
+std::set<std::string> PluginForms::providers(const FormProject& project) const {
+    std::set<std::string> ids;
+    if (owners_.empty()) return ids;
+    for (const auto& [id, page] : project.forms) {
+        page.forEachControl([&](const FormItem& item) {
+            if (item.control()->type != "UserControl") return;
+            const auto owner = owners_.find(item.control()->properties["source"].asString());
+            if (owner != owners_.end()) ids.insert(owner->second.id);
+        });
+    }
+    return ids;
+}
+
 const std::string& PluginForms::filename(const std::string& key) const {
     const auto it = files_.find(key);
     if (it == files_.end()) throw std::runtime_error("Missing plugin control: " + key);
     return it->second;
 }
 
+FormProject PluginForms::load(const std::string& key) const {
+    auto project = FormProject::load(filename(key), standardControls());
+    // A packaged control has its own runtime. Use the same provider version as its host.
+    if (const auto it = owners_.find(key); it != owners_.end())
+        project.logic.extensions = fg::extensions::mergeRequirements(project.logic.extensions, {it->second});
+    return project;
+}
+
 const FormProject& PluginForms::preview(const std::string& key) const {
     if (const auto it = previews_.find(key); it != previews_.end()) return it->second;
-    return previews_.emplace(key, FormProject::load(filename(key), standardControls())).first->second;
+    return previews_.emplace(key, load(key)).first->second;
 }
 }

@@ -726,7 +726,10 @@ TEST(files_of_a_newer_version_are_refused) {
     CHECK_EQ(j["version"].asInt(), int64_t(1));                     // without structs: version 1, which older FlowGraph versions read
     Script withStruct = s;
     withStruct.structs.push_back({"Point", "", "", {{"X", "int", Value(), ""}}});
+    CHECK_EQ(withStruct.toJson()["version"].asInt(), int64_t(2));
+    withStruct.extensions.push_back({"studio.signal", "^1.0.0", "1.2.0", true});
     CHECK_EQ(withStruct.toJson()["version"].asInt(), int64_t(Script::kFileVersion));
+    CHECK(Script::parse(withStruct.toText()).extensions == withStruct.extensions);
     j.set("version", Script::kFileVersion + 1);
     CHECK(refused(j.dump(), "newer FlowGraph"));
     j.set("version", 0);

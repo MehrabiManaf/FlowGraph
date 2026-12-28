@@ -77,7 +77,11 @@ void Document::setScript(const fg::Script& script, const std::string& title) {
 
 bool Document::exportTo(const std::string& path, std::string* error) const {
     try {
-        script_.save(path);
+        if (updateExtensions) {
+            auto snapshot = script_;
+            updateExtensions(snapshot);
+            snapshot.save(path);
+        } else script_.save(path);
     } catch (const std::exception& e) {
         if (error) *error = e.what();
         return false;
@@ -87,7 +91,9 @@ bool Document::exportTo(const std::string& path, std::string* error) const {
 
 bool Document::load(const std::string& path, std::string* error) {
     try {
-        script_ = fg::Script::load(path);
+        auto script = fg::Script::load(path);
+        if (prepareExtensions) prepareExtensions(script);
+        script_ = std::move(script);
     } catch (const std::exception& e) {
         if (error) *error = e.what();
         return false;
@@ -103,6 +109,7 @@ bool Document::save(const std::string& path, std::string* error) {
         return false;
     }
     try {
+        if (updateExtensions) updateExtensions(script_);
         script_.save(target);
     } catch (const std::exception& e) {
         if (error) *error = e.what();

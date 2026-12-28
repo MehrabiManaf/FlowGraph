@@ -3,6 +3,9 @@
 add_executable(FlowGraphTests Main.cpp ProcessProbe.cpp)
 target_link_libraries(FlowGraphTests PRIVATE FlowGraphCore FlowGraphEditorCore)
 add_test(NAME FlowGraphTests COMMAND FlowGraphTests)
+add_executable(FlowGraphExtensionTests Extensions.cpp)
+target_link_libraries(FlowGraphExtensionTests PRIVATE FlowGraph::Extensions)
+add_test(NAME FlowGraphExtensionTests COMMAND FlowGraphExtensionTests)
 add_executable(FlowGraphBench Bench.cpp)
 target_link_libraries(FlowGraphBench PRIVATE FlowGraphCore)
 

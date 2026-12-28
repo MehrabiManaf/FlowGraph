@@ -13,3 +13,16 @@ foreach(module Signal SignalUI)
 endforeach()
 file(GENERATE OUTPUT "${signal_plugins}/Signal.controls/Meter.flowui"
     INPUT "${CMAKE_CURRENT_SOURCE_DIR}/Meter.flowui")
+
+if(NOT CMAKE_CROSSCOMPILING)
+    set(package_signal ${CMAKE_COMMAND} "-DCHECKER=$<TARGET_FILE:fgext-check>" "-DPLUGINS=$<TARGET_FILE_DIR:Signal>"
+        "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/package/$<CONFIG>" -P "${CMAKE_CURRENT_SOURCE_DIR}/Package.cmake")
+    add_custom_target(SignalPackage COMMAND ${package_signal} DEPENDS fgext-check Signal SignalUI VERBATIM)
+    add_test(NAME SignalExtensionPackage COMMAND ${package_signal})
+    set_tests_properties(SignalExtensionPackage PROPERTIES FIXTURES_SETUP signal_extension)
+    add_test(NAME SignalExtensionScript COMMAND flow "${CMAKE_CURRENT_BINARY_DIR}/package/$<CONFIG>/Level.flow")
+    add_test(NAME SignalExtensionForm COMMAND flowgui --check "${CMAKE_CURRENT_SOURCE_DIR}/Panel.flowui")
+    set_tests_properties(SignalExtensionScript SignalExtensionForm PROPERTIES
+        FIXTURES_REQUIRED signal_extension ENVIRONMENT "FLOW_EXTENSION_PATH=${CMAKE_CURRENT_BINARY_DIR}/package/$<CONFIG>/Signal")
+    set_tests_properties(SignalExtensionScript PROPERTIES PASS_REGULAR_EXPRESSION "100")
+endif()

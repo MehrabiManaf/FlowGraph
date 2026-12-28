@@ -28,7 +28,7 @@
 #endif
 
 // Bump when the meaning of something plugins rely on changes without changing a class size (see PluginAbi::layout).
-#define FG_PLUGIN_ABI_VERSION 4          // Shared painter targets and split value pins.
+#define FG_PLUGIN_ABI_VERSION 5          // Script carries project extension requirements.
 
 namespace fg {
 

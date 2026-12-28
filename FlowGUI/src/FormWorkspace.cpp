@@ -159,9 +159,10 @@ public:
 
     void attach(glw::MajorTabs& tabs, Continuation attached, Continuation saveRequested, Continuation browseRequested,
                 std::vector<glw::MenuItem> fileMenu, std::unique_ptr<glw::ToolBar> toolbar, const FormWorkspaceOptions& host) {
-        for (const auto& error : configureRuntime(runtime_, path_, plugins_)) std::cerr << error << '\n';
+        packages_ = fg::extensions::projectPackages(project_.logic);
+        for (const auto& error : configureRuntime(runtime_, path_, plugins_, packages_)) std::cerr << error << '\n';
         const auto& catalog = standardControls();
-        pluginForms_ = PluginForms(runtime_);
+        pluginForms_ = PluginForms(runtime_, packages_);
         for (const auto& [id, form] : project_.forms) registerProjectForm(runtime_.registry(), id, form, project_.forms.size() > 1);
         for (const auto& action : project_.actions) bindAction(runtime_.registry(), action);
         labelEvents();
@@ -207,12 +208,18 @@ public:
             .editProject = [this](ProjectEdit edit) {
                 auto next = snapshot();
                 auto id = active_;
+                const auto requirements = next.logic.extensions;
                 edit(next, id);
                 next.validate();
                 if (!next.forms.contains(id)) throw std::runtime_error("Missing active form.");
+                const bool requirementsChanged = requirements != next.logic.extensions;
+                if (requirementsChanged) {
+                    fg::extensions::activate(runtime_, next.logic, packages_, true);
+                    pluginForms_ = PluginForms(runtime_, packages_);
+                }
                 closePreview();
                 auto& doc = editor_->document();
-                const bool imported = next.logic.graphs.size() != doc.script().graphs.size() ||
+                const bool imported = requirementsChanged || next.logic.graphs.size() != doc.script().graphs.size() ||
                                       next.logic.variables.size() != doc.script().variables.size() ||
                                       next.logic.structs.size() != doc.script().structs.size();
                 swapDesign(next, id);
@@ -765,9 +772,11 @@ private:
         auto project = project_;
         project.logic = script;
         project.forms.at(active_) = form_;
+        fg::extensions::updateRequirements(project.logic, runtime_.registry(), packages_, pluginForms_.providers(project));
         auto& form = project.forms.at(project.startup);
         // Preserve declared requirements, including plugins that only supply types.
         for (const auto& plugin : runtime_.loadedPlugins()) {
+            if (std::ranges::any_of(packages_, [&](const auto& package) { return package.provides(plugin); })) continue;
             if (std::ranges::find(form.requiredPlugins, plugin) != form.requiredPlugins.end()) continue;
             const auto usesPlugin = [&](const fg::Graph& graph) {
                 return std::ranges::any_of(graph.nodes, [&](const fg::Node& node) {
@@ -805,6 +814,7 @@ private:
 
     glw::Application& app_;
     glw::Settings& settings_;
+    fg::extensions::Packages packages_;
     PluginForms pluginForms_;
     EmbeddedEvents embeddedEvents_;
     FormProject project_;

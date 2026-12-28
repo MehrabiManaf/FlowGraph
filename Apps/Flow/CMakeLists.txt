@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Abdolmanaf Mehrabi Sisakht
 # SPDX-License-Identifier: MIT
 add_executable(flow main.cpp)
-target_link_libraries(flow PRIVATE FlowGraphCore)
+target_link_libraries(flow PRIVATE FlowGraphCore FlowGraph::Extensions)
 target_include_directories(flow PRIVATE ${PROJECT_SOURCE_DIR}/Core/Source)
 if(MINGW)
     target_link_options(flow PRIVATE -municode)

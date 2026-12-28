@@ -1,0 +1,17 @@
+{
+    "format": "flowgraph-form",
+    "version": 3,
+    "layout": {
+        "kind": "vertical",
+        "items": [
+            {"type": "UserControl", "id": "Meter", "title": "Meter", "properties": {"source": "plugin:flowgraph.signal/Meter.flowui"}}
+        ]
+    },
+    "logic": {
+        "format": "flowgraph",
+        "version": 3,
+        "extensions": [{"id": "flowgraph.signal", "version": "^1.0.0", "resolved": "1.0.0", "inferred": true}],
+        "name": "Signal panel",
+        "graphs": [{"name": "EventGraph", "kind": "event", "nodes": [], "connections": []}]
+    }
+}

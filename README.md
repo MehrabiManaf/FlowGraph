@@ -202,6 +202,8 @@ nodes behave and the FileSystem plugin; **[Docs/NodeReference.md](Docs/NodeRefer
 
 ## Development roadmap
 
+The [extension roadmap](Docs/Extensions.md) describes packaging, installation and project dependencies. FileSystem and Graphics stay bundled. Larger extensions will be available separately.
+
 The next planned plugins are **Media** for audio and video processing and **Network** for exchanging data between running applications. Native executable export and cross-compilation remain longer-term goals. FlowGraph 0.8 runs scripts and forms in the FlowGraph VM.
 
 ## Languages
@@ -217,7 +219,7 @@ FlowGraph has two licenses; `LICENSE` lists which part has which, and every sour
 
 | Part | License |
 |-|-|
-| `Core/` (FlowGraphCore), `EditorCore/` (what the editors share), `Apps/Flow/` (`flow`), `Plugins/FileSystem/`, `Plugins/Graphics/`, the tests, tools and build files | **MIT** (`LICENSES/MIT.txt`) |
+| `Core/` (FlowGraphCore), `Extensions/` (extension packages), `EditorCore/` (what the editors share), `Apps/Flow/` (`flow`), `Plugins/FileSystem/`, `Plugins/Graphics/`, the tests, tools and build files | **MIT** (`LICENSES/MIT.txt`) |
 | `GLEditor/` and `Apps/Studio/` (`flowstudio`), `FlowGUI/` and `Apps/FlowGUI/` (`flowgui`), `Editor/` (the Qt ScriptEditor library), `Examples/QtStudio/` (`flowstudio-qt`), `Examples/Embedded/` | **GPL-3.0-only** (`LICENSES/GPL-3.0.txt`) |
 
 The runtime can be used in any application, closed source included, and plugins may have any license. The Qt editor is GPL

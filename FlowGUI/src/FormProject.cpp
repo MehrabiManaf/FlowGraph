@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
 #include "FileIo.hpp"
+#include <FlowGraphExtensions/Project.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -110,6 +111,7 @@ void rebind(fg::Script& script, const Bindings& keys) {
 }
 
 void merge(fg::Script& app, fg::Script added, const Bindings& keys) {
+    app.extensions = fg::extensions::mergeRequirements(app.extensions, added.extensions);
     const auto unique = [](const std::string& name, auto taken) {
         for (int n = 2;; ++n) {
             auto next = name + "_" + std::to_string(n);
@@ -238,7 +240,8 @@ void FormProject::validate() const {
             throw std::runtime_error("Each form needs a unique name.");
         if (!form.actions.empty()) throw std::runtime_error("Project actions must be defined at application level.");
         form.validateActions(actions);
-        if (!form.logic.graphs.empty() || !form.logic.variables.empty() || !form.logic.structs.empty())
+        if (!form.logic.graphs.empty() || !form.logic.variables.empty() || !form.logic.structs.empty() ||
+            !form.logic.extensions.empty())
             throw std::runtime_error("Project forms must use the application script.");
         if (walk(walk, id, 1) > Form::maxDepth) throw std::runtime_error("Forms are nested too deeply.");
     }
@@ -309,6 +312,9 @@ FormProject FormProject::subset(const std::string& id) const {
 
 std::string FormProject::import(FormProject other) {
     other.validate();
+    // Check version conflicts before moving any forms or rebinding actions.
+    const auto requirements = fg::extensions::mergeRequirements(logic.extensions, other.logic.extensions);
+    other.logic.extensions.clear();
     std::map<std::string, std::string> ids;
     for (auto& [key, form] : other.forms) ids.emplace(key, add(std::move(form)));
     Bindings keys;
@@ -325,6 +331,7 @@ std::string FormProject::import(FormProject other) {
                 if (!value.str().empty()) value = fg::Value("form:" + ids.at(value.str().substr(5)));
             }
     merge(logic, std::move(other.logic), keys);
+    logic.extensions = requirements;
     return ids.at(other.startup);
 }
 

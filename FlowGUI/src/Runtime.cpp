@@ -81,16 +81,23 @@ void registerProjectForm(fg::Registry& reg, const std::string& id, const Form& f
 }
 
 std::vector<std::string> configureRuntime(fg::Runtime& runtime, const std::string& path, const std::string& plugins) {
+    return configureRuntime(runtime, path, plugins, {});
+}
+
+std::vector<std::string> configureRuntime(fg::Runtime& runtime, const std::string& path, const std::string& plugins,
+                                          const fg::extensions::Packages& packages) {
     std::vector<std::string> errors;
     if (!plugins.empty()) runtime.loadPluginsFrom(plugins, &errors);
     runtime.loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
+    fg::extensions::loadModules(runtime, packages);
     registerFormNodes(runtime.registry(), false);
     registerTimerNodes(runtime.registry());
     const auto folder = path.empty() ? std::filesystem::current_path() : std::filesystem::absolute(fg::file::path(path)).parent_path();
     runtime.registry().addFunction("Form.Asset Path", [folder](const std::string& name) {
         return fg::file::utf8((folder / fg::file::path(name)).lexically_normal());
     }, {"Path"}).makePure().withResultName("Filename");
-    loadPluginUi(runtime, errors);
+    loadPluginUi(runtime, errors, packages);
+    fg::extensions::loadModules(runtime, packages, true);
     return errors;
 }
 
@@ -267,8 +274,9 @@ struct ProjectRun {
 
     ProjectRun(const FormProject& project, const std::string& path, const std::string& plugins,
                std::shared_ptr<FormWindows> session) : windows(std::move(session)) {
-        auto errors = configureRuntime(runtime, path, plugins);
-        pluginForms = PluginForms(runtime);
+        const auto packages = fg::extensions::projectPackages(project.logic);
+        auto errors = configureRuntime(runtime, path, plugins, packages);
+        pluginForms = PluginForms(runtime, packages);
         auto program = compileApplication(runtime, project, errors, pluginForms);
         for (const auto& entry : program->events) events.insert(entry.first);
         fg::AsyncExecutor::Options options;
@@ -686,7 +694,8 @@ private:
                     id = source.substr(5);
                 } else {
                     filename = fg::file::utf8(resolveForm(run_->pluginForms, path_, source));
-                    nested = std::make_shared<FormProject>(FormProject::load(filename, standardControls()));
+                    nested = std::make_shared<FormProject>(source.starts_with("plugin:") ? run_->pluginForms.load(source)
+                                                                                       : FormProject::load(filename, standardControls()));
                     id = nested->startup;
                 }
                 auto child = std::make_unique<FormView>(nested->forms.at(id), filename, plugins_, post_, nullptr,
@@ -818,8 +827,9 @@ std::unique_ptr<glw::Widget> makeFormView(const Form& form, const std::string& p
 static void checkNested(const FormProject& project, const std::string& path, const std::string& plugins, Ancestors parents) {
     parents = ancestry(std::move(parents), path);
     fg::Runtime runtime;
-    auto errors = configureRuntime(runtime, path, plugins);
-    const PluginForms controls(runtime);
+    const auto packages = fg::extensions::projectPackages(project.logic);
+    auto errors = configureRuntime(runtime, path, plugins, packages);
+    const PluginForms controls(runtime, packages);
     compileApplication(runtime, project, errors, controls);
     for (const auto& [id, form] : project.forms) {
         form.forEachControl([&](const FormItem& item) {
@@ -827,7 +837,8 @@ static void checkNested(const FormProject& project, const std::string& path, con
             const auto source = item.control()->properties["source"].asString();
             if (source.starts_with("form:")) return;
             const auto filename = fg::file::utf8(resolveForm(controls, path, source));
-            checkNested(FormProject::load(filename, standardControls()), filename, plugins, parents);
+            auto child = source.starts_with("plugin:") ? controls.load(source) : FormProject::load(filename, standardControls());
+            checkNested(child, filename, plugins, parents);
         });
     }
 }

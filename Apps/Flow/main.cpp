@@ -9,6 +9,7 @@
 // Exit code: the code given to the Exit node, 0 when the script ends normally, 1 when it fails at run time and 2
 // when it cannot be loaded (unreadable file, missing events / plugins, compile errors).
 #include <FlowGraph/Runtime.hpp>
+#include <FlowGraphExtensions/Project.hpp>
 
 #include "FileIo.hpp"
 
@@ -46,7 +47,7 @@ void usage() {
         "options:\n"
         "  --check               load and compile the script, but do not run it\n"
         "  --plugins DIR         load the plugins in DIR as well (may be repeated)\n"
-        "  --no-plugins          do not load the plugins of FLOW_PLUGIN_PATH and of the 'plugins' folder\n"
+        "  --no-plugins          disable automatic plugin loading and project extensions\n"
         "  --launch NAME         use the configuration NAME of script.flowlaunch (arguments, environment,\n"
         "                        working directory, plugin directories); command line arguments are appended\n"
         "  --reference [FILE]    write the reference of every node, event, class and enum flow offers (plugins\n"
@@ -200,7 +201,17 @@ int run(const std::vector<std::string>& argv) {
     for (auto& e : errors) std::fprintf(stderr, "flow: warning: %s\n", e.c_str());
 
     // load: readable, and made for this application
-    auto loaded = rt.loadScript(script);
+    Runtime::LoadedScript loaded;
+    try {
+        loaded.script = Script::load(script);
+        if (!loaded.script.extensions.empty()) {
+            if (!defaultPlugins) return fail("project requires extensions but --no-plugins is active");
+            extensions::loadModules(rt, extensions::projectPackages(loaded.script));
+        }
+        loaded.report = checkCompatibility(loaded.script, rt.registry());
+    } catch (const std::exception& e) {
+        return fail("cannot load '" + script + "': " + e.what());
+    }
     if (!loaded.ok()) return fail("cannot load '" + script + "': " + loaded.explanation());
     auto program = rt.compile(loaded.script);
     bool errorsFound = false;

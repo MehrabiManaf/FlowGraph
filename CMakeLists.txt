@@ -44,6 +44,7 @@ endif()
 
 # ---- core: pure C++20, no Qt ------------------------------------------------
 add_subdirectory(Core)
+add_subdirectory(Extensions)
 # the editors' shared part, without a user interface (Qt-free: built in every configuration, tested with Core)
 add_subdirectory(EditorCore)
 

@@ -116,6 +116,14 @@ public:
     CommentBox* findComment(int id);
 };
 
+// Portable project metadata. The application chooses where to find trusted
+// packages and how to resolve these requirements before compiling.
+struct ExtensionRequirement {
+    std::string id, version, resolved;
+    bool inferred = false;
+    bool operator==(const ExtensionRequirement&) const = default;
+};
+
 class FG_CORE_EXPORT Script {
 public:
     std::string name = "Script";
@@ -123,6 +131,7 @@ public:
     std::vector<StructDecl> structs;
     std::vector<VariableDecl> variables;
     std::deque<Graph> graphs;
+    std::vector<ExtensionRequirement> extensions;
 
     int graphIndex(const std::string& name) const;
     int variableIndex(const std::string& name) const;
@@ -163,7 +172,8 @@ public:
     // Version of the file format this build writes. Older files are read (and migrated); a file written by a newer
     // FlowGraph is refused, because reading it would silently drop what this build does not understand.
     // 2: structs. A script without structs is still written as version 1, so that older FlowGraph versions read it.
-    static constexpr int kFileVersion = 2;
+    // 3: extension requirements. Only projects with requirements need this format.
+    static constexpr int kFileVersion = 3;
     Json toJson() const;
     static Script fromJson(const Json& j);              // throws JsonError on malformed documents and newer file versions
     std::string toText(int indent = 2) const { return toJson().dump(indent); }

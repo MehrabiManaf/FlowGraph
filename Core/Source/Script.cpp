@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <fstream>
 #include <functional>
+#include <set>
 #include <sstream>
 
 namespace fg {
@@ -572,9 +573,21 @@ Graph graphFromJson(const Json& j) {
 Json Script::toJson() const {
     Json j = Json::object();
     j.set("format", "flowgraph");
-    j.set("version", structs.empty() ? 1 : kFileVersion);       // version 1 when nothing of version 2 is used
+    j.set("version", extensions.empty() ? (structs.empty() ? 1 : 2) : kFileVersion);
     j.set("name", name);
     if (!doc.empty()) j.set("doc", doc);
+    if (!extensions.empty()) {
+        Json requirements = Json::array();
+        for (const auto& dependency : extensions) {
+            Json entry = Json::object();
+            entry.set("id", dependency.id);
+            entry.set("version", dependency.version);
+            if (!dependency.resolved.empty()) entry.set("resolved", dependency.resolved);
+            if (dependency.inferred) entry.set("inferred", true);
+            requirements.push(std::move(entry));
+        }
+        j.set("extensions", std::move(requirements));
+    }
     if (!structs.empty()) {
         Json ss = Json::array();
         for (auto& s : structs) ss.push(structToJson(s));
@@ -601,6 +614,19 @@ Script Script::fromJson(const Json& j) {
     Script s;
     s.name = j["name"].asString("Script");
     s.doc = j["doc"].asString();
+    if (j.has("extensions")) {
+        if (!j["extensions"].isArray()) throw JsonError("extensions must be an array");
+        std::set<std::string> ids;
+        for (const auto& entry : j["extensions"].items()) {
+            const auto& id = entry["id"].asString();
+            if (id.empty() || entry["version"].asString().empty() ||
+                (entry.has("resolved") && entry["resolved"].asString().empty()) ||
+                (entry.has("inferred") && !entry["inferred"].isBool()))
+                throw JsonError("invalid extension requirement");
+            if (!ids.insert(id).second) throw JsonError("duplicate extension requirement: " + id);
+            s.extensions.push_back({id, entry["version"].asString(), entry["resolved"].asString(), entry["inferred"].asBool()});
+        }
+    }
     for (auto& st : j["structs"].items()) s.structs.push_back(structFromJson(st));
     for (auto& v : j["variables"].items()) s.variables.push_back(variableFromJson(v));
     for (auto& g : j["graphs"].items()) s.graphs.push_back(graphFromJson(g));

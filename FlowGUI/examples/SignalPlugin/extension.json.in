@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "flowgraph.signal",
+  "version": "1.0.0",
+  "name": "Signal",
+  "publisher": "FlowGraph",
+  "category": "Examples",
+  "description": "Clamp a signal level in scripts and show it in a form.",
+  "compatibility": @host@,
+  "modules": {
+    "runtime": "runtime/Signal@suffix@",
+    "gui": "controls/SignalUI@suffix@"
+  },
+  "controls": ["controls/Meter.flowui"]
+}

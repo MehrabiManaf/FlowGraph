@@ -17,6 +17,7 @@
 //   --version             prints the version
 //   --register-file-types / --unregister-file-types (Windows) manage per-user Open with entries
 #include <FlowGraph/Runtime.hpp>
+#include <FlowGraphExtensions/Project.hpp>
 #include <FlowGraph/StandardApp.hpp>
 #include <FlowGraph/Vm.hpp>
 #include <FlowGraphGLEditor/Studio.hpp>
@@ -198,6 +199,13 @@ public:
             .wrapTutorialWorkspace = flowstudio::Tutorials::wrap,
             .initialLayout = {scriptLayout, 888.6365f, 39.f, {"node/outputs"}}
         });
+        auto active = std::make_shared<fg::extensions::Packages>();
+        editor->document().prepareExtensions = [active, host = runtime.get()](const fg::Script& script) {
+            fg::extensions::activate(*host, script, *active);
+        };
+        editor->document().updateExtensions = [active, &registry](fg::Script& script) {
+            fg::extensions::updateRequirements(script, registry, *active);
+        };
         std::string error;
         if (!path.empty() && !editor->open(path, &error)) {
             editor->window().close();

@@ -58,6 +58,9 @@ public:
     // An empty script with one event graph, or what `init` builds (a template of the application).
     void newScript(const std::function<void(fg::Script&)>& init = {});
     bool load(const std::string& path, std::string* error = nullptr);
+    // Hosts opt into package loading. Embedded editors retain their own plugin policy.
+    std::function<void(const fg::Script&)> prepareExtensions;
+    std::function<void(fg::Script&)> updateExtensions;
     // Into `path`, or the document's file when it is empty.
     bool save(const std::string& path = {}, std::string* error = nullptr);
     // A script that does not come from a file: the application owns it (an embedded editor). `title` is what the window shows.

@@ -1840,7 +1840,15 @@ void checkFormComposition(const std::string& plugins) {
     try { cyclic.validate(); } catch (const std::runtime_error&) { blocked = true; }
     check(blocked, "cyclic project accepted");
     auto dest = FormProject::blank();
-    const auto imported = dest.import(packaged);
+    auto withRequirements = packaged;
+    withRequirements.logic.extensions = {{"demo.meters", "^1.1.0", "1.2.0", true}};
+    dest.logic.extensions = {{"demo.meters", "^2.0.0", {}, false}};
+    blocked = false;
+    try { dest.import(withRequirements); } catch (const std::runtime_error&) { blocked = true; }
+    check(blocked && dest.forms.size() == 1 && dest.logic.extensions.front().version == "^2.0.0",
+          "an incompatible extension must stop import before adding forms");
+    dest.logic.extensions = {{"demo.storage", "1.0.0", {}, false}};
+    const auto imported = dest.import(withRequirements);
     dest.startup = imported;
     const auto exported = dest.subset(imported);
     const auto& importedRoot = exported.forms.at(imported);
@@ -1852,7 +1860,10 @@ void checkFormComposition(const std::string& plugins) {
     check(graphs.back().nodes.front().def == "event:" + formKey(link.substr(5), "Form.Closed"), "Closed event owner not remapped");
     check(graphs.back().nodes.back().defaults.at("Form").str() == "form:" + imported, "Close Form target not remapped");
     dest.save("Combined.flowui");
-    check(FormProject::load("Combined.flowui", standardControls()).startup == imported, "wrong startup form after save");
+    const auto combined = FormProject::load("Combined.flowui", standardControls());
+    check(combined.startup == imported, "wrong startup form after save");
+    check(combined.logic.extensions.size() == 2 && combined.logic.extensions == exported.logic.extensions &&
+          combined.logic.extensions.back() == withRequirements.logic.extensions.front(), "form requirements lost on import or save");
 
     auto& properties = parent.find("Child")->control()->properties;
     properties.set("source", fs::absolute("Components/Child.flowui").string());
@@ -2081,6 +2092,20 @@ void checkPluginPackage(const std::string& directory) {
     auto host = Form::blank();
     host.root.items = {{.id = "Meter", .content = Control{"UserControl", fg::Json::parse(R"({"source":"plugin:Signal/Meter.flowui"})")}}};
     host.root.items.push_back({.id = "Report", .title = "Idle", .content = Control{"Label"}});
+    {
+        fg::extensions::Package provider{};
+        provider.manifest.id = "demo.signal";
+        provider.manifest.version = {1, 0, 0};
+        provider.manifest.controls = {"controls/Meter.flowui"};
+        const PluginForms managed(gui, {provider});
+        auto app = FormProject::blank();
+        auto page = host;
+        page.find("Meter")->control()->properties.set("source", "plugin:demo.signal/Meter.flowui");
+        const auto secondary = app.add(std::move(page));
+        check(managed.providers(app).contains("demo.signal"), "secondary page must retain the control provider");
+        app.erase(secondary);
+        check(managed.providers(app).empty(), "deleted page retained a control provider");
+    }
     auto& graph = host.logic.addEventGraph();
     const auto event = graph.addNode("event:Meter.Sample.Clicked").id;
     const auto report = graph.addNode("hostvar:Report").id;

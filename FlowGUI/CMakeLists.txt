@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 add_library(FlowGUIRuntime STATIC src/Components.cpp src/Controls.cpp src/Dashboard.cpp src/Desktop.cpp src/Editors.cpp src/DisplayControls.cpp src/Dialogs.cpp src/Form.cpp src/FormProject.cpp src/FormWindows.cpp src/FormLayoutView.cpp src/InputControls.cpp src/PluginForms.cpp src/Runtime.cpp)
 add_library(FlowGUI::Runtime ALIAS FlowGUIRuntime)
-target_link_libraries(FlowGUIRuntime PUBLIC FlowGraph::Core GLWidgets::GLWidgets)
+target_link_libraries(FlowGUIRuntime PUBLIC FlowGraph::Core FlowGraph::Extensions GLWidgets::GLWidgets)
 target_include_directories(FlowGUIRuntime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
                                          PRIVATE "${PROJECT_SOURCE_DIR}/Core/Source")
 
@@ -26,6 +26,9 @@ if(FG_BUILD_TESTS)
         add_executable(FlowGUIFormTests tests/FormTests.cpp)
         target_link_libraries(FlowGUIFormTests PRIVATE FlowGUI::Runtime)
         add_dependencies(FlowGUIFormTests FileSystem Signal SignalUI)
+        if(TARGET SignalPackage)
+            add_dependencies(FlowGUIFormTests fgext-check)
+        endif()
         add_test(NAME FlowGUIFormTests COMMAND FlowGUIFormTests "$<TARGET_FILE_DIR:FileSystem>"
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/FileDashboard.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/NestedDashboard.flowui"
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/ControlDashboard.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/Dashboard.flowui"

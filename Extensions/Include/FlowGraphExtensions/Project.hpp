@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <FlowGraphExtensions/Manifest.hpp>
+#include <FlowGraph/Script.hpp>
+#include <set>
+
+namespace fg {
+class Runtime;
+class Registry;
+}
+
+namespace fg::extensions {
+struct Package {
+    Manifest manifest;
+    std::filesystem::path directory;
+    bool provides(const std::string& source) const;
+};
+
+using Packages = std::vector<Package>;
+using Requirements = std::vector<ExtensionRequirement>;
+
+// Pure selection. The returned packages are in dependency-first order.
+Packages resolve(const Requirements& requested, const Packages& available, const Host& host);
+Requirements mergeRequirements(Requirements current, const Requirements& added);
+
+// Only host-provided absolute staging directories are eligible for loading.
+Packages projectPackages(const Script& script, const std::string& trustedPaths);
+Packages projectPackages(const Script& script);
+void loadModules(Runtime& runtime, const Packages& selected, bool gui = false);
+// Keep previously loaded providers alive when opening another script or importing a form.
+void activate(Runtime& runtime, const Script& script, Packages& active, bool includeGui = false);
+
+// Supply provider IDs for non-script resources such as embedded form controls.
+void updateRequirements(Script& script, const Registry& registry, const Packages& selected,
+                        const std::set<std::string>& controlProviders = {});
+} // namespace fg::extensions
