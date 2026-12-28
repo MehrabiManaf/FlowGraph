@@ -17,8 +17,8 @@ foreach(kind LEGACY MISMATCH EVENT)
     target_link_libraries(${target} PRIVATE FlowGraphCore)
     target_compile_definitions(${target} PRIVATE FG_TEST_${kind}_PLUGIN)
     set_target_properties(${target} PROPERTIES PREFIX ""
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/testplugins
-        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/testplugins)
+        RUNTIME_OUTPUT_DIRECTORY "${FG_APP_DIR}/testplugins"
+        LIBRARY_OUTPUT_DIRECTORY "${FG_APP_DIR}/testplugins")
     add_dependencies(FlowGraphTests ${target})
 endforeach()
 

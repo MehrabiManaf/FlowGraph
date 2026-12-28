@@ -74,7 +74,8 @@ Packages installed(const fs::path& root, std::string* errors) {
                 throw std::runtime_error("Invalid extension directory.");
             auto manifest = Manifest::inspect(dir);
             if (dir != installPath(root, manifest)) throw std::runtime_error("Package name does not match its manifest.");
-            found.push_back({std::move(manifest), fs::canonical(dir), true});
+            if (bundledId(manifest.id)) throw std::runtime_error("Reserved bundled extension ID.");
+            found.push_back({std::move(manifest), fs::canonical(dir), PackageOrigin::Installed});
         } catch (const std::exception& e) {
             if (errors) *errors += "\n" + file::utf8(dir) + ": " + e.what();
         }

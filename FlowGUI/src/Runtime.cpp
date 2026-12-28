@@ -81,15 +81,14 @@ void registerProjectForm(fg::Registry& reg, const std::string& id, const Form& f
 }
 
 std::vector<std::string> configureRuntime(fg::Runtime& runtime, const std::string& path, const std::string& plugins) {
-    return configureRuntime(runtime, path, plugins, {});
+    return configureRuntime(runtime, path, plugins, fg::extensions::bundledPackages(plugins));
 }
 
 std::vector<std::string> configureRuntime(fg::Runtime& runtime, const std::string& path, const std::string& plugins,
                                           const fg::extensions::Packages& packages) {
     std::vector<std::string> errors;
-    if (!plugins.empty()) runtime.loadPluginsFrom(plugins, &errors);
+    fg::extensions::loadApplicationPlugins(runtime, plugins, packages, errors);
     runtime.loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
-    fg::extensions::loadModules(runtime, packages);
     registerFormNodes(runtime.registry(), false);
     registerTimerNodes(runtime.registry());
     const auto folder = path.empty() ? std::filesystem::current_path() : std::filesystem::absolute(fg::file::path(path)).parent_path();
@@ -274,7 +273,7 @@ struct ProjectRun {
 
     ProjectRun(const FormProject& project, const std::string& path, const std::string& plugins,
                std::shared_ptr<FormWindows> session) : windows(std::move(session)) {
-        const auto packages = fg::extensions::projectPackages(project.logic);
+        const auto packages = fg::extensions::applicationPackages(plugins, project.logic);
         auto errors = configureRuntime(runtime, path, plugins, packages);
         pluginForms = PluginForms(runtime, packages);
         auto program = compileApplication(runtime, project, errors, pluginForms);
@@ -827,7 +826,7 @@ std::unique_ptr<glw::Widget> makeFormView(const Form& form, const std::string& p
 static void checkNested(const FormProject& project, const std::string& path, const std::string& plugins, Ancestors parents) {
     parents = ancestry(std::move(parents), path);
     fg::Runtime runtime;
-    const auto packages = fg::extensions::projectPackages(project.logic);
+    const auto packages = fg::extensions::applicationPackages(plugins, project.logic);
     auto errors = configureRuntime(runtime, path, plugins, packages);
     const PluginForms controls(runtime, packages);
     compileApplication(runtime, project, errors, controls);

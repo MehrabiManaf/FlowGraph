@@ -2,7 +2,7 @@
 
 This is the accepted design and rollout plan following FlowGraph 0.8.0. The milestones below distinguish the target design from what the released applications support today.
 
-**Current implementation** covers the package format, [project dependencies](ExtensionProjects.md) and an [offline Extension Manager](ExtensionManager.md). Build `SignalPackage` to try a script and a form against the same installed extension. The next milestone is migrating the bundled plugins.
+**Current implementation** covers the package format, [project dependencies](ExtensionProjects.md) and an [offline Extension Manager](ExtensionManager.md). Build `SignalPackage` to try a script and a form against the same installed extension. FileSystem and Graphics ship as [bundled extensions](ExtensionManager.md#bundled-extensions). The next milestone is the official catalog and online installation.
 
 ## Decisions
 

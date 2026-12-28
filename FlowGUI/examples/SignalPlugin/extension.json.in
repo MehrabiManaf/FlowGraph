@@ -3,6 +3,7 @@
   "id": "flowgraph.signal",
   "version": "1.0.0",
   "name": "Signal",
+  "icon": "icon.svg",
   "publisher": "FlowGraph",
   "category": "Examples",
   "description": "Clamp a signal level in scripts and show it in a form.",

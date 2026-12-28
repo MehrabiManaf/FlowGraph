@@ -1099,7 +1099,7 @@ TEST(inspect_values_and_frames) {
 }
 
 TEST(plugin_loading) {
-    std::string path = g_exeDir + "/plugins/FileSystem" + kLibExt;
+    std::string path = g_exeDir + "/plugins/flowgraph.filesystem/runtime/FileSystem" + kLibExt;
     if (!std::filesystem::exists(path)) { std::printf("  (skipped: %s not built)\n", path.c_str()); return; }
     TestRuntime rt;
     std::string err;
@@ -1127,7 +1127,7 @@ TEST(plugin_loading) {
 }
 
 TEST(plugin_translation_catalog) {
-    std::string path = g_exeDir + "/plugins/FileSystem" + kLibExt;
+    std::string path = g_exeDir + "/plugins/flowgraph.filesystem/runtime/FileSystem" + kLibExt;
     if (!std::filesystem::exists(path)) { std::printf("  (skipped: %s not built)\n", path.c_str()); return; }
     Runtime rt;                                 // the nodes the plugin's catalog is made with (flow --only)
     standard::registerStandardApp(rt.registry());
@@ -1687,7 +1687,7 @@ TEST(runtime_load_script_reports_problems) {
 }
 
 TEST(plugin_path_lists_load_each_plugin_once) {
-    std::string dir = g_exeDir + "/plugins";
+    std::string dir = g_exeDir + "/plugins/flowgraph.filesystem/runtime";
     if (!std::filesystem::exists(dir)) { std::printf("  (skipped: no plugins directory)\n"); return; }
     TestRuntime rt;
 #if defined(_WIN32)
@@ -4563,7 +4563,7 @@ namespace {
 struct FileSystemRuntime : TestRuntime {
     bool loaded = false;
     FileSystemRuntime() {
-        const std::string path = g_exeDir + "/plugins/FileSystem" + kLibExt;
+        const std::string path = g_exeDir + "/plugins/flowgraph.filesystem/runtime/FileSystem" + kLibExt;
         if (!std::filesystem::exists(path)) { std::printf("  (skipped: %s not built)\n", path.c_str()); return; }
         std::string err;
         loaded = loadPlugin(path, &err);
@@ -5484,7 +5484,7 @@ TEST(graphics_snapshot_survives_plugin_unload) {
     std::shared_ptr<Image> retained;
     {
         TestRuntime rt;
-        CHECK(rt.loadPlugin(g_exeDir + "/plugins/Graphics" + kLibExt));
+        CHECK(rt.loadPlugin(g_exeDir + "/plugins/flowgraph.graphics/runtime/Graphics" + kLibExt));
         auto& reg = rt.registry();
         const std::uint8_t pixel[]{10, 20, 30, 255};
         auto source = Image::create(1, 1, PixelFormat::RGBA8, {Bytes(pixel, sizeof(pixel))});
@@ -5498,7 +5498,7 @@ TEST(graphics_snapshot_survives_plugin_unload) {
 
 TEST(graphics_composites_opaque_partial_and_transparent_pixels) {
     TestRuntime rt;
-    CHECK(rt.loadPlugin(g_exeDir + "/plugins/Graphics" + kLibExt));
+    CHECK(rt.loadPlugin(g_exeDir + "/plugins/flowgraph.graphics/runtime/Graphics" + kLibExt));
     auto& reg = rt.registry();
     const std::uint8_t rgba[]{90, 32, 11, 0, 0, 0, 255, 255, 2, 4, 8, 32};
     const auto base = Image::create(3, 1, PixelFormat::RGBA8, {Bytes(rgba, sizeof(rgba))});
@@ -5513,7 +5513,7 @@ TEST(graphics_composites_opaque_partial_and_transparent_pixels) {
 
 TEST(graphics_file_roundtrip_and_failed_decode) {
     TestRuntime rt;
-    CHECK(rt.loadPlugin(g_exeDir + "/plugins/Graphics" + kLibExt));
+    CHECK(rt.loadPlugin(g_exeDir + "/plugins/flowgraph.graphics/runtime/Graphics" + kLibExt));
     TempFolder dir("graphics");
     const auto corrupt = fsNode(rt, "graphics.decode", {{"Bytes", bytesOf("broken")}});
     CHECK(corrupt.way == "failed" && !corrupt.out.at("Error").str().empty());
@@ -5541,7 +5541,7 @@ TEST(graphics_file_roundtrip_and_failed_decode) {
 }
 
 TEST(graphics_draws_on_decoded_images_and_shares_them_in_both_plugin_orders) {
-    const auto graphics = g_exeDir + "/plugins/Graphics" + kLibExt;
+    const auto graphics = g_exeDir + "/plugins/flowgraph.graphics/runtime/Graphics" + kLibExt;
     const auto probe = g_exeDir + "/imageplugins/ImageProbe" + kLibExt;
     for (bool graphicsFirst : {true, false}) {
         TestRuntime rt;

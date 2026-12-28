@@ -3,15 +3,17 @@
 #include "Install.hpp"
 #include "FileIo.hpp"
 #include <FlowGraphEditorCore/RunSession.hpp>
+#include <FlowGraphGLEditor/Icons.hpp>
 #include <FlowGraphGLEditor/Studio.hpp>
 #include <GLWidgets/Widgets/Application.hpp>
 #include <GLWidgets/Widgets/Button.hpp>
-#include <GLWidgets/Widgets/ComboBox.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
 #include <GLWidgets/Widgets/Label.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
+#include <GLWidgets/Widgets/ListView.hpp>
 #include <GLWidgets/Widgets/ScrollArea.hpp>
 #include <algorithm>
+#include <fstream>
 #include <thread>
 
 namespace flowstudio {
@@ -19,10 +21,77 @@ namespace {
 using glw::tr;
 using namespace fg::extensions;
 
+glw::Icon packageIcon(const Package& package, const glw::Icon& fallback) {
+    if (package.manifest.icon.empty()) return fallback;
+    // Bound the SVG input independently of the archive size. A bad thumbnail
+    // must not prevent selecting or removing the extension.
+    std::ifstream file(package.directory / fg::file::path(package.manifest.icon), std::ios::binary | std::ios::ate);
+    const std::streamoff size = file.tellg();
+    if (size <= 0 || size > 256 * 1024) return fallback;
+    std::string svg(static_cast<std::size_t>(size), '\0');
+    if (!file.seekg(0).read(svg.data(), size)) return fallback;
+    try { return glw::Icon::fromSvg(svg); }
+    catch (const std::exception&) { return fallback; }
+}
+
+class PackageRow final : public glw::Widget {
+    struct Badge final : glw::Widget {
+        glw::Icon icon;
+        void paint(glw::PaintContext& context) override {
+            const auto& palette = context.ui.theme.palette;
+            icon.draw(context, {0, 0, size().width, size().height}, palette.text, palette.layer);
+        }
+    };
+public:
+    PackageRow() {
+        setPadding({10, 4, 10, 4});
+        setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Horizontal, 10.f));
+        badge_ = &add(std::make_unique<Badge>());
+        badge_->setMinimumSize({34, 34});
+        badge_->setMaximumSize({34, 34});
+        badge_->setAlignment(glw::Alignment::Center, glw::Alignment::Center);
+        auto& text = add(std::make_unique<glw::Widget>());
+        text.setStretch(1);
+        text.setAlignment(glw::Alignment::Stretch, glw::Alignment::Center);
+        text.setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 2.f));
+        name_ = &text.add(std::make_unique<glw::Label>(glw::Label::Props{.elide = true}));
+        publisher_ = &text.add(std::make_unique<glw::Label>(glw::Label::Props{.fontSize = 12, .muted = true, .elide = true}));
+        version_ = &add(std::make_unique<glw::Label>(glw::Label::Props{.muted = true}));
+        version_->setAlignment(glw::Alignment::Center, glw::Alignment::Center);
+    }
+    void bind(const Manifest& m, const glw::Icon& icon) {
+        badge_->icon = icon;
+        badge_->invalidatePaint();
+        name_->setText(m.name);
+        publisher_->setText(m.publisher);
+        version_->setText(m.version.str());
+    }
+private:
+    Badge* badge_;
+    glw::Label *name_, *publisher_, *version_;
+};
+
+class PackageRows final : public glw::ListDelegate {
+public:
+    explicit PackageRows(const Packages& items) : items_(items), icons_(items.size()) {}
+    std::unique_ptr<glw::Widget> makeRow() override { return std::make_unique<PackageRow>(); }
+    void bindRow(glw::Widget& widget, std::size_t index) override {
+        const auto& item = items_.at(index);
+        auto& icon = icons_[index];
+        if (icon.empty()) icon = packageIcon(item, fallback_);
+        static_cast<PackageRow&>(widget).bind(item.manifest, icon);
+    }
+private:
+    const Packages& items_;
+    std::vector<glw::Icon> icons_;
+    glw::Icon fallback_ = fged::gl::studioIcon("extensions");
+};
+
 class ManagerPanel final : public glw::Widget {
+    static constexpr float rowHeight = 52.f;
 public:
     ManagerPanel(glw::Application& app, fged::gl::Studio* project) : app_(app), project_(project) {
-        setMinimumSize({400, 268});
+        setMinimumSize({400, 326});
         setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 10.f));
         auto header = std::make_unique<glw::Widget>();
         header->setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Horizontal, 12.f));
@@ -31,15 +100,18 @@ public:
         title.setAlignment(glw::Alignment::Stretch, glw::Alignment::Center);
         install_ = &header->add(std::make_unique<glw::Button>(tr("Install from file…"), [this] { choose(); }));
         add(std::move(header));
-        list_ = &add(std::make_unique<glw::ComboBox>());
-        list_->setOnChanged([this](std::size_t) { describe(); });
-        auto& summary = add(std::make_unique<glw::ScrollArea>());
-        summary.setMinimumSize({0, 92});
-        summary.setMaximumSize({1000, 120});
-        summary.setStretch(1);
+        list_ = &add(std::make_unique<glw::ListView>());
+        list_->setRowHeight(rowHeight);
+        list_->setMinimumSize({0, 2 * rowHeight + 6});
+        list_->setStretch(1);
+        list_->setEditTriggers(glw::EditTriggers::None);
+        list_->setOnCurrentChanged([this](auto) { describe(); });
+        summary_ = &add(std::make_unique<glw::ScrollArea>());
+        summary_->setMinimumSize({0, 76});
+        summary_->setMaximumSize({1000, 92});
         auto details = std::make_unique<glw::Label>(glw::Label::Props{.wrap = true});
         details_ = details.get();
-        summary.setContent(std::move(details));
+        summary_->setContent(std::move(details));
         auto actions = std::make_unique<glw::Widget>();
         actions->setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Horizontal, 8.f));
         if (project_) toggle_ = &actions->add(std::make_unique<glw::Button>(tr("Add to project"), [this] { toggle(); }));
@@ -57,20 +129,23 @@ public:
 private:
     void refresh(const std::filesystem::path& selected = {}) {
         std::string errors;
-        items_ = installed(extensionHome(), &errors);
+        auto packages = bundledPackages(applicationPluginPath());
+        for (auto& package : installed(extensionHome(), &errors))
+            packages.push_back(std::move(package));
+        items_ = std::move(packages);
         std::vector<glw::LocalizedText> names;
         std::size_t index = 0;
         for (const auto& item : items_) {
             if (selected == item.directory) index = names.size();
-            const auto& m = item.manifest;
-            names.emplace_back(m.name + "   " + m.version.str() + "   ·   " + m.id);
+            names.emplace_back(item.manifest.name);
         }
-        list_->setItems(std::move(names));
+        list_->setDelegate(std::make_unique<PackageRows>(items_));
+        list_->setModel(std::make_shared<glw::StringListModel>(std::move(names)));
+        const auto rows = static_cast<float>(std::clamp<std::size_t>(items_.size(), 2, 4));
+        list_->setMaximumSize({1000, rows * rowHeight + 6});
         list_->setVisible(!items_.empty());
         if (!items_.empty()) list_->setCurrent(index);
-        remove_->setVisible(!items_.empty());
-        if (toggle_) toggle_->setVisible(!items_.empty());
-        describe();
+        else describe();
         if (!errors.empty()) status_->setText(errors);
     }
 
@@ -79,18 +154,32 @@ private:
                                       : entry.resolved == m.version.str();
     }
 
+    const Package* current() const {
+        const auto index = list_->current();
+        return index && *index < items_.size() ? &items_[*index] : nullptr;
+    }
+
     void describe() {
+        const auto* item = current();
+        const bool optional = item && item->origin == PackageOrigin::Installed;
+        summary_->setOffset({});
+        remove_->setVisible(optional);
+        if (toggle_) toggle_->setVisible(optional);
         status_->setText(project_ ? tr("Save the project to keep your extension choices.")
                                   : tr("Open a project and choose File → Extensions to use an installed version."));
-        if (items_.empty()) {
+        if (!item) {
             details_->setText(tr("No extensions installed. Choose a trusted .fgext package to get started."));
             return;
         }
-        const auto& m = items_.at(list_->current()).manifest;
-        auto text = m.publisher + "   ·   " + m.platform + " / " + m.architecture + "   ·   ABI " + std::to_string(m.pluginAbi);
+        const auto& m = item->manifest;
+        auto text = m.id + "   ·   " + m.platform + " / " + m.architecture + "   ·   ABI " + std::to_string(m.pluginAbi);
         if (!m.description.empty()) text += "\n" + m.description;
         for (const auto& dep : m.dependencies) text += "\n" + dep.id + "   " + dep.version.str();
         details_->setText(text);
+        if (!optional) {
+            status_->setText(tr("Included with FlowGraph. Always available and updated with the application."));
+            return;
+        }
         const auto reason = m.incompatibility(Host::current());
         if (!reason.empty()) status_->setText(reason);
         if (!project_) return;
@@ -105,13 +194,15 @@ private:
 
     void toggle() {
         try {
+            const auto* item = current();
+            if (!item || item->origin != PackageOrigin::Installed) return;
             if (project_->runSession().isActive()) {
                 status_->setText(tr("Stop the running project before changing extensions."));
                 return;
             }
             auto& doc = project_->document();
             auto next = doc.script();
-            const auto& m = items_.at(list_->current()).manifest;
+            const auto& m = item->manifest;
             const auto version = m.version.str();
             auto& reqs = next.extensions;
             auto entry = std::ranges::find(reqs, m.id, &fg::ExtensionRequirement::id);
@@ -132,7 +223,7 @@ private:
             // Do not replace or unload live registry entries. A new direct
             // provider can be activated immediately in a stopped project.
             if (!present) doc.prepareExtensions(next);
-            else projectPackages(next);
+            else applicationPackages(applicationPluginPath(), next);
             doc.edit("Project extensions", [&](auto& script) { script.extensions = std::move(reqs); });
             describe();
             status_->setText(present ? tr("Save and reopen the project to finish switching or unloading modules.")
@@ -144,8 +235,8 @@ private:
         install_->setEnabled(!pending);
         list_->setEnabled(!pending);
         remove_->setEnabled(!pending);
-        if (toggle_) toggle_->setEnabled(!pending && !items_.empty() &&
-            items_.at(list_->current()).manifest.incompatibility(Host::current()).empty());
+        const auto* item = current();
+        if (toggle_) toggle_->setEnabled(!pending && item && item->manifest.incompatibility(Host::current()).empty());
     }
 
     template<class Work, class Done>
@@ -206,7 +297,9 @@ private:
     }
 
     void remove() {
-        auto pkg = items_.at(list_->current());
+        const auto* item = current();
+        if (!item || item->origin != PackageOrigin::Installed) return;
+        auto pkg = *item;
         glw::showDialog(*this, {.title = tr("Uninstall extension"),
             .content = std::make_unique<glw::Label>(glw::Label::Props{
                 .text = tr("Remove {name}? Projects requiring this version may stop opening.")
@@ -220,7 +313,8 @@ private:
 
     glw::Application& app_;
     fged::gl::Studio* project_;
-    glw::ComboBox* list_ = nullptr;
+    glw::ListView* list_ = nullptr;
+    glw::ScrollArea* summary_ = nullptr;
     glw::Label *details_ = nullptr, *status_ = nullptr;
     glw::Button *install_ = nullptr, *toggle_ = nullptr, *remove_ = nullptr;
     Packages items_;

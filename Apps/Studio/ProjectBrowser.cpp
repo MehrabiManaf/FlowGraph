@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ProjectBrowser.hpp"
-#include "ExtensionManager.hpp"
 #include "ExampleDocuments.hpp"
 #include "FileIo.hpp"
 #include "ProjectCopy.hpp"
@@ -373,9 +372,6 @@ glw::Window& ProjectBrowser::show(OpenProject openProject, std::function<void(gl
     if (formsAvailable_) addChoice(ProjectType::Form, tr("FlowGUI Form"), tr("Design a graphical application."));
     if (samples) create->add(std::make_unique<glw::Button>(tr("Tutorial Samples"), [this, samples = std::move(samples)] {
         if (window_ && window_->ui().content()) samples(*window_->ui().content());
-    }));
-    create->add(std::make_unique<glw::Button>(tr("Extensions…"), [this] {
-        if (window_ && window_->ui().content()) showExtensions(app_, *window_->ui().content());
     }));
     page->add(std::move(create));
 

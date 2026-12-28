@@ -15,8 +15,10 @@ bool Package::provides(const std::string& source) const {
                                (!manifest.gui.empty() && fs::path(manifest.gui).stem() == source));
 }
 
-static Packages discover(const Script& script, const std::string& trustedPaths, Packages available, std::string errors) {
-    if (script.extensions.empty()) return {};
+enum class Discovery { Application, ExplicitHostPaths };
+static Packages discover(const Requirements& requested, const std::string& trustedPaths, Packages available,
+                         std::string errors, Discovery source) {
+    if (requested.empty()) return {};
 #ifdef _WIN32
     constexpr char separator = ';';
 #else
@@ -39,21 +41,37 @@ static Packages discover(const Script& script, const std::string& trustedPaths, 
         }
     }
     try {
-        return resolve(script.extensions, available, Host::current());
+        // Environment and user packages cannot replace the application's providers.
+        // An embedded host supplies its entire trusted set explicitly.
+        if (source == Discovery::Application)
+            std::erase_if(available, [](const auto& p) {
+                return p.origin != PackageOrigin::Bundled && bundledId(p.manifest.id);
+            });
+        return resolve(requested, available, Host::current());
     } catch (const std::exception& e) {
         throw std::runtime_error(std::string(e.what()) + errors);
     }
 }
 
 Packages projectPackages(const Script& script, const std::string& trustedPaths) {
-    return discover(script, trustedPaths, {}, {});
+    return discover(script.extensions, trustedPaths, {}, {}, Discovery::ExplicitHostPaths);
 }
 
-Packages projectPackages(const Script& script) {
-    if (script.extensions.empty()) return {};
+static Packages resolveProject(const Script& script, Packages available, bool includeDefaults = true) {
+    if (script.extensions.empty()) return available;
+    auto requirements = script.extensions;
+    if (includeDefaults) {
+        for (const auto& package : available) {
+            const auto& m = package.manifest;
+            if (std::ranges::find(requirements, m.id, &ExtensionRequirement::id) == requirements.end())
+                requirements.push_back({m.id, m.version.str(), {}, false});
+        }
+    }
     std::string errors;
-    Packages available;
-    try { available = installed(extensionHome(), &errors); }
+    try {
+        auto local = installed(extensionHome(), &errors);
+        for (auto& package : local) available.push_back(std::move(package));
+    }
     catch (const std::exception& e) { errors += std::string("\n") + e.what(); }
 #ifdef _WIN32
     wchar_t* value = nullptr;
@@ -61,11 +79,20 @@ Packages projectPackages(const Script& script) {
     _wdupenv_s(&value, &length, L"FLOW_EXTENSION_PATH");
     const auto paths = value ? file::utf8(fs::path(value)) : std::string{};
     std::free(value);
-    return discover(script, paths, std::move(available), std::move(errors));
 #else
-    const auto* paths = std::getenv("FLOW_EXTENSION_PATH");
-    return discover(script, paths ? paths : "", std::move(available), std::move(errors));
+    const auto* value = std::getenv("FLOW_EXTENSION_PATH");
+    const auto paths = value ? value : "";
 #endif
+    return discover(requirements, paths, std::move(available), std::move(errors), Discovery::Application);
+}
+
+Packages projectPackages(const Script& script) {
+    if (script.extensions.empty()) return {};
+    return resolveProject(script, bundledPackages(applicationPluginPath()), false);
+}
+
+Packages applicationPackages(const std::string& pluginDirectory, const Script& script) {
+    return resolveProject(script, bundledPackages(pluginDirectory));
 }
 
 void loadModules(Runtime& runtime, const Packages& selected, bool gui) {
@@ -81,7 +108,8 @@ void loadModules(Runtime& runtime, const Packages& selected, bool gui) {
         const auto name = file::utf8(path.stem());
         const auto [found, fresh] = providers.emplace(name, path);
         if (fresh) {
-            if (package.managed) runtime.retainPluginResource(packageLease(package.directory, false));
+            if (package.origin == PackageOrigin::Installed)
+                runtime.retainPluginResource(packageLease(package.directory, false));
             files.push_back(path);
         }
         else if (path != found->second) throw std::runtime_error("Conflicting extension module: " + name);
@@ -92,7 +120,10 @@ void loadModules(Runtime& runtime, const Packages& selected, bool gui) {
     }
 }
 void activate(Runtime& runtime, const Script& script, Packages& active, bool includeGui) {
-    auto selected = projectPackages(script);
+    Packages defaults;
+    for (const auto& package : active)
+        if (package.origin == PackageOrigin::Bundled) defaults.push_back(package);
+    auto selected = resolveProject(script, std::move(defaults));
     for (const auto& package : selected) {
         for (const auto& loaded : active) {
             if (package.manifest.id == loaded.manifest.id && package.directory != loaded.directory)

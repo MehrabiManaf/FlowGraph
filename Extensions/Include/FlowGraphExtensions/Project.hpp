@@ -10,10 +10,12 @@ class Registry;
 }
 
 namespace fg::extensions {
+enum class PackageOrigin { Staged, Installed, Bundled };
+
 struct Package {
     Manifest manifest;
     std::filesystem::path directory;
-    bool managed = false;
+    PackageOrigin origin = PackageOrigin::Staged;
     bool provides(const std::string& source) const;
 };
 
@@ -27,6 +29,13 @@ Requirements mergeRequirements(Requirements current, const Requirements& added);
 // Only host-provided absolute staging directories are eligible for loading.
 Packages projectPackages(const Script& script, const std::string& trustedPaths);
 Packages projectPackages(const Script& script);
+// Standard applications also provide trusted, read-only packages.
+std::string applicationPluginPath();
+bool bundledId(std::string_view id);
+Packages bundledPackages(const std::string& pluginDirectory);
+Packages applicationPackages(const std::string& pluginDirectory, const Script& script);
+void loadApplicationPlugins(Runtime& runtime, const std::string& pluginDirectory, const Packages& packages,
+                            std::vector<std::string>& errors);
 void loadModules(Runtime& runtime, const Packages& selected, bool gui = false);
 // Keep previously loaded providers alive when opening another script or importing a form.
 void activate(Runtime& runtime, const Script& script, Packages& active, bool includeGui = false);

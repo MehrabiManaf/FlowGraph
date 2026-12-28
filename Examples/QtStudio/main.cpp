@@ -7,6 +7,7 @@
 //
 // Plugins are loaded like `flow` does: FLOW_PLUGIN_PATH and the plugins folder next to the program.
 #include "StandardEditorHost.hpp"
+#include <FlowGraphExtensions/Project.hpp>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -27,7 +28,8 @@ int main(int argc, char** argv) {
     std::vector<std::string> errors;
     rt.loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
     QString pluginDir = QDir(QCoreApplication::applicationDirPath()).filePath("plugins");
-    if (QFileInfo::exists(pluginDir)) rt.loadPluginsFrom(pluginDir.toStdString(), &errors);
+    const auto directory = pluginDir.toStdString();
+    fg::extensions::loadApplicationPlugins(rt, directory, fg::extensions::bundledPackages(directory), errors);
     for (auto& e : errors) qWarning("plugin: %s", e.c_str());
 
     flowstudio::StandardEditorHost host(rt);

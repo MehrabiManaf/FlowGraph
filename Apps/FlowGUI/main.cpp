@@ -1,35 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
+#include <FlowGraphExtensions/Project.hpp>
 
 #include <GLWidgets/Widgets/Application.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#endif
-
 namespace {
 namespace fs = std::filesystem;
-
-fs::path executable(const fs::path& invoked) {
-#ifdef _WIN32
-    std::wstring buffer(32768, L'\0');
-    const auto size = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-    if (size && size < buffer.size()) {
-        buffer.resize(size);
-        return buffer;
-    }
-#elif defined(__linux__)
-    std::error_code error;
-    auto path = fs::read_symlink("/proc/self/exe", error);
-    if (!error) return path;
-#endif
-    return fs::absolute(invoked);
-}
 
 int run(const std::vector<std::string>& args, const std::string& plugins) {
     if (args == std::vector<std::string>{"--version"}) {
@@ -64,8 +43,7 @@ int entry(int argc, Character** argv) {
             const auto path = fs::path(argv[i]).u8string();
             args.emplace_back(path.begin(), path.end());
         }
-        const auto plugins = (executable(argv[0]).parent_path() / "plugins").u8string();
-        return run(args, {plugins.begin(), plugins.end()});
+        return run(args, fg::extensions::applicationPluginPath());
     } catch (const std::exception& e) {
         std::cerr << "flowgui: " << e.what() << '\n';
         return 1;

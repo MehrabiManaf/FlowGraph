@@ -219,9 +219,13 @@ language opens unchanged in any other.
 * **The nodes your application registers** are translated with a catalog of its own: `fged::loadNodeTranslations(file)` after
   `applyLanguage`. A catalog is JSON, one text per line with its English text next to it (`"node:flow.branch": ["Branch",
   "شاخه"]`).
-* **A plugin** ships catalogs of its own nodes next to its library, `plugins/translations/<Plugin>_<code>.json`; the editor loads
+* **A plugin** ships catalogs of its own nodes next to its library, `translations/<Plugin>_<code>.json` relative to the module directory; the editor loads
   the one of its language for every plugin the runtime loads. `flow --plugins <dir> --only <Plugin> --translations
   <Plugin>_<code>.json` writes or updates one with the plugin's texts only (`Plugins/FileSystem/Translations` is an example).
+
+## Using bundled extensions in an embedded application
+
+The standard applications include [FileSystem and Graphics](ExtensionManager.md#bundled-extensions) as unpacked packages. Core's native directory loader still considers only libraries directly in the specified directory. For a host using the installed Core SDK, pass the chosen package's `runtime` directory to `Runtime::loadPluginsFrom`. Copy its translations alongside that module when deploying the host. In-tree hosts linking `FlowGraph::Extensions` can inspect both manifests with `fg::extensions::bundledPackages(pluginDirectory)` and pass the resulting packages to `fg::extensions::loadModules`.
 
 ## Script file format
 

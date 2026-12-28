@@ -49,7 +49,10 @@ int main(int argc, char** argv) {
         };
         rejects([&] { inspectArchive(rewrite("runtime/", "../evil/")); }, "path");
         rejects([&] { inspectArchive(rewrite("controls/Meter.flowui", "Controls/Meter.flowui")); }, "collision");
+        rejects([&] { inspectArchive(rewrite("icon.svg", "gone.svg")); }, "Missing file: icon.svg");
         const auto pkg = install(zip, info.sha256, root);
+        check(info.manifest.icon == "icon.svg" && fs::is_regular_file(pkg.directory / info.manifest.icon),
+              "Installed package icon missing");
         check(installed(root).size() == 1 && fs::exists(pkg.directory / info.manifest.runtime), "discover installed package");
         rejects([&] { install(zip, info.sha256, root); }, "already installed");
         auto other = pkg;
@@ -71,12 +74,16 @@ int main(int argc, char** argv) {
         check(home == fs::current_path() / "home" && !fs::exists(home), "Expected an isolated test home");
         const auto original = install(zip, info.sha256, home);
         const auto update = install(argv[2], inspectArchive(argv[2]).sha256, home);
+        check(update.manifest.icon.empty(), "Optional icon should not carry over from the previous version");
         check(installed(home).size() == 2, "Update replaced a previous version");
         fg::Script script;
         script.extensions = {{"flowgraph.signal", "^1.0.0", "1.0.0", true}};
         check(projectPackages(script).at(0).directory == original.directory, "Recorded version ignored");
         script.extensions.front().resolved.clear();
-        check(projectPackages(script).at(0).directory == update.directory, "Latest version not detected");
+        const auto selected = projectPackages(script);
+        check(selected.size() == 2 && selected.front().origin == PackageOrigin::Bundled &&
+              selected.front().manifest.id == "flowgraph.graphics" && selected.back().directory == update.directory,
+              "Update must resolve the bundled renderer before loading the optional provider");
         uninstall(update, home);
         check(projectPackages(script).at(0).directory == original.directory, "Rollback failed");
     } catch (const std::exception& error) {

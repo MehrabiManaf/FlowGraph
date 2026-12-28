@@ -242,6 +242,6 @@ The host stores `plugin:Signal/Meter.flowui`. Deploy the module and its `.contro
 
 Open `examples/FileDashboard.flowui` in Designer and click **Load Prices** in Preview, or open the same file in `flowgui`. The graph reads the included `prices.csv` with the FlowGraph FileSystem plugin. The **Form / Asset Path** node resolves the CSV path beside the form, so the example works from any working directory.
 
-The build places FileSystem in `bin/plugins`. Designer, Preview, and `flowgui` also load compatible FlowGraph plugins from `FLOW_PLUGIN_PATH`. Keep the `plugins` directory beside the executable and use plugins built for the same FlowGraph ABI. The form records which plugins supply its logic nodes. `--check` and Preview report a missing required plugin before they run the form.
+The build includes the [FileSystem and Graphics packages](../Docs/ExtensionManager.md#bundled-extensions) under `bin/plugins`. Designer, Preview, and `flowgui` also load compatible FlowGraph plugins from `FLOW_PLUGIN_PATH`. Keep the `plugins` directory beside the executable and use plugins built for the same FlowGraph ABI. The form records which plugins supply its logic nodes. `--check` and Preview report a missing required plugin before they run the form.
 
 FlowGUI is licensed under GPL-3.0-only.

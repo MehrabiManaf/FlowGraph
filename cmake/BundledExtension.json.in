@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "@id@",
+  "name": "@target@",
+  "version": "@version@",
+  "publisher": "FlowGraph",
+  "icon": "icon.svg",
+  "description": "@description@",
+  "compatibility": {
+    "flowgraph": "@PROJECT_VERSION@",
+    "pluginAbi": @abi@,
+    "platform": "@platform@",
+    "architecture": "@architecture@"
+  },
+  "modules": {"runtime": "runtime/@target@@CMAKE_SHARED_LIBRARY_SUFFIX@"}
+}

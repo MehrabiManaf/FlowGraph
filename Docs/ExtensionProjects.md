@@ -13,7 +13,7 @@ Scripts and forms share one list of direct requirements. A `.flow` stores it at 
 }
 ~~~
 
-The outer form format stays unchanged. Scripts without requirements still save as version 1 or 2. Old plugin directories and the form's legacy `requiredPlugins` remain available.
+Standard applications also make [bundled providers](ExtensionManager.md#bundled-extensions) available to existing projects and to other packages. The outer form format stays unchanged. Scripts without requirements still save as version 1 or 2. Old plugin directories and the form's legacy `requiredPlugins` remain available.
 
 ## Opening and saving
 
@@ -39,4 +39,4 @@ $env:FLOW_EXTENSION_PATH = (Resolve-Path "$package/Signal").Path
 
 The script prints `100`. The second command checks the host form and its embedded Meter, whose graph uses both native modules. Omit `--check` to open the form. Open the same files in FlowStudio from this environment. The CLI option `flow --no-plugins` blocks projects that require extensions.
 
-Embedded applications retain control of loading. The in-tree `FlowGraph::Extensions` target offers `projectPackages(script, trustedPaths)` and `loadModules(runtime, packages)`. Loading a script through Core alone never activates a package.
+Embedded applications retain control of loading. The in-tree `FlowGraph::Extensions` target offers `projectPackages(script, trustedPaths)` and `loadModules(runtime, packages)`. This overload uses only the directories the host supplies. Include the unpacked FileSystem or Graphics directory in that list if the project requires it. Loading a script through Core alone never activates a package.

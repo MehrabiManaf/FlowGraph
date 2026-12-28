@@ -29,7 +29,7 @@ if(FG_BUILD_TESTS)
         if(TARGET SignalPackage)
             add_dependencies(FlowGUIFormTests fgext-check)
         endif()
-        add_test(NAME FlowGUIFormTests COMMAND FlowGUIFormTests "$<TARGET_FILE_DIR:FileSystem>"
+        add_test(NAME FlowGUIFormTests COMMAND FlowGUIFormTests "$<TARGET_FILE_DIR:FlowGUIFormTests>/plugins"
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/FileDashboard.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/NestedDashboard.flowui"
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/ControlDashboard.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/Dashboard.flowui"
             "${CMAKE_CURRENT_SOURCE_DIR}/examples/Charts.flowui" "${CMAKE_CURRENT_SOURCE_DIR}/examples/Events.flowui"

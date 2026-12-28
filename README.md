@@ -177,11 +177,11 @@ loads the plugins in the `plugins` folder next to it and in `FLOW_PLUGIN_PATH`; 
 
 Pass a `.flow` or `.flowui` file to `flowstudio` to open it directly. Choose **File → Project Browser** to switch projects. For scripts, **Debug → Launch Configurations** manages the `.flowlaunch` file beside the script.
 
-Use `flowgui --check form.flowui` to check a form and its logic without opening a window. The standard packages include **FileSystem** for file operations and **Graphics** for still images and drawing. Both runners and FlowStudio load plugins from the `plugins` directory beside the executable and from `FLOW_PLUGIN_PATH`.
+Use `flowgui --check form.flowui` to check a form and its logic without opening a window. The [bundled extensions](Docs/ExtensionManager.md#bundled-extensions) include **FileSystem** for file operations and **Graphics** for still images and drawing. Both runners and FlowStudio load plugins from the `plugins` directory beside the executable and from `FLOW_PLUGIN_PATH`.
 
 The planned **Media** plugin for audio and video will be a separate download. The standard packages do not require FFmpeg.
 
-In development builds, open **Extensions** in the Project Browser to install a trusted `.fgext` file. Choose **File → Extensions → Add to project** in a script or form and save it. See the [offline Extension Manager guide](Docs/ExtensionManager.md) for a working example and version management.
+In development builds, open **File → Extensions** in a script or form to install a trusted `.fgext` file. Select its version in the list, choose **Add to project** and save. See the [offline Extension Manager guide](Docs/ExtensionManager.md) for a working example and version management.
 
 ### Profile a script
 

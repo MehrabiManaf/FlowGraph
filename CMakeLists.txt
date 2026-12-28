@@ -10,6 +10,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+# Plug-in directories follow executables in both single- and multi-config builds.
+set(FG_APP_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+if(CMAKE_CONFIGURATION_TYPES)
+    string(APPEND FG_APP_DIR "/$<CONFIG>")
+endif()
 
 # The Qt editor (the ScriptEditor library, its examples and tests): ON, OFF, or AUTO - built when Qt 6 is found
 set(FG_BUILD_EDITOR AUTO CACHE STRING "Build the Qt editor library (ScriptEditor) and its examples: ON, OFF or AUTO (when Qt 6 is found)")
@@ -64,6 +69,7 @@ endif()
 
 # ---- the standard plugins: in bin/plugins, loaded by flow and flowstudio, and in the release packages ----
 if(FG_BUILD_PLUGINS)
+    include(cmake/BundledExtensions.cmake)
     add_subdirectory(Plugins/FileSystem)
     add_dependencies(flow FileSystem)
 endif()
@@ -87,6 +93,9 @@ if(FG_BUILD_GLEDITOR OR FG_BUILD_FLOWGUI)
         endif()
         if(FG_BUILD_FLOWGUI)
             add_subdirectory(FlowGUI)
+            if(TARGET FileSystem)
+                add_dependencies(flowgui FileSystem)
+            endif()
         endif()
         if(FG_BUILD_GLEDITOR)
             add_subdirectory(Extensions/Manager)
@@ -101,6 +110,13 @@ endif()
 if(FG_BUILD_PLUGINS)
     # Configure Graphics after the UI targets so it can reuse GLWidgets' ThorVG build.
     add_subdirectory(Plugins/Graphics)
+    if(TARGET FlowGraphExtensionTests)
+        add_dependencies(FlowGraphExtensionTests FileSystem Graphics)
+        target_compile_definitions(FlowGraphExtensionTests PRIVATE FG_TEST_BUNDLES)
+    endif()
+    if(TARGET ExtensionManagerTests)
+        add_dependencies(ExtensionManagerTests Graphics)
+    endif()
 endif()
 
 # ---- the Qt editor: Qt 6 widgets + KDDockWidgets, the ScriptEditor library for Qt applications ----------------------

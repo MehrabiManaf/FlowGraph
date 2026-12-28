@@ -3333,11 +3333,11 @@ TEST(every_language_translates_the_editor_and_the_nodes) {
 
 TEST(plugin_node_texts_follow_the_language) {
 #if defined(_WIN32)
-    const QString plugin = QCoreApplication::applicationDirPath() + "/plugins/FileSystem.dll";
+    const QString plugin = QCoreApplication::applicationDirPath() + "/plugins/flowgraph.filesystem/runtime/FileSystem.dll";
 #elif defined(__APPLE__)
-    const QString plugin = QCoreApplication::applicationDirPath() + "/plugins/FileSystem.dylib";
+    const QString plugin = QCoreApplication::applicationDirPath() + "/plugins/flowgraph.filesystem/runtime/FileSystem.dylib";
 #else
-    const QString plugin = QCoreApplication::applicationDirPath() + "/plugins/FileSystem.so";
+    const QString plugin = QCoreApplication::applicationDirPath() + "/plugins/flowgraph.filesystem/runtime/FileSystem.so";
 #endif
     if (!QFileInfo::exists(plugin)) { std::printf("  (skipped: the FileSystem plugin is not built)\n"); return; }
     applyLanguage(*qApp, "fa");

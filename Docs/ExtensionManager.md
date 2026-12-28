@@ -2,13 +2,26 @@
 
 This feature is available in development builds after 0.8.0. FileSystem and Graphics still ship with the applications. Optional extensions are installed once per user and selected independently for each project.
 
+## Bundled extensions
+
+FileSystem and Graphics appear in the manager as read-only entries. They use the same manifest and native ABI checks as optional extensions. The application installs one copy of each module and its translations under the following directories.
+
+| ID | Relative to the application executable |
+| --- | --- |
+| `flowgraph.filesystem` | `plugins/flowgraph.filesystem/runtime/` |
+| `flowgraph.graphics` | `plugins/flowgraph.graphics/runtime/` |
+
+Each runtime directory sits beside its package's `extension.json`. Keep the complete `plugins` tree when copying an application. Update these extensions with FlowGraph. The offline installer reserves their IDs.
+
+The standard applications enable both providers for existing scripts and forms, including projects without extension metadata. Their node names and plugin source names stay the same. Saving a project records the providers used by its nodes and types. A project that never uses them gains no requirements. Optional extensions can depend on their IDs using the same version ranges as other packages.
+
 ## Try Signal
 
 1. Build the example using `cmake --build build/windows-release --config Release --target SignalPackage flowstudio flow flowgui`. Substitute your build directory. Enable tests, plugins and FlowGUI.
-2. Start FlowStudio and choose **Extensions** in the Project Browser. Alternatively run `flowstudio --extensions`.
+2. Open a script or form in FlowStudio and choose **File → Extensions**. Alternatively run `flowstudio --extensions` to manage installed packages without opening a project.
 3. Choose **Install from file…** and select the `.fgext` in `FlowGUI/examples/SignalPlugin/package/Release` under the build directory. Check the package identity and SHA-256 against a trusted source before choosing **Install**. A local package can run native code with your permissions. The publisher name comes from the manifest and is unverified.
 4. Open the generated `Level.flow` beside the archive. Run it to print `100`. Open [Panel.flowui](../FlowGUI/examples/SignalPlugin/Panel.flowui) from the source tree to try the embedded Meter control. Both examples already declare their dependency. Neither needs `FLOW_EXTENSION_PATH`.
-5. In a new script or form, choose **File → Extensions**, select Signal and choose **Add to project**. Save the project. The script can use the runtime nodes. The form also gains the GUI nodes and a Meter under **Plugin controls** in the Palette.
+5. In a new script or form, choose **File → Extensions**. Click Signal in the installed list or select it with the arrow keys. Choose **Add to project** and save the project. The script can use the runtime nodes. The form also gains the GUI nodes and a Meter under **Plugin controls** in the Palette.
 
 ## Change versions
 

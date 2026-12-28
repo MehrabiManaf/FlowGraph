@@ -59,6 +59,6 @@ auto image = fg::Image::create(width, height, fg::PixelFormat::BGR8,
 auto row = image->row(0); // read-only, valid while the Image is alive
 ```
 
-Use a `std::shared_ptr<fg::Image>` parameter or return type to exchange an image across nodes. Take `image->snapshot()` before asynchronous use. A subsequent commit replaces the entire buffer and invalidates borrowed row spans on the live object. For a method on an existing type, use `reg.addExtension` as in [ImageProbe](../../Tests/ImageProbe.cpp). The plugin name qualifies the method ID. A const target is read-only. Rebuild plugins for ABI version 4.
+Use a `std::shared_ptr<fg::Image>` parameter or return type to exchange an image across nodes. Take `image->snapshot()` before asynchronous use. A subsequent commit replaces the entire buffer and invalidates borrowed row spans on the live object. For a method on an existing type, use `reg.addExtension` as in [ImageProbe](../../Tests/ImageProbe.cpp). The plugin name qualifies the method ID. A const target is read-only. Rebuild plugins against the current FlowGraph SDK when the plugin ABI changes.
 
 The plugin uses [ThorVG](https://github.com/thorvg/thorvg) for rasterization and [stb](https://github.com/nothings/stb) for PNG/JPEG codecs. CMake verifies pinned sources. With Studio enabled, the renderer is shared at build time with GLWidgets. Set `FG_BUILD_PLUGINS=OFF` to build without the standard plugins.

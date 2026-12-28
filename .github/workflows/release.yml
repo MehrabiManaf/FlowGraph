@@ -61,7 +61,7 @@ jobs:
           cp -r LICENSE LICENSES README.md "dist/$PACKAGE/"
           mkdir -p "dist/$PACKAGE/examples" "dist/$PACKAGE/Docs" "dist/$PACKAGE/FlowGUI"
           cp Examples/Scripts/*.flow FlowGUI/examples/DrawBadge.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "dist/$PACKAGE/examples/"
-          cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md "dist/$PACKAGE/Docs/"
+          cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md Docs/Extension*.md "dist/$PACKAGE/Docs/"
           cp FlowGUI/README.md "dist/$PACKAGE/FlowGUI/"
       - name: Check that the package runs on its own
         shell: pwsh
@@ -83,9 +83,12 @@ jobs:
           $nodes = & "$bin\flow.exe" --reference
           if ($LASTEXITCODE -ne 0) { throw "flow --reference failed with plugins" }
           foreach ($plugin in "FileSystem", "Graphics") {
+            $bundle = "$bin\plugins\flowgraph.$($plugin.ToLowerInvariant())"
+            if (!(Test-Path "$bundle\extension.json") -or !(Test-Path "$bundle\runtime\$plugin.dll")) { throw "Missing bundle for $plugin" }
+            if (Test-Path "$bin\plugins\$plugin.dll") { throw "Duplicate binary for $plugin" }
             if (-not ($nodes -match "from $plugin\b")) { throw "flow does not load $plugin" }
           }
-          if (Test-Path "$bin\plugins\Media.dll") { throw "Media belongs in a separate download" }
+          if (Get-ChildItem "$bin\plugins" -Recurse -Filter Media.dll) { throw "Media belongs in a separate download" }
           & "$bin\flow.exe" --check "dist\$env:PACKAGE\examples\DrawBadge.flow"
           if ($LASTEXITCODE -ne 0) { throw "DrawBadge failed to compile with the packaged Graphics plugin" }
           # flowstudio: its libraries are all there (it prints its version without a window)...
@@ -160,13 +163,13 @@ jobs:
           cp -r LICENSE LICENSES README.md "$dist/"
           mkdir -p "$dist/examples" "$dist/Docs" "$dist/FlowGUI"
           cp Examples/Scripts/*.flow FlowGUI/examples/DrawBadge.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "$dist/examples/"
-          cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md "$dist/Docs/"
+          cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md Docs/Extension*.md "$dist/Docs/"
           cp FlowGUI/README.md "$dist/FlowGUI/"
       - name: Check that the package runs on its own
         run: |
           dist="dist/$PACKAGE"
           unset LD_LIBRARY_PATH
-          for f in "$dist/bin/flow" "$dist/bin/flowgui" "$dist/bin/flowstudio" "$dist"/lib/*.so* "$dist"/bin/plugins/*.so; do
+          for f in "$dist/bin/flow" "$dist/bin/flowgui" "$dist/bin/flowstudio" "$dist"/lib/*.so* "$dist"/bin/plugins/*/runtime/*.so; do
             if ldd "$f" | grep "not found"; then echo "::error::$f needs a library the package does not bring"; exit 1; fi
           done
           echo "flowstudio needs:"; ldd "$dist/bin/flowstudio"
@@ -188,9 +191,12 @@ jobs:
           "$dist/bin/flow" "$dist/examples/fizzbuzz.flow" | grep -qx FizzBuzz
           "$dist/bin/flow" --reference smoke-plugins.md
           for plugin in FileSystem Graphics; do
+            bundle="$dist/bin/plugins/flowgraph.$(printf '%s' "$plugin" | tr '[:upper:]' '[:lower:]')"
+            test -f "$bundle/extension.json" && test -f "$bundle/runtime/$plugin.so" || exit 1
+            test ! -e "$dist/bin/plugins/$plugin.so" || exit 1
             grep -qw "from $plugin" smoke-plugins.md || { echo "::error::flow does not load $plugin"; exit 1; }
           done
-          if [ -e "$dist/bin/plugins/Media.so" ]; then echo "::error::Media belongs in a separate download"; exit 1; fi
+          if [ -n "$(find "$dist/bin/plugins" -name Media.so -print -quit)" ]; then echo "::error::Media belongs in a separate download"; exit 1; fi
           "$dist/bin/flow" --check "$dist/examples/DrawBadge.flow"
           "$dist/bin/flowstudio" --version | grep -q "^flowstudio " || { echo "::error::flowstudio does not start"; exit 1; }
           export XDG_DATA_HOME="$PWD/desktop-smoke"

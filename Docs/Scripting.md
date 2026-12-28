@@ -38,13 +38,13 @@ script's folder); `stepDelayMs` is the slow motion used while debugging. `flow -
 flow [options] script.flow [arguments...]
   --check          load and compile the script, but do not run it
   --plugins DIR    load the plugins in DIR as well (repeatable)
-  --no-plugins     skip FLOW_PLUGIN_PATH and the plugins folder
+  --no-plugins     disable automatic plugin loading and project extensions
   --reference [F]  write the Markdown reference of every node, event, class and enum (plugins included) and exit
   --launch NAME    use configuration NAME of script.flowlaunch (arguments, environment, working directory, plugins)
 ```
 
 * Plugins are loaded from the directories in the **`FLOW_PLUGIN_PATH`** environment variable (separated like `PATH`) and
-  from the `plugins` folder next to the program.
+  from the `plugins` folder next to the program. Its FileSystem and Graphics packages are available by default. See [bundled extensions](ExtensionManager.md#bundled-extensions).
 * The script is checked before it is run: a script that needs an event or a plugin `flow` does not provide is refused.
 * Exit code: the code given to the **Exit** node, `0` when the script ends normally, `1` when it fails at run time,
   `2` when it cannot be loaded or has compile errors. Ctrl+C aborts the script.

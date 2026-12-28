@@ -159,7 +159,7 @@ public:
 
     void attach(glw::MajorTabs& tabs, Continuation attached, Continuation saveRequested, Continuation browseRequested,
                 std::vector<glw::MenuItem> fileMenu, std::unique_ptr<glw::ToolBar> toolbar, const FormWorkspaceOptions& host) {
-        packages_ = fg::extensions::projectPackages(project_.logic);
+        packages_ = fg::extensions::applicationPackages(plugins_, project_.logic);
         for (const auto& error : configureRuntime(runtime_, path_, plugins_, packages_)) std::cerr << error << '\n';
         const auto& catalog = standardControls();
         pluginForms_ = PluginForms(runtime_, packages_);
@@ -942,7 +942,8 @@ private:
             glw::MenuItem::separatorItem()
         };
         if (options_.onExtensionsRequested)
-            items.push_back({.text = tr("Extensions…"), .onTriggered = [this] { options_.onExtensionsRequested(document_->designer()); }});
+            items.push_back(command(tr("Extensions…"), [this] { options_.onExtensionsRequested(document_->designer()); },
+                                    {}, "extensions"));
         if (options_.onProjectBrowserRequested) {
             auto browser = command(tr("Project Browser…"), [this] { requestBrowser(); },
                                    {Key::O, shortcutModifier | KeyModifiers::Shift}, "project-browser");

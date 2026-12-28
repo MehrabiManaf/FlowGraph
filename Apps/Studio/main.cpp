@@ -185,7 +185,8 @@ public:
         fg::standard::registerStandardApp(runtime->registry());
         std::vector<std::string> errors;
         runtime->loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
-        if (std::filesystem::exists(pathOf(plugins_))) runtime->loadPluginsFrom(plugins_, &errors);
+        auto active = std::make_shared<fg::extensions::Packages>(fg::extensions::bundledPackages(plugins_));
+        fg::extensions::loadApplicationPlugins(*runtime, plugins_, *active, errors);
         for (const auto& error : errors)
             std::fprintf(stderr, "flowstudio: plugin: %s\n", error.c_str());
 
@@ -203,7 +204,6 @@ public:
             .wrapTutorialWorkspace = flowstudio::Tutorials::wrap,
             .initialLayout = {scriptLayout, 888.6365f, 39.f, {"node/outputs"}}
         });
-        auto active = std::make_shared<fg::extensions::Packages>();
         editor->document().prepareExtensions = [active, host = runtime.get()](const fg::Script& script) {
             fg::extensions::activate(*host, script, *active);
         };
@@ -502,9 +502,8 @@ int main(int argc, char** argv) {
         setenv("SDL_APP_ID", "io.github.MehrabiManaf.FlowGraph", 0);
 #endif
         glw::Application app;
-        const auto pluginPath = (std::filesystem::absolute(pathOf(args.empty() ? std::string() : args[0])).parent_path() / "plugins").u8string();
         const bool executionRequested = runAtStart || profile || !breakpoints.empty();
-        StudioProjects projects(app, {pluginPath.begin(), pluginPath.end()}, !unattended && !executionRequested && !extensions);
+        StudioProjects projects(app, fg::extensions::applicationPluginPath(), !unattended && !executionRequested && !extensions);
         fged::gl::Studio* opened = nullptr;
         if (!script.empty() || executionRequested) {
             try {

@@ -9,10 +9,13 @@ file(MAKE_DIRECTORY "${scratch}")
 set(ENV{FLOW_EXTENSION_HOME} "${scratch}/home")
 unset(ENV{FLOW_EXTENSION_PATH})
 
-# Produce a second, compatible release for the update and rollback checks.
+# A new optional release can depend on the renderer bundled with the application.
 file(COPY "${PACKAGE}/Signal" DESTINATION "${scratch}")
 file(READ "${scratch}/Signal/extension.json" manifest)
 string(JSON manifest SET "${manifest}" version "\"1.1.0\"")
+# Exercise an update without an optional icon.
+string(JSON manifest REMOVE "${manifest}" icon)
+string(JSON manifest SET "${manifest}" dependencies [=[ [{"id":"flowgraph.graphics","version":"^1.0.0"}] ]=])
 file(WRITE "${scratch}/Signal/extension.json" "${manifest}")
 execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${scratch}/update.fgext" --format=zip --
     extension.json runtime controls WORKING_DIRECTORY "${scratch}/Signal" COMMAND_ERROR_IS_FATAL ANY)

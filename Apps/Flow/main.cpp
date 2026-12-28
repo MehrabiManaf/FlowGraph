@@ -97,18 +97,26 @@ int run(const std::vector<std::string>& argv) {
         else return fail("unknown option '" + a + "' (see flow --help)");
     }
     // the registry of the standard applications, with the plugins flow would load (for --reference and --translations)
-    auto standardRuntime = [&](Runtime& rt) {
+    auto standardRuntime = [&](Runtime& rt, const Script& project) {
         standard::registerStandardApp(rt.registry());
         std::vector<std::string> errors;
-        if (defaultPlugins) rt.loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
-        fs::path self = fs::absolute(file::path(argv[0]));
-        if (defaultPlugins && fs::exists(self.parent_path() / "plugins")) rt.loadPluginsFrom(file::utf8(self.parent_path() / "plugins"), &errors);
-        for (auto& d : extraPlugins) rt.loadPluginsFrom(d, &errors);
+        if (defaultPlugins) {
+            const auto plugins = extensions::applicationPluginPath();
+            extensions::loadApplicationPlugins(rt, plugins, extensions::applicationPackages(plugins, project), errors);
+            rt.loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
+        } else if (!project.extensions.empty()) {
+            throw std::runtime_error("project requires extensions but --no-plugins is active");
+        }
+        for (const auto& dir : extraPlugins) {
+            if (!fs::exists(file::path(dir))) { errors.push_back("plugin directory '" + dir + "' does not exist"); continue; }
+            extensions::loadApplicationPlugins(rt, dir, extensions::bundledPackages(dir), errors);
+        }
         for (auto& e : errors) std::fprintf(stderr, "flow: warning: %s\n", e.c_str());
     };
     if (!catalogFile.empty()) {
         Runtime rt;
-        standardRuntime(rt);
+        try { standardRuntime(rt, {}); }
+        catch (const std::exception& e) { return fail(e.what()); }
         std::string existing, language = file::utf8(file::path(catalogFile).stem());     // "fa.json" translates to "fa"
         // --only: the standard nodes and that plugin, no other one (what its catalog shares with the standard nodes' catalog - In,
         // Then... - is left out of it, and other plugins must not change that)
@@ -146,7 +154,8 @@ int run(const std::vector<std::string>& argv) {
     }
     if (reference) {
         Runtime rt;
-        standardRuntime(rt);
+        try { standardRuntime(rt, {}); }
+        catch (const std::exception& e) { return fail(e.what()); }
         ReferenceOptions ro;
         ro.title = "FlowGraph node reference";
         ro.intro = "Everything a script of the standard applications (`flow`, `flowstudio`) can use: the built-in nodes, the nodes of the "
@@ -170,7 +179,6 @@ int run(const std::vector<std::string>& argv) {
     for (; i < argc; ++i) scriptArgs.push_back(argv[i]);
 
     Runtime rt;
-    standard::registerStandardApp(rt.registry());
 
     // launch configuration
     standard::LaunchConfig cfg;
@@ -189,25 +197,11 @@ int run(const std::vector<std::string>& argv) {
         for (auto& p : cfg.pluginPaths) extraPlugins.push_back(file::utf8(scriptDir / file::path(p)));
     }
 
-    // plugins
-    std::vector<std::string> errors;
-    if (defaultPlugins) rt.loadPluginsFromEnvironment("FLOW_PLUGIN_PATH", &errors);
-    fs::path self = fs::absolute(file::path(argv[0]));
-    if (defaultPlugins && fs::exists(self.parent_path() / "plugins")) rt.loadPluginsFrom(file::utf8(self.parent_path() / "plugins"), &errors);
-    for (auto& d : extraPlugins) {
-        if (!fs::exists(file::path(d))) { errors.push_back("plugin directory '" + d + "' does not exist"); continue; }
-        rt.loadPluginsFrom(d, &errors);
-    }
-    for (auto& e : errors) std::fprintf(stderr, "flow: warning: %s\n", e.c_str());
-
     // load: readable, and made for this application
     Runtime::LoadedScript loaded;
     try {
         loaded.script = Script::load(script);
-        if (!loaded.script.extensions.empty()) {
-            if (!defaultPlugins) return fail("project requires extensions but --no-plugins is active");
-            extensions::loadModules(rt, extensions::projectPackages(loaded.script));
-        }
+        standardRuntime(rt, loaded.script);
         loaded.report = checkCompatibility(loaded.script, rt.registry());
     } catch (const std::exception& e) {
         return fail("cannot load '" + script + "': " + e.what());

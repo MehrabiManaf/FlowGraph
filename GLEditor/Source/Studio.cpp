@@ -819,7 +819,8 @@ struct Studio::Impl {
         if (!options.embedded) file.push_back({.action = saveAsAction});
         file.push_back(glw::MenuItem::separatorItem());
         if (options.onExtensionsRequested)
-            file.push_back({.text = tr("Extensions…"), .onTriggered = [this] { options.onExtensionsRequested(*area); }});
+            file.push_back({.text = tr("Extensions…"), .onTriggered = [this] { options.onExtensionsRequested(*area); },
+                            .icon = studioIcon("extensions")});
         if (browserAction) file.push_back({.action = browserAction});
         file.push_back({.action = quitAction});
         std::vector<glw::MenuItem> menus{

@@ -164,6 +164,59 @@ void inference() {
     rejects([&] { projectPackages(script, "relative/path"); }, "absolute");
 }
 
+#ifdef FG_TEST_BUNDLES
+void bundles() {
+    const auto dir = applicationPluginPath();
+    auto defaults = applicationPackages(dir, {});
+    check(defaults.size() == 2 && defaults[0].origin == PackageOrigin::Bundled &&
+          defaults[1].origin == PackageOrigin::Bundled, "standard providers missing");
+    fg::Runtime runtime;
+    loadModules(runtime, defaults);
+    auto& registry = runtime.registry();
+    check(registry.findNode("fn:Graphics.Create Image") && registry.findNode("fn:FileSystem.File Name"),
+          "legacy node identifiers changed");
+    fg::Script script;
+    auto& graph = script.addEventGraph();
+    updateRequirements(script, registry, defaults);
+    check(script.extensions.empty(), "bundle should not force a file format upgrade");
+    graph.addNode("fn:FileSystem.File Name");
+    updateRequirements(script, registry, defaults);
+    check(script.extensions.size() == 1 && script.extensions.front().id == "flowgraph.filesystem" &&
+          script.extensions.front().inferred, "FileSystem requirement");
+    const auto restored = fg::Script::parse(script.toText());
+    check(projectPackages(restored).size() == 1, "explicit resolution included an unused bundled provider");
+    const auto host = projectPackages(restored, dir + "/flowgraph.filesystem");
+    check(host.size() == 1 && host.front().manifest.id == "flowgraph.filesystem", "host-selected provider missing");
+    rejects([&] { projectPackages(restored, ""); }, "flowgraph.filesystem");
+    activate(runtime, restored, defaults);
+    check(runtime.loadedPlugins().size() == 2, "provider registered twice");
+    graph.addNode("fn:Graphics.Create Image");
+    updateRequirements(script, registry, defaults);
+    check(script.extensions.size() == 2 && script.extensions.back().id == "flowgraph.graphics", "Graphics requirement");
+    script.extensions.back().version = "90.0.0";
+    script.extensions.back().resolved.clear();
+    rejects([&] { applicationPackages(dir, script); }, "flowgraph.graphics");
+    const auto temp = fs::temp_directory_path() / ("flowgraph-bundles-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    check(fs::create_directory(temp), "create isolated app folder");
+    for (const auto& p : defaults) {
+        std::ofstream(temp / fs::path(p.manifest.runtime).filename()) << "old flat binary";
+        const auto target = temp / p.manifest.id;
+        fs::create_directories(target / "runtime");
+        fs::copy_file(p.directory / "extension.json", target / "extension.json");
+        fs::copy_file(p.directory / p.manifest.icon, target / p.manifest.icon);
+        fs::copy_file(p.directory / p.manifest.runtime, target / p.manifest.runtime);
+    }
+    {
+        fg::Runtime clean;
+        std::vector<std::string> errors;
+        loadApplicationPlugins(clean, temp.string(), bundledPackages(temp.string()), errors);
+        check(errors.empty() && clean.loadedPlugins().size() == 2, "stale binaries should be ignored");
+    }
+    fs::remove_all(temp);
+}
+#endif
+
 void staging() {
     // The files contain no native code. Inspection must never try to load them.
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -195,6 +248,9 @@ int main() {
         resolution();
         inference();
         staging();
+#ifdef FG_TEST_BUNDLES
+        bundles();
+#endif
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

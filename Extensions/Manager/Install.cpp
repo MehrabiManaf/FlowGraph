@@ -79,6 +79,7 @@ struct Reader {
         }
         const auto& m = info.manifest;
         if (m.id.empty()) throw std::runtime_error("Missing extension.json.");
+        if (bundledId(m.id)) throw std::runtime_error("Bundled extensions are updated with FlowGraph.");
         const auto require = [&](const std::string& file) {
             if (!file.empty() && !files.contains(file)) throw std::runtime_error("Missing file: " + file);
         };
@@ -146,12 +147,12 @@ Package install(const fs::path& path, const std::string& approved, const fs::pat
     auto manifest = Manifest::inspect(staging.path);
     fs::rename(staging.path, target);
     staging.path.clear();
-    return {std::move(manifest), fs::canonical(target), true};
+    return {std::move(manifest), fs::canonical(target), PackageOrigin::Installed};
 }
 
 void uninstall(const Package& package, const fs::path& root) {
     const auto path = installPath(root, package.manifest);
-    if (!package.managed || !fs::is_directory(fs::symlink_status(path)) ||
+    if (package.origin != PackageOrigin::Installed || !fs::is_directory(fs::symlink_status(path)) ||
         fs::canonical(path) != package.directory || package.directory.parent_path() != fs::canonical(root))
         throw std::runtime_error("Expected an installed extension.");
     const auto lease = packageLease(path, true);

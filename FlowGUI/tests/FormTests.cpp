@@ -1880,7 +1880,7 @@ void checkFormComposition(const std::string& plugins) {
 
     // Keep the fixture separate from the application's installed plugins.
     fg::Runtime installed;
-    installed.loadPluginsFrom(plugins);
+    fg::extensions::loadModules(installed, fg::extensions::bundledPackages(plugins));
     const auto& names = installed.loadedPlugins();
     const auto provider = std::ranges::find(names, "FileSystem");
     check(provider != names.end(), "missing FileSystem plugin");

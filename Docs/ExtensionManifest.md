@@ -4,6 +4,7 @@ An `.fgext` is a ZIP archive with one `extension.json` at the root. Publish one 
 
 ~~~text
 extension.json
+icon.svg
 runtime/Signal.dll
 controls/SignalUI.dll
 controls/Meter.flowui
@@ -17,6 +18,7 @@ Use the same stable ID on all platforms. File names identify package contents, w
   "id": "flowgraph.signal",
   "version": "1.0.0",
   "name": "Signal",
+  "icon": "icon.svg",
   "publisher": "FlowGraph",
   "category": "Examples",
   "description": "Clamp a signal level in scripts and show it in a form.",
@@ -44,7 +46,7 @@ The manifest is a UTF-8 JSON object up to 256 KiB. Schema 1 rejects duplicate an
 | `id` | Up to 128 ASCII characters, at least two dot-separated segments. Each starts with a lowercase letter and continues with lowercase letters, digits or hyphens. |
 | `version` | Stable release number `major.minor.patch` with unsigned 32-bit decimal components and no extra leading zeros. |
 | `name`, `publisher` | Display labels. Verify package provenance separately before installation. |
-| `description`, `category`, `icon` | Optional summary, category and relative icon path. |
+| `description`, `category`, `icon` | Optional summary, category and package-relative icon path. For example, `"icon": "icon.svg"` refers to a file beside `extension.json`. Use a square, self-contained SVG up to 256 KiB. If declared, the file must be present in the package. FlowStudio uses the standard Extensions icon when the field is omitted or the image cannot be displayed. |
 | `compatibility` | All four fields in the example are required. The host version must satisfy the range. The positive integer ABI, platform (`windows`, `linux`, `macos`) and architecture (`x64`, `arm64`) must match. |
 | `modules.runtime` | Required plugin under `runtime/`. Used by scripts and forms. |
 | `modules.gui` | Optional GUI companion under `controls/`. Only GUI hosts should load it, after the runtime and form nodes. |
