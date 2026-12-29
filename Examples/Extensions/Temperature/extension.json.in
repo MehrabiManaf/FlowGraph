@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "example.temperature",
+  "version": "1.0.0",
+  "name": "Temperature",
+  "publisher": "FlowGraph",
+  "description": "Convert Celsius to Fahrenheit.",
+  "compatibility": @host@,
+  "modules": {"runtime": "@runtime@"}
+}

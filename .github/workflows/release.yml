@@ -41,6 +41,7 @@ jobs:
     runs-on: windows-2022
     env:
       PACKAGE: FlowGraph-${{ needs.version.outputs.version }}-windows-x64
+      SDK: FlowGraph-ExtensionSDK-${{ needs.version.outputs.version }}-windows-x64
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,6 +59,7 @@ jobs:
           # the programs, the SDK, the licenses (GLWidgets' and its libraries' in share/doc/FlowGraph/GLWidgets) and the
           # MSVC runtime in bin (InstallRequiredSystemLibraries)
           cmake --install build/windows-release --prefix "dist/$PACKAGE" --component FlowGraph
+          cmake --install build/windows-release --prefix "dist/$SDK" --component FlowGraphSDK
           cp -r LICENSE LICENSES README.md "dist/$PACKAGE/"
           mkdir -p "dist/$PACKAGE/examples" "dist/$PACKAGE/Docs" "dist/$PACKAGE/FlowGUI"
           cp Examples/Scripts/*.flow FlowGUI/examples/DrawBadge.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "dist/$PACKAGE/examples/"
@@ -105,11 +107,16 @@ jobs:
           else { throw "flowstudio ended with $($p.ExitCode): $err" }
       - name: Pack
         shell: bash
-        run: cd dist && 7z a -tzip "../$PACKAGE.zip" "$PACKAGE" > /dev/null
+        run: |
+          cd dist
+          7z a -tzip "../$PACKAGE.zip" "$PACKAGE" > /dev/null
+          7z a -tzip "../$SDK.zip" "$SDK" > /dev/null
       - uses: actions/upload-artifact@v7
         with:
           name: release-windows
-          path: ${{ env.PACKAGE }}.zip
+          path: |
+            ${{ env.PACKAGE }}.zip
+            ${{ env.SDK }}.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()
@@ -129,6 +136,7 @@ jobs:
     container: almalinux:8
     env:
       PACKAGE: FlowGraph-${{ needs.version.outputs.version }}-linux-x64
+      SDK: FlowGraph-ExtensionSDK-${{ needs.version.outputs.version }}-linux-x64
       CC: /opt/rh/gcc-toolset-13/root/usr/bin/gcc
       CXX: /opt/rh/gcc-toolset-13/root/usr/bin/g++
     steps:
@@ -160,6 +168,7 @@ jobs:
         run: |
           dist="dist/$PACKAGE"
           cmake --install build/linux-release --prefix "$dist" --component FlowGraph
+          cmake --install build/linux-release --prefix "dist/$SDK" --component FlowGraphSDK
           cp -r LICENSE LICENSES README.md "$dist/"
           mkdir -p "$dist/examples" "$dist/Docs" "$dist/FlowGUI"
           cp Examples/Scripts/*.flow FlowGUI/examples/DrawBadge.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "$dist/examples/"
@@ -226,11 +235,15 @@ jobs:
             echo "::warning::flowstudio's window was not tried: no Xvfb here"
           fi
       - name: Pack
-        run: tar -C dist -czf "$PACKAGE.tar.gz" "$PACKAGE"
+        run: |
+          tar -C dist -czf "$PACKAGE.tar.gz" "$PACKAGE"
+          tar -C dist -czf "$SDK.tar.gz" "$SDK"
       - uses: actions/upload-artifact@v7
         with:
           name: release-linux
-          path: ${{ env.PACKAGE }}.tar.gz
+          path: |
+            ${{ env.PACKAGE }}.tar.gz
+            ${{ env.SDK }}.tar.gz
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()
@@ -239,7 +252,7 @@ jobs:
           path: smoke.png
           if-no-files-found: ignore
 
-  # Only for a tag: a draft release with both packages and their checksums.
+  # Only for a tag: a draft release with applications, extension SDKs and checksums.
   release:
     if: github.ref_type == 'tag'
     needs: [version, windows, linux]
@@ -268,9 +281,11 @@ jobs:
           - **FlowGraph-$VERSION-linux-x64.tar.gz**: the same for Linux x64. It runs on distributions with glibc 2.28 or newer:
             RHEL / CentOS / Alma / Rocky 8 and 9, Debian 10, Ubuntu 20.04 and newer. \`flowstudio\` uses the system's X11 or Wayland
             and draws with Vulkan (the graphics driver's, or Mesa's).
-          - **SHA256SUMS.txt**: checksums of both.
+          - **FlowGraph-ExtensionSDK-$VERSION-windows-x64.zip** and **FlowGraph-ExtensionSDK-$VERSION-linux-x64.tar.gz**
+            provide FlowGraphCore, CMake helpers, the package checker and two samples for building independent extensions.
+          - **SHA256SUMS.txt** covers all four downloads.
 
-          Both packages include the FileSystem and Graphics plugins. Graphics uses ThorVG and stb.
+          Both application packages include the FileSystem and Graphics plugins. Graphics uses ThorVG and stb.
           Their license texts are in \`share/doc/FlowGraph/Graphics\`. Build additional binary plugins against this release.
           The Qt editor library (\`FlowGraph::ScriptEditor\`) is not in the packages: build it from the sources (Docs/Embedding.md).
 

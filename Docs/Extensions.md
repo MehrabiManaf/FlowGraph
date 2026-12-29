@@ -2,7 +2,9 @@
 
 This is the accepted design and rollout plan following FlowGraph 0.8.0. The milestones below distinguish the target design from what the released applications support today.
 
-**Current implementation** covers the package format, [project dependencies](ExtensionProjects.md) and an [Extension Manager](ExtensionManager.md) with offline installation and support for signed downloads. Build `SignalPackage` to try a script and a form against the same installed extension. FileSystem and Graphics ship as [bundled extensions](ExtensionManager.md#bundled-extensions). The [signed catalog](ExtensionCatalog.md) can be tested locally. Public distribution still needs the official signing key and catalog release.
+**Current implementation** covers the package format, [project dependencies](ExtensionProjects.md) and an [Extension Manager](ExtensionManager.md) with offline installation and support for signed downloads. FileSystem and Graphics ship as [bundled extensions](ExtensionManager.md#bundled-extensions). The [signed catalog](ExtensionCatalog.md) can be tested locally. Public distribution still needs the official signing key and catalog release.
+
+The separate [Extension SDK](ExtensionSDK.md) enables independent builds before Media, Network and Database ship. Temperature demonstrates a runtime-only provider. Signal adds a GUI companion and a reusable form control. The release workflow packages the SDK separately for Windows and Linux. Extension authors can adapt the included CI template for their repositories.
 
 ## Decisions
 

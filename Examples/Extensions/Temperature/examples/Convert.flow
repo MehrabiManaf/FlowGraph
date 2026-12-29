@@ -1,0 +1,19 @@
+{
+  "format": "flowgraph",
+  "version": 3,
+  "name": "Convert temperature",
+  "extensions": [{"id": "example.temperature", "version": "^1.0.0", "resolved": "1.0.0"}],
+  "graphs": [{
+    "name": "Conversion",
+    "kind": "event",
+    "nodes": [
+      {"id": 1, "def": "event:Main", "x": 0, "y": 0, "props": {"sig": "(Args: array<string>)"}},
+      {"id": 2, "def": "fn:Temperature.To Fahrenheit", "x": 0, "y": 140, "defaults": {"Celsius": 20.0}},
+      {"id": 3, "def": "util.print", "x": 320, "y": 0}
+    ],
+    "connections": [
+      {"from": [1, "Then"], "to": [3, "In"]},
+      {"from": [2, "Fahrenheit"], "to": [3, "String"]}
+    ]
+  }]
+}

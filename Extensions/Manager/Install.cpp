@@ -5,14 +5,13 @@
 #include <picosha2.h>
 #include <algorithm>
 #include <fstream>
-#include <map>
+#include <FlowGraphExtensions/PackageEntries.hpp>
 #include <random>
 #include <stdexcept>
 
 namespace fg::extensions {
 namespace fs = std::filesystem;
 namespace {
-constexpr std::uint64_t MiB = 1024 * 1024;
 
 struct Reader {
     std::vector<unsigned char> bytes;
@@ -23,7 +22,7 @@ struct Reader {
             throw std::runtime_error("Choose a .fgext file.");
         const auto size = fs::file_size(path);
         if (expected && size != expected->bytes) throw std::runtime_error("Catalog archive size mismatch.");
-        if (!size || size > 512 * MiB) throw std::runtime_error("Empty archive or file larger than 512 MiB.");
+        if (!size || size > PackageEntries::maxArchiveBytes) throw std::runtime_error("Empty archive or file larger than 512 MiB.");
         bytes.resize(static_cast<std::size_t>(size));
         std::ifstream input(path, std::ios::binary);
         if (!input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())) ||
@@ -38,9 +37,8 @@ struct Reader {
         if (expected && *expected != info.sha256) throw std::runtime_error("Extension archive SHA-256 mismatch.");
         if (!mz_zip_reader_init_mem(&zip, bytes.data(), bytes.size(), MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY))
             throw std::runtime_error("Invalid ZIP archive.");
-        if (zip.m_total_files > 4096) throw std::runtime_error("More than 4096 archive entries.");
-        std::map<std::string, std::pair<std::string, bool>> paths;
-        std::set<std::string> entries;
+        if (zip.m_total_files > PackageEntries::maxEntries) throw std::runtime_error("More than 4096 archive entries.");
+        PackageEntries entries;
         std::set<std::string> files;
         for (mz_uint i = 0; i < zip.m_total_files; ++i) {
             mz_zip_archive_file_stat stat{};
@@ -55,22 +53,8 @@ struct Reader {
             if ((kind && kind != (dir ? 0040000u : 0100000u)) || (stat.m_external_attr & 0x400u) ||
                 (dir && stat.m_uncomp_size)) throw std::runtime_error("Links and special files are not allowed.");
             if (dir && name.back() == '/') name.pop_back();
-            validatePackagePath(name);
-            if (!entries.insert(name).second) throw std::runtime_error("Duplicate archive entry: " + name);
-            // Include implicit parent directories so file vs. directory and case
-            // conflicts are rejected identically on all supported file systems.
-            for (auto slash = name.find('/');; slash = name.find('/', slash + 1)) {
-                auto prefix = name.substr(0, slash);
-                auto folded = prefix;
-                for (auto& c : folded) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-                const auto type = std::pair{prefix, dir || slash != name.npos};
-                auto [it, added] = paths.emplace(folded, type);
-                if (!added && it->second != type) throw std::runtime_error("Archive path collision: " + name);
-                if (slash == name.npos) break;
-            }
+            entries.add(name, dir, stat.m_uncomp_size);
             if (dir) continue;
-            if (stat.m_uncomp_size > 512 * MiB || (info.unpackedBytes += stat.m_uncomp_size) > 1024 * MiB)
-                throw std::runtime_error("Extension exceeds the extraction size limit.");
             files.insert(name);
             if (name == "extension.json") {
                 if (stat.m_uncomp_size > 256 * 1024) throw std::runtime_error("Manifest too large.");
@@ -81,6 +65,7 @@ struct Reader {
                 info.manifestJson = std::move(json);
             }
         }
+        info.unpackedBytes = entries.unpackedBytes();
         const auto& m = info.manifest;
         if (m.id.empty()) throw std::runtime_error("Missing extension.json.");
         if (bundledId(m.id)) throw std::runtime_error("Bundled extensions are updated with FlowGraph.");

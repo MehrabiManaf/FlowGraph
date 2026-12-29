@@ -204,7 +204,7 @@ nodes behave and the FileSystem plugin; **[Docs/NodeReference.md](Docs/NodeRefer
 
 ## Development roadmap
 
-The [extension roadmap](Docs/Extensions.md) describes packaging, installation and project dependencies. FileSystem and Graphics stay bundled. Larger extensions will be available separately.
+Use the [Extension SDK guide](Docs/ExtensionSDK.md) to build a standalone node or a package with GUI controls. The [extension roadmap](Docs/Extensions.md) describes packaging, installation and project dependencies. FileSystem and Graphics stay bundled. Larger extensions will be available separately.
 
 The next planned plugins are **Media** for audio and video processing and **Network** for exchanging data between running applications. Native executable export and cross-compilation remain longer-term goals. FlowGraph 0.8 runs scripts and forms in the FlowGraph VM.
 

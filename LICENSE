@@ -11,7 +11,7 @@ MIT (LICENSES/MIT.txt) - the runtime, usable in any application, closed source i
   Apps/Flow/               flow, the command line runner
   Plugins/FileSystem/      the FileSystem plugin (also an example of a plugin)
   Plugins/Graphics/        the Graphics plugin for still images and drawing
-  Examples/MakeExamples.cpp, Examples/Scripts/
+  Examples/MakeExamples.cpp, Examples/Scripts/, Examples/Extensions/
   Tests/ (except Tests/EditorTests.cpp), Tools/, cmake/, the build files
 
 GPL-3.0-only (LICENSES/GPL-3.0.txt) - the editors (the Qt editor because it is built on KDDockWidgets, which

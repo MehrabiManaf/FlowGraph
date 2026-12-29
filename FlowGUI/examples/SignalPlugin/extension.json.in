@@ -9,8 +9,8 @@
   "description": "Clamp a signal level in scripts and show it in a form.",
   "compatibility": @host@,
   "modules": {
-    "runtime": "runtime/Signal@suffix@",
-    "gui": "controls/SignalUI@suffix@"
+    "runtime": "@runtime@",
+    "gui": "@gui@"
   },
   "controls": ["controls/Meter.flowui"]
 }

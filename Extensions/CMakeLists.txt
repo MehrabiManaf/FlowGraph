@@ -7,4 +7,5 @@ target_compile_definitions(FlowGraphExtensions PRIVATE FG_VERSION="${PROJECT_VER
 
 # Developer tool only. Neither the library nor the checker ships in the base applications.
 add_executable(fgext-check EXCLUDE_FROM_ALL Check.cpp)
+add_executable(FlowGraph::fgext-check ALIAS fgext-check)
 target_link_libraries(fgext-check PRIVATE FlowGraph::Extensions)

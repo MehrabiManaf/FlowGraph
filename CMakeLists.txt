@@ -50,6 +50,7 @@ endif()
 # ---- core: pure C++20, no Qt ------------------------------------------------
 add_subdirectory(Core)
 add_subdirectory(Extensions)
+include(cmake/FlowGraphExtension.cmake)
 # the editors' shared part, without a user interface (Qt-free: built in every configuration, tested with Core)
 add_subdirectory(EditorCore)
 
@@ -244,4 +245,7 @@ if(FG_INSTALL)
     write_basic_package_version_file(${CMAKE_BINARY_DIR}/FlowGraphConfigVersion.cmake COMPATIBILITY SameMinorVersion)
     install(FILES ${CMAKE_BINARY_DIR}/FlowGraphConfig.cmake ${CMAKE_BINARY_DIR}/FlowGraphConfigVersion.cmake
             DESTINATION ${FG_CMAKE_DIR} COMPONENT FlowGraph)
+    if(FG_SHARED AND NOT CMAKE_CROSSCOMPILING)
+        include(cmake/ExtensionSDK.cmake)
+    endif()
 endif()

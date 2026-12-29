@@ -11,9 +11,18 @@
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
 
-include("${CMAKE_CURRENT_LIST_DIR}/FlowGraphTargets.cmake")
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/FlowGraphSDKTargets.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/FlowGraphSDKTargets.cmake")
+else()
+    include("${CMAKE_CURRENT_LIST_DIR}/FlowGraphTargets.cmake")
+endif()
 
 set(FlowGraph_Core_FOUND TRUE)
+set(FlowGraph_ExtensionSDK_FOUND FALSE)
+if(TARGET FlowGraph::fgext-check)
+    include("${CMAKE_CURRENT_LIST_DIR}/FlowGraphExtension.cmake")
+    set(FlowGraph_ExtensionSDK_FOUND TRUE)
+endif()
 set(FlowGraph_ScriptEditor_FOUND FALSE)
 if(TARGET FlowGraph::ScriptEditor)
     # its public headers include Qt Widgets
