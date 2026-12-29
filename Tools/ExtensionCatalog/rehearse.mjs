@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Simulate two releases with an ephemeral key. No credentials or network required.
+// Simulate the first catalog, adding packages and renewing with an ephemeral key.
+import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { constants, copyFileSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { prepareFirst, stageFirst } from './first.mjs'
 
 const [tool, output, ...files] = process.argv.slice(2)
 if (!files.length) {
@@ -26,12 +28,22 @@ for (const file of files) {
   releases.push({ repository: 'Example/Rehearsal', tag: 'v1.0.0', asset, license: 'Test only', sha256: hash.digest('hex') })
 }
 const run = (...args) => execFileSync(tool, args, { stdio: 'inherit' })
-let previous = '--first'
-for (const sequence of [1, 2]) {
+const first = join(root, 'first')
+prepareFirst(tool, first)
+const unsigned = readFileSync(join(first, 'catalog.json'))
+assert.deepEqual(JSON.parse(unsigned).releases, [])
+writeFileSync(join(first, 'catalog.sig'), sign(null, unsigned, privateKey))
+const publicBytes = readFileSync(key)
+stageFirst(tool, first, publicBytes)
+assert.throws(() => stageFirst(tool, first, publicBytes), /already staged/)
+let previous = join(first, 'FlowGraph-Extensions', 'candidate')
+assert.deepEqual(readdirSync(previous).sort(), ['catalog.json', 'catalog.sig'])
+assert.deepEqual(readFileSync(join(previous, 'catalog.json')), unsigned)
+for (const sequence of [2, 3]) {
   const folder = join(root, 'catalog-' + sequence)
   mkdirSync(folder)
   const recipe = join(root, 'releases-' + sequence + '.json')
-  const expires = Math.floor(Date.now() / 1000) + sequence * 86400
+  const expires = Math.floor(Date.now() / 1000) + (90 + sequence) * 86400
   writeFileSync(recipe, JSON.stringify({ schemaVersion: 1, sequence, expires, releases }, null, 2))
   const json = join(folder, 'catalog.json')
   const signature = join(folder, 'catalog.sig')

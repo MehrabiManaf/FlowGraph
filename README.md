@@ -208,6 +208,8 @@ Use the [Extension SDK guide](Docs/ExtensionSDK.md) to build a standalone node o
 
 The next planned plugins are **Media** for audio and video processing and **Network** for exchanging data between running applications. Native executable export and cross-compilation remain longer-term goals. FlowGraph 0.8 runs scripts and forms in the FlowGraph VM.
 
+The [text and forms roadmap](Docs/TextAndFormRoadmap.md) covers future string operations, dynamic controls, reusable view templates and typography in FlowGUI.
+
 ## Languages
 
 *View > Language* chooses the language of the editor and of the nodes (in flowstudio it applies at once; in the Qt editor, at

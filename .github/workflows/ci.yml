@@ -66,7 +66,7 @@ jobs:
       - name: Test
         id: linux_tests
         run: ctest --preset linux-release
-      - name: Rehearse two signed catalog releases offline
+      - name: Rehearse catalog launch, package addition and renewal offline
         run: |
           node Tools/ExtensionCatalog/rehearse.mjs build/linux-release/bin/fgext-catalog build/catalog-test \
             build/linux-release/FlowGUI/examples/SignalPlugin/package/Release/Signal-*.fgext

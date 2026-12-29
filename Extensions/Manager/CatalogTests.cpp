@@ -75,8 +75,17 @@ void online(const fs::path& dir, const fs::path& zip, const TestSigner& signer, 
     rejects([&] { client.refresh(); }, "signature");
     corrupt = false;
     check(!fs::exists(root), "Unverified catalog modified store");
-    const auto catalog = client.refresh();
     const auto host = Host::current();
+    response = Catalog::prepare(R"({"schemaVersion":1,"sequence":1,"expires":4102444800,"releases":[]})", dir);
+    const auto initial = client.refresh();
+    check(initial.sequence() == 1 && initial.offers({}, host, false).empty() &&
+          initial.offers({}, host, true).empty() && transfers == 0, "Empty initial catalog");
+    const auto first = response;
+    response = text;
+    const auto catalog = client.refresh();
+    response = first;
+    rejects([&] { client.refresh(); }, "Outdated");
+    response = text;
     const auto plan = catalog.downloads({{"flowgraph.signal", "1.0.0", ""}}, {}, host);
     check(catalog.offers({}, host, false) == plan && catalog.offers({}, host, true).empty(), "Discover offers");
     auto doc = Json::parse(text);

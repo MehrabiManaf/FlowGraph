@@ -10,7 +10,7 @@ Studio requests `catalog.sig` and `catalog.json` from the latest GitHub Release 
 
 Studio uses WinHTTP on Windows and libcurl 7.61 or newer on other platforms. On Ubuntu install `libcurl4-openssl-dev` when building Studio. The runners do not link the downloader.
 
-## Rehearse two releases offline
+## Rehearse the launch offline
 
 Build the developer tool and a sample package in a full native build. From the repository root, run the following commands with Node.js 20 or newer. Adjust the build directory and platform suffix for your machine.
 
@@ -19,7 +19,7 @@ cmake --build build/windows-release --config Release --target fgext-catalog Sign
 node Tools/ExtensionCatalog/rehearse.mjs build/windows-release/bin/fgext-catalog.exe build/catalog-test build/windows-release/FlowGUI/examples/SignalPlugin/package/Release/Signal-1.0.0-windows-x64.fgext
 ```
 
-The script accepts additional archives as separate arguments. It generates a disposable Ed25519 key in memory, prepares and signs two successive catalogs, then runs the same verification tool used by the publisher. The output folder contains the copied archives, recipes, two signed catalogs and a test public key. The private key is discarded when the process exits. The test repositories are placeholders. Keep the test key out of production builds.
+The script accepts additional archives as separate arguments. It generates a disposable Ed25519 key in memory and exercises three releases. Sequence 1 starts empty, sequence 2 adds the supplied archives and sequence 3 renews them. Each release passes through the publisher's verification tool. The first also tests the repository template and local staging. The output folder contains the copied archives, recipes, signed catalogs and a test public key. The private key is discarded when the process exits. The test repositories are placeholders. Keep the test key out of production builds.
 
 To build just the checker with Ninja, use the following configuration. No Qt, GLWidgets, plugin or editor checkout is needed. The initial build fetches the archive and signature libraries unless already cached.
 
@@ -28,7 +28,27 @@ cmake -S . -B build/catalog -G Ninja -DCMAKE_BUILD_TYPE=Release -DFG_BUILD_CATAL
 cmake --build build/catalog --target fgext-catalog
 ```
 
-## Prepare a catalog
+## Prepare the first official catalog locally
+
+The initial catalog lists zero downloads. FileSystem and Graphics ship with the application. Signal and Temperature are SDK examples. Add the first independent extension in a later sequence when its assets are ready.
+
+From the FlowGraph checkout, use Node.js 20 or newer and a built checker. This example uses an empty sibling checkout of [FlowGraph-Extensions](https://github.com/MehrabiManaf/FlowGraph-Extensions) on branch `main`. Choose a fresh working directory on the same filesystem. Adjust the checker path to match your build.
+
+```sh
+node Tools/ExtensionCatalog/first.mjs prepare build/windows-release/bin/fgext-catalog.exe build/catalog-sequence-1 ../FlowGraph-Extensions
+```
+
+The tool creates the workflow, README, Git attributes and ignore rules in the empty checkout. It writes the recipe and unsigned `catalog.json` outside that checkout. Omitting the last argument creates a standalone template under the working directory. Review the printed digest and expiry. The default lifetime is 90 days from preparation. If the launch is delayed, update the recipe and prepare fresh bytes before signing.
+
+Follow the signing instructions below. Place the detached signature at `build/catalog-sequence-1/catalog.sig` beside the exact reviewed JSON. From a reviewed FlowGraph commit containing the official public key, run the second command using the same paths.
+
+```sh
+node Tools/ExtensionCatalog/first.mjs stage build/windows-release/bin/fgext-catalog.exe build/catalog-sequence-1 ../FlowGraph-Extensions
+```
+
+The tool checks the public key against the committed bytes and the workflow against the template. It audits a copy of the signed pair with `--first`, then moves only those two files into a new `candidate/` directory. It prints the key fingerprint and the revision for `FLOWGRAPH_COMMIT`. Both commands operate locally without committing or publishing. Review all files before any public push.
+
+## Prepare a catalog with packages
 
 Place a recipe named `releases.json` alongside the archives. Include each build that should remain available for project restore. Start at sequence 1 and increase it for every revision. Set `expires` to a future Unix time in seconds. The repository and expiration below are for local tests only.
 
@@ -75,7 +95,7 @@ The audit verifies the signatures before using the asset URLs. An expired previo
 ## Prepare the official repository
 
 1. Generate and safeguard the production signing key outside GitHub. Independently verify its public key before committing only the 32-byte public part as `Extensions/Manager/catalog-key.bin` in FlowGraph. Build Studio and the checker from that reviewed revision.
-2. In `MehrabiManaf/FlowGraph-Extensions`, copy `Tools/ExtensionCatalog/Publish.yml` to `.github/workflows/catalog.yml`. Set the repository variable `FLOWGRAPH_COMMIT` to the full 40-character FlowGraph commit ID containing the trusted key. Keep the two candidate files byte-exact with these entries in the catalog repository's `.gitattributes`.
+2. The first-catalog tool provisions `.github/workflows/catalog.yml` from `Tools/ExtensionCatalog/Publish.yml` and sets up Git attributes. Set the repository variable `FLOWGRAPH_COMMIT` to the full 40-character FlowGraph commit ID containing the trusted key and checker. Ensure GitHub can fetch that revision. For manual setup, copy the workflow and keep the two candidate files byte-exact with these entries in the catalog repository's `.gitattributes`.
 
    ```text
    candidate/catalog.json binary
