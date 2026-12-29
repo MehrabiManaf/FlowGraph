@@ -12,30 +12,30 @@ Studio uses WinHTTP on Windows and libcurl 7.61 or newer on other platforms. On 
 
 ## Rehearse the launch offline
 
-Build the developer tool and a sample package in a full native build. From the repository root, run the following commands with Node.js 20 or newer. Adjust the build directory and platform suffix for your machine.
+In a full native build with tests enabled, run the catalog tests from the repository root. Adjust the build directory for your machine.
 
 ```sh
-cmake --build build/windows-release --config Release --target fgext-catalog SignalPackage
-node Tools/ExtensionCatalog/rehearse.mjs build/windows-release/bin/fgext-catalog.exe build/catalog-test build/windows-release/FlowGUI/examples/SignalPlugin/package/Release/Signal-1.0.0-windows-x64.fgext
+cmake --build build/windows-release --config Release
+ctest --test-dir build/windows-release -C Release -R ExtensionCatalog --output-on-failure
 ```
 
-The script accepts additional archives as separate arguments. It generates a disposable Ed25519 key in memory and exercises three releases. Sequence 1 starts empty, sequence 2 adds the supplied archives and sequence 3 renews them. Each release passes through the publisher's verification tool. The first also tests the repository template and local staging. The output folder contains the copied archives, recipes, signed catalogs and a test public key. The private key is discarded when the process exits. The test repositories are placeholders. Keep the test key out of production builds.
+The native rehearsal creates a temporary signing identity. Sequence 1 starts empty, sequence 2 adds the Signal archive and sequence 3 renews it. Both tools check each signature. The checker audits the archives and sequence history. With Git installed the test stages the first signed pair in a disposable local repository. The rehearsal contacts no remote services.
 
-To build just the checker with Ninja, use the following configuration. No Qt, GLWidgets, plugin or editor checkout is needed. The initial build fetches the archive and signature libraries unless already cached.
+To build the two tools with Ninja, use the following configuration. No Qt, GLWidgets, plugin or editor checkout is needed. The initial build fetches the archive and signature libraries unless already cached.
 
 ```sh
 cmake -S . -B build/catalog -G Ninja -DCMAKE_BUILD_TYPE=Release -DFG_BUILD_CATALOG_TOOL=ON -DFG_BUILD_GLEDITOR=OFF -DFG_BUILD_FLOWGUI=OFF -DFG_BUILD_EDITOR=OFF -DFG_BUILD_TESTS=OFF -DFG_BUILD_PLUGINS=OFF -DFG_BUILD_EXAMPLES=OFF -DFG_INSTALL=OFF -DFG_SHARED=OFF
-cmake --build build/catalog --target fgext-catalog
+cmake --build build/catalog --target fgext-catalog fgext-sign
 ```
 
 ## Prepare the first official catalog locally
 
 The initial catalog lists zero downloads. FileSystem and Graphics ship with the application. Signal and Temperature are SDK examples. Add the first independent extension in a later sequence when its assets are ready.
 
-From the FlowGraph checkout, use Node.js 20 or newer and a built checker. This example uses an empty sibling checkout of [FlowGraph-Extensions](https://github.com/MehrabiManaf/FlowGraph-Extensions) on branch `main`. Choose a fresh working directory on the same filesystem. Adjust the checker path to match your build.
+Run the checker from the root of the FlowGraph checkout. This example uses an empty sibling checkout of [FlowGraph-Extensions](https://github.com/MehrabiManaf/FlowGraph-Extensions) on branch `main`. Choose a fresh working directory on the same filesystem. Adjust the checker path to match your build.
 
 ```sh
-node Tools/ExtensionCatalog/first.mjs prepare build/windows-release/bin/fgext-catalog.exe build/catalog-sequence-1 ../FlowGraph-Extensions
+build/catalog/bin/fgext-catalog first-prepare build/catalog-sequence-1 ../FlowGraph-Extensions
 ```
 
 The tool creates the workflow, README, Git attributes and ignore rules in the empty checkout. It writes the recipe and unsigned `catalog.json` outside that checkout. Omitting the last argument creates a standalone template under the working directory. Review the printed digest and expiry. The default lifetime is 90 days from preparation. If the launch is delayed, update the recipe and prepare fresh bytes before signing.
@@ -43,7 +43,7 @@ The tool creates the workflow, README, Git attributes and ignore rules in the em
 Follow the signing instructions below. Place the detached signature at `build/catalog-sequence-1/catalog.sig` beside the exact reviewed JSON. From a reviewed FlowGraph commit containing the official public key, run the second command using the same paths.
 
 ```sh
-node Tools/ExtensionCatalog/first.mjs stage build/windows-release/bin/fgext-catalog.exe build/catalog-sequence-1 ../FlowGraph-Extensions
+build/catalog/bin/fgext-catalog first-stage build/catalog-sequence-1 ../FlowGraph-Extensions
 ```
 
 The tool checks the public key against the committed bytes and the workflow against the template. It audits a copy of the signed pair with `--first`, then moves only those two files into a new `candidate/` directory. It prints the key fingerprint and the revision for `FLOWGRAPH_COMMIT`. Both commands operate locally without committing or publishing. Review all files before any public push.
@@ -70,6 +70,36 @@ Place a recipe named `releases.json` alongside the archives. Include each build 
 ```
 
 Run `fgext-catalog prepare releases.json catalog.json`. This reads each archive without loading its modules, adds its full manifest, compressed size in bytes and lowercase SHA-256 digest, and validates the resulting document. To bind an entry to a reviewed artifact, include its lowercase `sha256` in the recipe. A mismatch stops preparation. Keep the filename unique within the staging folder. The client constructs the artifact URL from the GitHub repository, tag and asset.
+
+## Sign offline
+
+Use the [standalone signer](../Tools/ExtensionCatalog/SignTool.cpp) built for the offline machine. Its Windows Release build uses the static MSVC runtime. It does not load FlowGraphCore, GUI or network libraries. To prepare a ZIP containing the executable, notices, Persian instructions and the exact catalog, run the generated packaging script. On Linux omit the `.exe` suffix.
+
+```sh
+cmake "-DSIGNER=build/catalog/bin/fgext-sign.exe" "-DCATALOG=build/catalog-sequence-1/catalog.json" "-DOUTPUT=build/offline.zip" -P build/catalog/Extensions/Manager/PackageOffline.cmake
+```
+
+Compare the archive and JSON digests against the review machine through an independent channel. Inspect the sequence, expiration and package list before signing. Extract the ZIP and run the following commands in that directory.
+
+On the first run, choose a new directory on private local storage outside any Git checkout and separate from the transfer medium. The example uses a relative path. The command asks twice for a hidden passphrase of at least 16 characters. Use a long, unique passphrase.
+
+```sh
+./fgext-sign keygen ../flowgraph-keys
+```
+
+Keep `catalog-private.fgkey` and an offline backup on private storage. Preserve the passphrase separately. Record the printed SHA-256 fingerprint of the raw public key. Reuse this key directory for later sequences. Generating another pair would change the key clients trust.
+
+The native key file uses the FlowGraph `FGKEY001` format. It stores an encrypted Ed25519 seed using Monocypher's Argon2id (64 MiB, three passes, one lane) and XChaCha20-Poly1305. It cannot import the earlier prototype's PEM keys. Public keys and detached signatures retain the same raw formats.
+
+For every release, supply the SHA-256 digest of the reviewed JSON as the last argument. The command reads the passphrase from the terminal. It checks the digest, catalog header, expiry and matching key pair, then verifies the detached signature before creating `catalog.sig` beside the input. Existing files are never overwritten.
+
+```sh
+./fgext-sign sign ../flowgraph-keys catalog.json <reviewed-sha256>
+./fgext-sign verify catalog.json catalog.sig ../flowgraph-keys/catalog-key.bin
+./fgext-sign fingerprint ../flowgraph-keys/catalog-key.bin
+```
+
+Return only `catalog-key.bin` (32 bytes, first release) and `catalog.sig` (64 bytes). Compare the public key fingerprint with the one recorded offline. Verify the signature against the original JSON on the review machine, then audit the complete candidate. Keep private files and passphrases off the transfer medium and out of the repositories.
 
 ## Verify a signature
 

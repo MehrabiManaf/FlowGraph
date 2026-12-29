@@ -67,6 +67,28 @@ target_include_directories(FlowGraphExtensionManager PUBLIC "${CMAKE_CURRENT_SOU
 target_include_directories(FlowGraphExtensionManager SYSTEM PRIVATE "${fg_picosha_SOURCE_DIR}")
 add_executable(fgext-catalog EXCLUDE_FROM_ALL CatalogTool.cpp)
 target_link_libraries(fgext-catalog PRIVATE FlowGraph::ExtensionManager)
+set(catalog_tools "${PROJECT_SOURCE_DIR}/Tools/ExtensionCatalog")
+target_include_directories(fgext-catalog PRIVATE "${catalog_tools}")
+target_include_directories(fgext-catalog SYSTEM PRIVATE "${fg_picosha_SOURCE_DIR}")
+
+# Keep private-key operations out of Studio and the online checker. Compile the
+# three dependency sources here so the Windows signer can use the static CRT.
+add_library(fg_offline_signing STATIC EXCLUDE_FROM_ALL
+    "${catalog_tools}/Signing.cpp" "${PROJECT_SOURCE_DIR}/Core/Source/Json.cpp"
+    "${mono_dir}/src/monocypher.c" "${mono_dir}/src/optional/monocypher-ed25519.c")
+target_include_directories(fg_offline_signing PRIVATE "${PROJECT_SOURCE_DIR}/Core/Include" "${PROJECT_BINARY_DIR}/Core/Include")
+target_include_directories(fg_offline_signing SYSTEM PUBLIC "${mono_dir}/src" "${fg_picosha_SOURCE_DIR}")
+target_compile_definitions(fg_offline_signing PRIVATE FG_CORE_STATIC_DEFINE)
+if(WIN32)
+    target_link_libraries(fg_offline_signing PRIVATE bcrypt)
+endif()
+add_executable(fgext-sign EXCLUDE_FROM_ALL "${catalog_tools}/SignTool.cpp")
+target_link_libraries(fgext-sign PRIVATE fg_offline_signing)
+if(MINGW)
+    target_link_options(fgext-sign PRIVATE -municode)
+endif()
+set_property(TARGET fg_offline_signing fgext-sign PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+configure_file("${catalog_tools}/PackageOffline.cmake.in" PackageOffline.cmake @ONLY)
 if(FG_INSTALL)
     install(FILES "${mono_dir}/LICENCE.md" DESTINATION "share/doc/FlowGraph" RENAME Monocypher-LICENSE.md COMPONENT FlowGraph)
     install(FILES "${fg_miniz_SOURCE_DIR}/LICENSE" DESTINATION "share/doc/FlowGraph" RENAME miniz-LICENSE.txt COMPONENT FlowGraph)
@@ -87,4 +109,13 @@ if(FG_BUILD_TESTS AND TARGET SignalPackage)
     add_test(NAME ExtensionCatalogTests COMMAND ExtensionCatalogTests
         "${PROJECT_BINARY_DIR}/FlowGUI/examples/SignalPlugin/package/$<CONFIG>")
     set_tests_properties(ExtensionCatalogTests PROPERTIES FIXTURES_REQUIRED signal_extension)
+    add_executable(ExtensionSigningTests "${catalog_tools}/SigningTests.cpp")
+    target_link_libraries(ExtensionSigningTests PRIVATE fg_offline_signing)
+    set_property(TARGET ExtensionSigningTests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    add_dependencies(ExtensionSigningTests fgext-sign fgext-catalog)
+    add_test(NAME ExtensionCatalogRehearsal COMMAND ${CMAKE_COMMAND}
+        "-DPACKAGE=${PROJECT_BINARY_DIR}/FlowGUI/examples/SignalPlugin/package/$<CONFIG>"
+        "-DCATALOG=$<TARGET_FILE:fgext-catalog>" "-DSIGN=$<TARGET_FILE:fgext-sign>"
+        "-DTEST=$<TARGET_FILE:ExtensionSigningTests>" -P "${catalog_tools}/Rehearse.cmake")
+    set_tests_properties(ExtensionCatalogRehearsal PROPERTIES FIXTURES_REQUIRED signal_extension)
 endif()

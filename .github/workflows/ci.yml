@@ -66,10 +66,6 @@ jobs:
       - name: Test
         id: linux_tests
         run: ctest --preset linux-release
-      - name: Rehearse catalog launch, package addition and renewal offline
-        run: |
-          node Tools/ExtensionCatalog/rehearse.mjs build/linux-release/bin/fgext-catalog build/catalog-test \
-            build/linux-release/FlowGUI/examples/SignalPlugin/package/Release/Signal-*.fgext
       - name: Diagnose a failed form test
         if: failure() && steps.linux_tests.outcome == 'failure'
         working-directory: build/linux-release

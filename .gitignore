@@ -71,6 +71,10 @@ ui_*.h
 Thumbs.db
 desktop.ini
 
+# Catalog signing material stays outside the repository.
+catalog-private.pem
+*.fgkey
+
 # Temporary files
 *.tmp
 *.temp
