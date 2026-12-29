@@ -561,6 +561,103 @@ TEST(profile_resolves_each_reused_frame_under_its_own_call_site) {
     CHECK((callers == std::vector<NodeId>{first, second}));
 }
 
+TEST(reroutes_forward_parameters_without_slots_or_profile_samples) {
+    TestRuntime rt;
+    Script s;
+    Graph& g = s.addFunction("Echo", {{"X", "int", false, false, Value()}}, {{"Y", "int", false, false, Value()}});
+    const auto entry = g.nodes[0].id, ret = g.nodes[1].id;
+    const auto last = g.addNode("reroute").id, first = g.addNode("reroute").id;
+    const auto print = g.addNode("util.print").id;
+    g.connections.clear();
+    link(g, entry, "Then", print, "In");
+    link(g, print, "Then", ret, "In");
+    link(g, entry, "X", first, "In");
+    link(g, first, "Out", last, "In");
+    link(g, last, "Out", print, "String");
+    link(g, last, "Out", ret, "Y");
+    auto prog = build(rt, s);
+    CHECK(prog->ok());
+    const auto& cg = prog->graphs.front();
+    CHECK_EQ(cg.slotCount, 1);
+    CHECK_EQ(cg.findNode(first)->outBase, -1);
+    const auto& printed = cg.findNode(print)->inputs.front();
+    CHECK(printed.kind == DataSource::Kind::Param && printed.slot == 0 && printed.convert);
+    CHECK(cg.findNode(ret)->inputs.front().mode == DataSource::Mode::Param);
+    CHECK(closesPureDataCycle(cg, cg.nodeIndex.at(last), cg.nodeIndex.at(first)));
+    Debugger dbg;
+    Instance inst(prog);
+    auto profile = std::make_shared<ScriptProfile>(ScriptProfile::Mode::IncludePure);
+    inst.setScriptProfile(profile);
+    inst.setDebugHooks(&dbg);
+    dbg.setBreakpoint(g.name, ret, true);
+    std::string log;
+    inst.setLogHandler([&](LogLevel, const std::string& msg) { log = msg; });
+    auto run = inst.callFunction("Echo", {Value(42)});
+    CHECK(run.paused());
+    CHECK_EQ(log, std::string("42"));
+    if (!run.paused()) return;
+    Value v;
+    for (auto id : {first, last}) for (auto pin : {"In", "Out"})
+        CHECK(run.task->pinValue(0, id, pin, v) && v.toInt() == 42);
+    dbg.setBreakpoint(g.name, ret, false);
+    auto result = run.task->run();
+    CHECK(result.ok && result.returns.size() == 1 && result.returns[0].toInt() == 42);
+    const auto snapshot = profile->snapshot();
+    CHECK(std::none_of(snapshot.rows.begin(), snapshot.rows.end(), [&](const auto& row) {
+        return row.node == first || row.node == last;
+    }));
+}
+
+TEST(reroutes_preserve_typed_conversions_and_unconnected_defaults) {
+    TestRuntime rt;
+    Script s;
+    Graph& g = s.addFunction("Format", {{"X", "float", false, false, Value()}}, {{"Text", "string", false, false, Value()}});
+    const auto entry = g.nodes[0].id, ret = g.nodes[1].id;
+    auto& wire = g.addNode("reroute");
+    wire.typeArgs["T"] = "int";
+    wire.defaults["In"] = Value(23);
+    link(g, wire.id, "Out", ret, "Text");
+    auto literal = Instance(build(rt, s)).callFunction("Format");
+    CHECK(literal.ok && literal.returns.size() == 1 && literal.returns[0].str() == "23");
+    link(g, entry, "X", wire.id, "In");
+    auto cast = Instance(build(rt, s)).callFunction("Format", {Value(7.25)});
+    CHECK(cast.ok && cast.returns.size() == 1 && cast.returns[0].str() == "7");
+}
+
+TEST(reroute_chains_do_not_consume_vm_depth_or_hide_cycles) {
+    TestRuntime rt;
+    Script s;
+    Graph& g = s.addFunction("Double", {}, {{"Y", "int", false, false, Value()}});
+    const auto ret = g.nodes[1].id, sum = g.addNode("math.add").id;
+    const auto first = g.addNode("reroute").id;
+    auto last = first;
+    for (int i = 0; i < 1100; ++i) {
+        const auto next = g.addNode("reroute").id;
+        link(g, last, "Out", next, "In");
+        last = next;
+    }
+    const auto source = g.addNode("math.add").id;
+    g.findNode(source)->defaults = {{"A", Value(3)}, {"B", Value(4)}};
+    link(g, source, "Result", first, "In");
+    link(g, last, "Out", sum, "A");
+    link(g, last, "Out", sum, "B");
+    link(g, sum, "Result", ret, "Y");
+    auto prog = build(rt, s);
+    const auto& cg = prog->graphs.front();
+    CHECK(closesPureDataCycle(cg, cg.nodeIndex.at(sum), cg.nodeIndex.at(first)));
+    Instance inst(prog);
+    auto profile = std::make_shared<ScriptProfile>(ScriptProfile::Mode::IncludePure);
+    inst.setScriptProfile(profile);
+    auto result = inst.callFunction("Double");
+    CHECK(result.ok && result.returns.size() == 1 && result.returns[0].toInt() == 14);
+    const auto snapshot = profile->snapshot();
+    CHECK(std::any_of(snapshot.rows.begin(), snapshot.rows.end(), [&](const auto& row) {
+        return row.node == source && row.calls == 1 && snapshot.rows[row.parent].node == sum;
+    }));
+    link(g, sum, "Result", first, "In");
+    CHECK(!rt.compile(s)->ok());
+}
+
 TEST(profile_counts_actual_pure_evaluations) {
     TestRuntime rt;
     Script s;
@@ -2645,6 +2742,100 @@ TEST(evaluate_expression_finds_locals_and_nested_values) {
     CHECK_EQ(r.view.total, size_t(1));
 }
 
+TEST(container_of_any_keeps_its_storage_when_adding_arrays) {
+    TestRuntime rt;
+    for (bool map : {false, true}) for (bool reverse : {false, true}) {
+        Script s;
+        const std::string type = map ? "map<int,any>" : "array<any>";
+        s.variables.push_back({"Rows", type, Value(), "", ""});
+        s.variables.push_back({"Row", "array<int>", Value(), "", ""});
+        s.variables.push_back({"Count", "int", Value(), "", ""});
+        auto& g = s.addEventGraph();
+        const auto outer = fpLoop(g, fpNode(g, "event:Go"), "Then", 0, 10);
+        const auto reset = fpVar(g, "var.set", "Row");
+        link(g, outer, "Loop Body", reset, "In");
+        const auto inner = fpLoop(g, reset, "Then", 0, 5);
+        const auto row = fpVar(g, "var.get", "Row");
+        const auto append = fpNode(g, "array.add");
+        link(g, inner, "Loop Body", append, "In");
+        link(g, row, "Value", append, "Array");
+        link(g, inner, "Index", append, "Item");
+        const auto rows = fpVar(g, "var.get", "Rows");
+        const auto add = fpNode(g, map ? "map.set" : "array.add");
+        const auto length = fpNode(g, map ? "map.length" : "array.length");
+        const auto result = fpVar(g, "var.set", "Count");
+        const auto* container = map ? "Map" : "Array";
+        link(g, inner, "Completed", add, "In");
+        if (map) link(g, outer, "Index", add, "Key");
+        if (reverse) {
+            const auto via = fpNode(g, "reroute");
+            link(g, rows, "Value", via, "In");
+            link(g, via, "Out", add, container);
+        } else link(g, rows, "Value", add, container);
+        link(g, row, "Value", add, map ? "Value" : "Item");
+        link(g, outer, "Completed", result, "In");
+        link(g, rows, "Value", length, container);
+        link(g, length, "Length", result, "Value");
+        if (reverse) std::reverse(g.connections.begin(), g.connections.end());
+        auto prog = build(rt, s);
+        CHECK(prog->ok());
+        if (!prog->ok()) continue;
+        for (auto id : {add, length}) {
+            const auto* node = prog->graphs.front().findNode(id);
+            CHECK(!node->inputs.front().convert);
+            CHECK_EQ(node->typeArgs.at(map ? "V" : "T"), std::string("any"));
+        }
+        Instance inst(prog);
+        CHECK(inst.callEvent("Go").ok);
+        CHECK_EQ(inst.getVariable("Count").toInt(), 10);
+        const auto data = inst.getVariable("Rows");
+        for (int i = 0; i < 10; ++i) {
+            const auto& v = map ? data.mapPtr()->items.at(Value(i)) : data.arrayPtr()->items.at(i);
+            CHECK(v.arrayPtr() && v.arrayPtr()->items.size() == 5);
+            if (v.arrayPtr()) for (int j = 0; j < 5; ++j) CHECK_EQ(v.arrayPtr()->items.at(j).toInt(), j);
+        }
+    }
+}
+
+TEST(reference_modifiers_follow_aliases_and_stop_at_value_copies) {
+    TestRuntime rt;
+    Script s;
+    s.variables.push_back({"Count", "int", Value(), "", ""});
+    auto& g = s.addFunction("Inspect", {{"N", "int", false, true, Value()}, {"Rows", "array<array<int>>", true, true, Value()}});
+    g.locals.push_back({"Local", "int", Value(), "", ""});
+    const auto entry = g.nodes.front().id;
+    const auto global = fpVar(g, "var.get", "Count");
+    const auto local = fpVar(g, "var.get", "Local", "local");
+    const auto param = fpVar(g, "var.get", "N", "param");
+    const auto route = fpNode(g, "reroute");
+    link(g, param, "Value", route, "In");
+    const auto item = fpNode(g, "array.get");
+    link(g, entry, "Rows", item, "Array");
+    const auto select = fpNode(g, "flow.select");
+    link(g, item, "Item", select, "B");
+    const auto scalar = fpNode(g, "array.get");
+    link(g, select, "Result", scalar, "Array");
+    auto prog = build(rt, s);
+    CHECK(prog->ok());
+    const auto checkPin = [&](NodeId node, const char* name, bool ref, bool constant, PinDir dir = PinDir::Out) {
+        const auto* pin = prog->graphs.front().findNode(node)->findPin(name, dir, PinKind::Data);
+        CHECK(pin && pin->byRef == ref && pin->isConst == constant);
+    };
+    checkPin(global, "Value", true, false);
+    checkPin(local, "Value", true, false);
+    checkPin(entry, "N", false, true);
+    checkPin(param, "Value", true, true);
+    checkPin(route, "In", true, true, PinDir::In);
+    checkPin(route, "Out", true, true);
+    checkPin(entry, "Rows", true, true);
+    checkPin(item, "Item", true, true);
+    checkPin(select, "Result", true, true);
+    checkPin(scalar, "Item", false, false);
+    const auto clear = fpNode(g, "array.clear");
+    link(g, select, "Result", clear, "Array");
+    CHECK(!rt.compile(s)->ok());
+}
+
 // Containers are references inside a graph: a built-in node that works with an array / map does not copy it. The pins say so (by reference
 // when the node modifies the container, const reference when it only reads it, reference on outputs that hand out an existing container).
 TEST(builtin_nodes_show_how_they_use_containers) {
@@ -2666,13 +2857,17 @@ TEST(builtin_nodes_show_how_they_use_containers) {
     };
     const PinDir in = PinDir::In, out = PinDir::Out;
     // nodes that modify their container: by reference
-    for (const char* n : {"array.add", "array.insert", "array.set", "array.remove", "array.clear"}) add(n, {{n, "Array", in, true, false}});
+    for (const char* n : {"array.add", "array.insert", "array.set", "array.remove", "array.clear", "array.removeitem", "array.sort", "array.reverse"})
+        add(n, {{n, "Array", in, true, false}});
     for (const char* n : {"map.set", "map.remove", "map.clear"}) add(n, {{n, "Map", in, true, false}});
     // nodes that only read it: const reference
-    for (const char* n : {"array.get", "array.length", "array.contains", "array.find", "flow.foreach"}) add(n, {{n, "Array", in, true, true}});
-    for (const char* n : {"map.get", "map.contains", "map.length", "map.keys", "map.values"}) add(n, {{n, "Map", in, true, true}});
+    for (const char* n : {"array.get", "array.length", "array.contains", "array.find", "array.isempty", "flow.foreach"})
+        add(n, {{n, "Array", in, true, true}});
+    for (const char* n : {"map.get", "map.contains", "map.length", "map.keys", "map.values", "flow.foreachmap"})
+        add(n, {{n, "Map", in, true, true}});
     // new containers and plain values are not references
     add("array.make", {{"array.make", "Array", out, false, false}, {"array.make", "[0]", in, false, false}});
+    add("array.slice", {{"array.slice", "Array", in, true, true}, {"array.slice", "Result", out, false, false}});
     add("map.keys", {{"map.keys", "Keys", out, false, false}});
     add("array.add", {{"array.add", "Item", in, false, false}, {"array.add", "Array", in, true, false}});
 
@@ -2680,7 +2875,7 @@ TEST(builtin_nodes_show_how_they_use_containers) {
     NodeId nested = fpVar(g, "var.get", "Nested"), ints = fpVar(g, "var.get", "Ints"), num = fpVar(g, "var.get", "Num"), lists = fpVar(g, "var.get", "Lists");
     ids.push_back(nested); cases.push_back({"var.get Nested", "Value", out, true, false});
     ids.push_back(ints); cases.push_back({"var.get Ints", "Value", out, true, false});
-    ids.push_back(num); cases.push_back({"var.get Num", "Value", out, false, false});
+    ids.push_back(num); cases.push_back({"var.get Num", "Value", out, true, false});
     NodeId getOuter = fpNode(g, "array.get"), getInner = fpNode(g, "array.get");
     link(g, nested, "Value", getOuter, "Array");
     link(g, ints, "Value", getInner, "Array");

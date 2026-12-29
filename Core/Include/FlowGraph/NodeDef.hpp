@@ -17,14 +17,13 @@ enum class PinDir : uint8_t { In, Out };
 // Type expressions are plain strings: "int", "string", "Actor", "array<T>", "map<string,float>".
 // A name that is declared as a type parameter of the node (see NodeDef::typeParams) is a
 // wildcard that gets resolved when the node is connected ("T", "K", "V").
-// How a built-in node uses an array / map on a pin. Containers are references inside a graph: a node does not copy the one it is
-// connected to. The editor draws such pins as references (diamonds; a padlock too for Read); a pin whose type is not a container is
-// not affected, so the same annotation serves "array<T>" pins and "T" pins that may or may not resolve to a container.
+// Access to shared storage (containers, structs and objects) after resolving generic types.
+// Explicit references, including scalar variable getters, use byRef directly.
 enum class PinAccess : uint8_t {
     Value,      // an ordinary value
     Read,       // input: reads the connected value in place - a const reference
     Modify,     // input: modifies the connected value in place - a reference
-    Alias,      // output: refers to a container that exists elsewhere (an element, a variable, an input) instead of a new one - a reference
+    Alias,      // output: shares an input or part of it
 };
 
 struct PinDef {
@@ -34,8 +33,8 @@ struct PinDef {
     std::string type;                 // type expression; empty for exec pins
     Value def;                        // default literal of unconnected data inputs
     std::string doc;
-    bool byRef = false;               // function parameter passed by reference
-    bool isConst = false;             // const function parameter
+    bool byRef = false;               // reference input or output
+    bool isConst = false;             // read-only value or reference
     PinAccess access = PinAccess::Value;
     bool hidden = false;              // not shown in the editor (still evaluated)
     bool advanced = false;

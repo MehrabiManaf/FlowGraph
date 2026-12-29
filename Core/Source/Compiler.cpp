@@ -81,7 +81,8 @@ void resolvePins(const TypeScope& types, Work& w) {
         }
         cp.type = types.resolveType(e.substitute(eff));
         if (!cp.type) cp.type = reg.tAny();
-        if (pd.access != PinAccess::Value && (cp.type->isContainer() || cp.type->isStruct() || accessesObject(pd, cp.type))) {
+        if (pd.access != PinAccess::Value && (cp.type->isContainer() || cp.type->isStruct() || cp.type->isClass() ||
+                                              (pd.access == PinAccess::Alias && cp.type->kind == TypeKind::Any))) {
             cp.byRef = true;
             if (pd.access == PinAccess::Read) cp.isConst = true;
         }
@@ -103,19 +104,29 @@ int pinIndex(const std::vector<CompiledPin>& pins, const std::string& name, PinD
 }
 
 // Binds type parameters mentioned by `pat` using the concrete type `actual`. Returns true on change.
-bool unify(Work& w, const TypeExpr& pat, const TypeDesc* actual, bool allowPromote) {
-    if (!actual || actual->kind == TypeKind::Any || actual->kind == TypeKind::Void) return false;
+enum class Binding { Infer, Promote, Container };
+
+bool unify(Work& w, const TypeExpr& pat, const TypeDesc* actual, Binding binding) {
+    if (!actual || actual->kind == TypeKind::Void || (actual->kind == TypeKind::Any && binding != Binding::Container)) return false;
     if (pat.isPlain()) {
         const TypeParam* tp = w.def->typeParam(pat.name);
         if (!tp) return false;
         if (!tp->allowed.empty() && std::find(tp->allowed.begin(), tp->allowed.end(), actual->name) == tp->allowed.end()) return false;
         auto it = w.args.find(pat.name);
+        // The connected container owns its element types, including a literal 'any'.
+        // A later item link must not specialize it and turn a write into a write to a copy.
+        if (binding == Binding::Container && !w.node->typeArgs.contains(pat.name)) {
+            w.inferred.erase(pat.name);
+            if (it != w.args.end() && it->second == actual->name) return false;
+            w.args[pat.name] = actual->name;
+            return true;
+        }
         if (it == w.args.end()) {
             w.args[pat.name] = actual->name;
             w.inferred.insert(pat.name);
             return true;
         }
-        if (allowPromote && w.inferred.count(pat.name) && it->second == "int" && actual->kind == TypeKind::Float &&
+        if (binding == Binding::Promote && w.inferred.count(pat.name) && it->second == "int" && actual->kind == TypeKind::Float &&
             (tp->allowed.empty() || std::find(tp->allowed.begin(), tp->allowed.end(), "float") != tp->allowed.end())) {
             it->second = "float";
             return true;
@@ -123,10 +134,11 @@ bool unify(Work& w, const TypeExpr& pat, const TypeDesc* actual, bool allowPromo
         return false;
     }
     bool changed = false;
-    if (pat.isArray() && actual->kind == TypeKind::Array) changed |= unify(w, pat.args[0], actual->elem, false);
+    const auto nested = binding == Binding::Container ? binding : Binding::Infer;
+    if (pat.isArray() && actual->kind == TypeKind::Array) changed |= unify(w, pat.args[0], actual->elem, nested);
     else if (pat.isMap() && actual->kind == TypeKind::Map) {
-        changed |= unify(w, pat.args[0], actual->keyType, false);
-        changed |= unify(w, pat.args[1], actual->elem, false);
+        changed |= unify(w, pat.args[0], actual->keyType, nested);
+        changed |= unify(w, pat.args[1], actual->elem, nested);
     }
     return changed;
 }
@@ -269,10 +281,40 @@ struct GraphCompiler {
             links.push_back({fi->second, fp, ti->second, tp});
         }
 
+        // Infer across automatic reroutes as if the pins were connected directly. Otherwise a
+        // consumer (e.g. Print String) can set the type of a shared wire before its producer does.
+        // A disconnected or explicitly typed reroute is itself a source. Keep the original links
+        // for diagnostics, including cycles, and for the editor.
+        std::vector<const Link*> producer(work.size());
+        for (const auto& l : links) {
+            const auto& target = work[l.to];
+            if (target.def->op == NodeOp::Reroute && !target.node->typeArgs.contains("T"))
+                producer[l.to] = &l;
+        }
+        std::vector<char> visited(work.size());
+        std::vector<int> path;
+        for (size_t i = 0; i < producer.size(); ++i) {
+            if (!producer[i] || visited[i]) continue;
+            path.clear();
+            int at = static_cast<int>(i);
+            while (producer[at] && !visited[at]) {
+                visited[at] = true;
+                path.push_back(at);
+                at = producer[at]->from;
+            }
+            const auto* root = producer[at] ? producer[at] : producer[path.back()];
+            for (int index : path) producer[index] = root;
+        }
+
         // ---- infer type parameters from connections
         for (int pass = 0; pass < 16; ++pass) {
             std::set<int> dirty;
-            for (auto& l : links) {
+            for (auto l : links) {
+                if (producer[l.to]) continue;
+                if (const auto* root = producer[l.from]) {
+                    l.from = root->from;
+                    l.fpin = root->fpin;
+                }
                 Work& fw = work[static_cast<size_t>(l.from)];
                 Work& tw = work[static_cast<size_t>(l.to)];
                 const CompiledPin& fp = fw.pins[static_cast<size_t>(l.fpin)];
@@ -280,11 +322,23 @@ struct GraphCompiler {
                 if (fp.kind != PinKind::Data) continue;
                 const TypeExpr& fe = fw.exprs[static_cast<size_t>(l.fpin)];
                 const TypeExpr& te = tw.exprs[static_cast<size_t>(l.tpin)];
-                if (!fp.wildcard && tw.def && mentionsParams(tw, te) && unify(tw, te, fp.type, true)) dirty.insert(l.to);
-                if (!tp.wildcard && fw.def && mentionsParams(fw, fe) && unify(fw, fe, tp.type, false)) dirty.insert(l.from);
+                if (!fp.wildcard && tw.def && mentionsParams(tw, te)) {
+                    const bool container = fp.type->isContainer() && (tw.def->op == NodeOp::Reroute ||
+                        ((te.isArray() || te.isMap()) && tw.raw[static_cast<size_t>(l.tpin)].access != PinAccess::Value));
+                    if (unify(tw, te, fp.type, container ? Binding::Container : Binding::Promote)) dirty.insert(l.to);
+                }
+                if (!tp.wildcard && fw.def && mentionsParams(fw, fe) && unify(fw, fe, tp.type, Binding::Infer)) dirty.insert(l.from);
             }
             if (dirty.empty()) break;
             for (int i : dirty) resolvePins(types, work[static_cast<size_t>(i)]);
+        }
+        for (size_t i = 0; i < producer.size(); ++i) {
+            const auto* root = producer[i];
+            if (!root || producer[root->from]) continue; // cyclic wires are diagnosed below
+            const auto& pin = work[root->from].pins[root->fpin];
+            work[i].args["T"] = pin.type->name;
+            resolvePins(types, work[i]);
+            if (pin.wildcard) for (auto& p : work[i].pins) p.wildcard = true;
         }
 
         // ---- build compiled nodes
@@ -340,16 +394,11 @@ struct GraphCompiler {
             cn.inputs.assign(cn.dataIn.size(), DataSource{});
             cn.execTarget.assign(cn.execOut.size(), -1);
             cn.execTargetPin.assign(cn.execOut.size(), -1);
+            // Alias analysis needs a distinct index for every output, including editor-only wires.
             cn.outBase = slot;
-            for (int p : cn.dataOut) {
-                cg.slotTypes.push_back(cn.pins[static_cast<size_t>(p)].type);
-                ++slot;
-            }
+            slot += static_cast<int>(cn.dataOut.size());
         }
         cg.slotCount = slot;
-        for (const TypeDesc* t : cg.slotTypes) {
-            cg.slotInit.push_back(t ? reg.defaultValue(t) : Value());
-        }
 
         // ---- wire
         for (auto& l : links) {
@@ -384,7 +433,6 @@ struct GraphCompiler {
                 ds.slot = fp.ordinal;
             } else {
                 ds.kind = DataSource::Kind::Slot;
-                ds.slot = from.outBase + fp.ordinal;
             }
             ds.from = fp.type;
             ds.to = tp.type;
@@ -393,18 +441,60 @@ struct GraphCompiler {
         }
 
         resolveReferences(gi);
+        const auto reroutes = validate(gi, work);
+
+        // Only materialized outputs need a frame slot. Validation has already seen the original wires.
+        for (auto& cn : cg.nodes) {
+            if (cn.op == NodeOp::Reroute) {
+                cn.outBase = -1;
+                continue;
+            }
+            cn.outBase = static_cast<int>(cg.slotTypes.size());
+            for (int p : cn.dataOut) {
+                const auto* type = cn.pins[p].type;
+                cg.slotTypes.push_back(type);
+                cg.slotInit.push_back(type ? reg.defaultValue(type) : Value());
+            }
+        }
+        cg.slotCount = static_cast<int>(cg.slotTypes.size());
+
+        // The pure-cycle check visits producers before consumers. Flatten each wire once, even for
+        // long chains with fan-out. Keep the immediate link for editor cycle checks and typed casts.
+        auto prepare = [&](CompiledNode& cn) {
+            for (size_t i = 0; i < cn.inputs.size(); ++i) {
+                auto& ds = cn.inputs[i];
+                if (ds.kind == DataSource::Kind::Default) {
+                    ds.constant = cn.pins[cn.dataIn[i]].def;
+                } else if (ds.kind == DataSource::Kind::Slot) {
+                    const auto& src = cg.nodes[ds.node];
+                    if (src.op != NodeOp::Reroute) {
+                        ds.slot = sourceSlot(cg, ds);
+                        continue;
+                    }
+                    const auto& origin = src.inputs.front();
+                    ds.via = ds.node;
+                    ds.kind = origin.kind;
+                    ds.node = origin.node;
+                    ds.pin = origin.pin;
+                    ds.slot = origin.slot;
+                    ds.pure = origin.pure;
+                    ds.convert = ds.convert || origin.convert;
+                    if (origin.kind == DataSource::Kind::Default) ds.constant = origin.constant;
+                }
+            }
+        };
+        for (int index : reroutes) prepare(cg.nodes[index]);
+        for (auto& cn : cg.nodes)
+            if (cn.op != NodeOp::Reroute) prepare(cn);
 
         // ---- how the interpreter reads every input
         for (auto& cn : cg.nodes) {
             for (size_t i = 0; i < cn.inputs.size(); ++i) {
                 DataSource& ds = cn.inputs[i];
+                if (ds.convert) continue;
                 if (ds.kind == DataSource::Kind::Default) {
-                    const Value& def = cn.pins[static_cast<size_t>(cn.dataIn[i])].def;
-                    if (!def.isContainer()) {
-                        ds.mode = DataSource::Mode::Const;
-                        ds.constant = def;
-                    }
-                } else if (!ds.convert) {
+                    if (!ds.constant.isContainer()) ds.mode = DataSource::Mode::Const;
+                } else {
                     ds.mode = ds.kind == DataSource::Kind::Param ? DataSource::Mode::Param
                               : ds.pure                          ? DataSource::Mode::PureSlot
                                                                  : DataSource::Mode::Slot;
@@ -421,7 +511,6 @@ struct GraphCompiler {
             }
         }
 
-        validate(gi, work);
     }
 
     // ------------------------------------------------------------------ references
@@ -515,43 +604,73 @@ struct GraphCompiler {
         }
     }
 
-    // The const parameter of the function that input `ordinal` of `n` refers to, if any (empty otherwise): it comes from the entry
-    // node's pin of the parameter or from a Get of it, also through reroutes and through the outputs that hand out a part of
-    // their first input instead of a copy (Get Item, Break, For Each's Element: PinAccess::Alias). A copy (a by-value parameter,
-    // a result) is not the parameter any more.
-    std::string constParamReached(const Graph& g, const CompiledGraph& cg, const CompiledNode& n, size_t ordinal) {
-        auto constParam = [&](const std::string& name) {
-            for (auto& p : g.inputs)
-                if (p.name == name) return p.isConst ? name : std::string();
-            return std::string();
-        };
-        const CompiledNode* cur = &n;
-        size_t ord = ordinal;
-        for (int guard = 0; guard < 64; ++guard) {
-            if (ord >= cur->inputs.size()) return {};
-            const DataSource& ds = cur->inputs[ord];
-            if (ds.kind == DataSource::Kind::Default || ds.node < 0) return {};
-            const CompiledNode& src = cg.nodes[static_cast<size_t>(ds.node)];
-            if (src.op == NodeOp::FunctionEntry && ds.pin >= 0) return constParam(src.pins[static_cast<size_t>(ds.pin)].name);
-            if (src.op == NodeOp::GetVariable) return src.scope == VarScope::Param ? constParam(src.prop("name")) : std::string();
-            bool passesOn = src.op == NodeOp::Reroute || (src.def && src.def->aliasesFirstInput);
-            if (!passesOn && src.def && ds.pin >= 0) {             // an output that is a part of the node's first input
-                const Node* node = g.findNode(src.id);
-                const std::string& pin = src.pins[static_cast<size_t>(ds.pin)].name;
-                if (node)
-                    for (const PinDef& pd : collectPinDefs(*node, *src.def, reg, &script, &g, &types))
-                        if (pd.dir == PinDir::Out && pd.kind == PinKind::Data && pd.name == pin) passesOn = pd.access == PinAccess::Alias;
-            }
-            if (!passesOn) return {};
-            cur = &src;
-            ord = 0;
-        }
-        return {};
+    static int sourceSlot(const CompiledGraph& graph, const DataSource& input) {
+        const auto& source = graph.nodes[static_cast<size_t>(input.node)];
+        return source.outBase + source.pins[static_cast<size_t>(input.pin)].ordinal;
     }
 
-    void validate(size_t gi, const std::vector<Work>& work) {
+    // Resolve modifiers once for both diagnostics and the editors. A read-only
+    // input describes what this node does, not whether the original is const.
+    static std::vector<std::string> resolveAliases(CompiledGraph& cg, const std::vector<Work>& work) {
+        struct Edge { int slot; CompiledPin* through; };
+        std::vector<std::vector<Edge>> aliases(cg.slotCount);
+        std::vector<CompiledPin*> outputs(cg.slotCount);
+        std::vector<std::string> origins(cg.slotCount);
+        std::vector<int> pending;
+        for (auto& node : cg.nodes) {
+            const auto& raw = work[node.index].raw;
+            for (int index : node.dataOut) {
+                auto& pin = node.pins[index];
+                const int slot = node.outBase + pin.ordinal;
+                outputs[slot] = &pin;
+                const bool through = node.def->aliasesFirstInput && pin.ordinal == 0;
+                if (through && !node.inputs.empty()) {
+                    auto& in = node.pins[node.dataIn.front()];
+                    in.byRef = pin.byRef = false;
+                    in.isConst = pin.isConst = false;
+                    const auto& source = node.inputs.front();
+                    if (source.node >= 0 && !source.convert)
+                        aliases[sourceSlot(cg, source)].push_back({slot, &in});
+                } else if (pin.byRef && raw[index].access == PinAccess::Alias) {
+                    // Select can return either branch. Other built-in aliases
+                    // expose part of the first input (never an index or key).
+                    for (size_t i = 0; i < node.inputs.size(); ++i) {
+                        const auto& source = node.inputs[i];
+                        if (source.node < 0 || (node.defId == "flow.select" ? i == 0 : i != 0)) continue;
+                        aliases[sourceSlot(cg, source)].push_back({slot, nullptr});
+                    }
+                }
+                if (pin.isConst) origins[slot] = node.op == NodeOp::GetVariable ? node.prop("name") : pin.name;
+                if (pin.byRef || pin.isConst) pending.push_back(slot);
+            }
+        }
+        // Each flag changes at most once. Long chains and even invalid cycles
+        // are bounded without recursion or a depth cutoff.
+        while (!pending.empty()) {
+            const int slot = pending.back();
+            pending.pop_back();
+            const auto& src = *outputs[slot];
+            for (const auto& edge : aliases[slot]) {
+                auto& dst = *outputs[edge.slot];
+                if (edge.through && src.byRef && !dst.byRef) {
+                    edge.through->byRef = dst.byRef = true;
+                    pending.push_back(edge.slot);
+                }
+                if (src.isConst && !dst.isConst) {
+                    dst.isConst = true;
+                    if (edge.through) edge.through->isConst = true;
+                    origins[edge.slot] = origins[slot];
+                    pending.push_back(edge.slot);
+                }
+            }
+        }
+        return origins;
+    }
+
+    std::vector<int> validate(size_t gi, const std::vector<Work>& work) {
         const Graph& g = script.graphs[gi];
         CompiledGraph& cg = prog.graphs[gi];
+        const auto constOrigins = resolveAliases(cg, work);
         auto isConstParam = [&](const CompiledNode& v) {
             return v.op == NodeOp::GetVariable && v.scope == VarScope::Param && v.resolved >= 0 && g.inputs[static_cast<size_t>(v.resolved)].isConst;
         };
@@ -563,6 +682,13 @@ struct GraphCompiler {
                 const auto& pin = cn.pins[index];
                 if (!pin.connected && accessesObject(declarations[index], pin.type))
                     diag(Severity::Error, g.name, cn.id, "Input '" + pin.name + "' requires a connected object reference");
+                if (!pin.connected || !(declarations[index].access == PinAccess::Modify ||
+                                        (pin.ordinal == 0 && cn.def->mutatesFirstInput))) continue;
+                const auto& source = cn.inputs[pin.ordinal];
+                const auto& param = constOrigins[sourceSlot(cg, source)];
+                if (!param.empty()) diag(Severity::Error, g.name, cn.id, "'" + cn.title + "' modifies the const parameter '" + param + "'");
+                if (source.convert && source.from->isContainer() && pin.type->isContainer())
+                    diag(Severity::Error, g.name, cn.id, "Cannot modify '" + source.from->name + "' through a conversion to '" + pin.type->name + "'");
             }
             // by-reference arguments must be variables
             if (cn.op == NodeOp::CallFunction && cn.resolved >= 0) {
@@ -589,13 +715,9 @@ struct GraphCompiler {
                         diag(Severity::Error, g.name, cn.id, "'" + pin->name + "' requires a writable variable or parameter of the same type");
                 }
             }
-            // nodes that modify their first input may not be applied to const parameters
-            if (cn.def->mutatesFirstInput && !cn.inputs.empty()) {
-                const std::string param = constParamReached(g, cg, cn, 0);
-                if (!param.empty()) diag(Severity::Error, g.name, cn.id, "'" + cn.title + "' modifies the const parameter '" + param + "'");
-            }
         }
-        // cycles through pure nodes can never be evaluated
+        // Cycles through pure nodes can never be evaluated. Collect reroutes in dependency order.
+        std::vector<int> reroutes;
         enum { White, Gray, Black };
         std::vector<int> color(cg.nodes.size(), White);
         // iterative: a script may chain any number of pure nodes, and recursing along the chain would overflow the stack
@@ -606,6 +728,7 @@ struct GraphCompiler {
                 auto& [ni, next] = stack.back();
                 const auto& inputs = cg.nodes[static_cast<size_t>(ni)].inputs;
                 if (next == inputs.size()) {
+                    if (cg.nodes[ni].op == NodeOp::Reroute) reroutes.push_back(ni);
                     color[static_cast<size_t>(ni)] = Black;
                     stack.pop_back();
                     continue;
@@ -646,6 +769,7 @@ struct GraphCompiler {
                      "These nodes form an execution loop with no way out (no Branch, Delay or other flow node in it): it runs until the "
                      "step limit stops the script");
         }
+        return reroutes;
     }
 };
 
@@ -687,9 +811,10 @@ bool closesPureDataCycle(const CompiledGraph& g, int fromIndex, int toIndex) {
         if (seen[static_cast<size_t>(i)]) continue;
         seen[static_cast<size_t>(i)] = 1;
         for (const DataSource& ds : g.nodes[static_cast<size_t>(i)].inputs) {
-            if (ds.kind == DataSource::Kind::Default || !ds.pure || ds.node < 0) continue;
-            if (ds.node == toIndex) return true;
-            todo.push_back(ds.node);
+            const int dependency = ds.via >= 0 ? ds.via : ds.node;
+            if (dependency < 0 || !g.nodes[dependency].pure) continue;
+            if (dependency == toIndex) return true;
+            todo.push_back(dependency);
         }
     }
     return false;

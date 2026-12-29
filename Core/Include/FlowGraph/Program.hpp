@@ -42,14 +42,15 @@ struct DataSource {
     int pin = -1;                     // source pin index (in node.pins)
     int slot = -1;                    // frame slot (Kind::Slot) or parameter index (Kind::Param)
     bool pure = false;                // the source node is evaluated on demand
-    bool convert = false;             // value must be converted (types differ)
+    bool convert = false;             // at least one conversion on the path to this input
+    int via = -1;                     // immediate reroute in the editor; node/pin/slot already point past it
     const TypeDesc* from = nullptr;
     const TypeDesc* to = nullptr;
     // How the interpreter reads the value in place (see Task::peek); decided by the compiler.
     // VarGlobal / VarLocal / VarParam: the source is a Get Variable node; without a debugger the variable is read in place.
     enum class Mode : uint8_t { Slow, Const, Slot, PureSlot, Param, VarGlobal, VarLocal, VarParam } mode = Mode::Slow;
     int varIndex = -1;                // Mode::Var*: index of the variable
-    Value constant;                   // Mode::Const: the default literal
+    Value constant;                   // Kind::Default: literal at the source, possibly on an unconnected reroute
 };
 
 enum class VarScope : uint8_t { Global, Local, Param };
@@ -79,7 +80,7 @@ struct CompiledNode {
     std::vector<DataSource> inputs;                       // per data input ordinal
     std::vector<int> execTarget;                          // per exec output ordinal: node index or -1
     std::vector<int> execTargetPin;                       // per exec output ordinal: pin index of the exec input hit
-    int outBase = 0;                                      // first frame slot (one per data output ordinal)
+    int outBase = 0;                                      // first frame slot, -1 for a reroute
     int resolved = -1;                                    // variable index / function graph index
     VarScope scope = VarScope::Global;
 

@@ -19,7 +19,7 @@ namespace fged::gl {
 
 namespace {
 
-// A reroute: a small pill, its input and its output circles near its ends; pressed between them it is taken (moved), on
+// A reroute: a small pill, its input and output near its ends; pressed between them it is taken (moved), on
 // them a link is dragged from it.
 constexpr float rerouteWidth = 44, rerouteHeight = 20, rerouteInset = 9, rerouteHit = 4.5f;
 constexpr glw::Insets titleMargins{10, 6, 10, 6};
@@ -154,6 +154,8 @@ void NodeView::layout() {
         v.wildcard = p.wildcard;
         v.container = !p.type ? 0 : p.type->kind == fg::TypeKind::Array ? 1 : p.type->kind == fg::TypeKind::Map ? 2 : 0;
         v.typeName = p.kind == fg::PinKind::Exec ? std::string() : typeName(p.type);
+        if (p.isConst) v.typeName = "const " + v.typeName;
+        if (p.byRef) v.typeName += "&";
         v.type = p.type;
         v.def = p.def;
         v.doc = pinDoc(node_.defId, p.name, p.doc);
@@ -434,19 +436,30 @@ void NodeView::paint(glw::PaintContext& context) {
         p.fillRoundedRect({center.x - 2.5f, center.y - 2.5f, 5, 5}, 1, rgb(255, 249, 246));
     };
 
+    const auto paintLock = [&](glw::Rect l) {
+        const glw::Point shackle[] = {{l.x + 1.5f, l.y + 5},
+                                      {l.x + 1.5f, l.y + 2.5f},
+                                      {l.x + 4, l.y + 0.5f},
+                                      {l.right() - 1.5f, l.y + 2.5f},
+                                      {l.right() - 1.5f, l.y + 5}};
+        p.drawPolyline(shackle, 1.4f, colors.lock);
+        p.fillRoundedRect({l.x, l.y + 4.5f, l.width, 6}, 1.5f, colors.lock);
+    };
+    const auto paintData = [&](const Pin& v, bool lit) {
+        drawPinGlyph(p, v.connector.center(),
+                     {.container = v.container, .byRef = v.byRef, .connected = v.connected,
+                      .color = lit ? colors.highlight : v.color,
+                      .keyColor = lit ? colors.highlight : v.keyColor, .hollow = colors.body});
+    };
     if (reroute_) {
-        const glw::Color c = outputs_.empty() ? rgb(150, 150, 150) : outputs_.front().color;
         if (style.shadow.a > 0)
             p.drawShadow({body.x, body.y + 2, body.width, body.height}, rerouteHeight / 2, 8, style.shadow);
         glw::paintRaised(p, body, rerouteHeight / 2, colors.body, {0, 0, 0, 0}, atZoom(style.bodyBevel));
         p.strokeRoundedRect(body, rerouteHeight / 2, borderWidth, border);
         selectionRing(rerouteHeight / 2);
-        for (const Pin* v : pins()) {
-            const glw::Color line = isHovered(*v) ? colors.highlight : c;
-            if (v->connected)
-                p.fillCircle(v->connector.center(), 4, c);
-            p.strokeCircle(v->connector.center(), 4, 1.2f, line);
-        }
+        for (const Pin* v : pins()) paintData(*v, isHovered(*v));
+        if (!outputs_.empty() && outputs_.front().isConst)
+            paintLock({width_ / 2 - 4, height_ / 2 - 5, 8, 10});
         paintBreakpoint();
         return;
     }
@@ -479,28 +492,12 @@ void NodeView::paint(glw::PaintContext& context) {
         if (v.kind == fg::PinKind::Exec) {
             drawExecGlyph(p, v.connector.center(), c, v.connected, colors.body);
         } else {
-            drawPinGlyph(p, v.connector.center(),
-                         {.container = v.container,
-                          .byRef = v.byRef,
-                          .connected = v.connected,
-                          .color = c,
-                          .keyColor = lit ? colors.highlight : v.keyColor,
-                          .hollow = colors.body});
+            paintData(v, lit);
         }
         if (v.labelText)
             // (the letters centered by themselves, as a field centers what is typed in it: TextLayout::opticalOffset)
             context.drawText(*v.labelText, {v.labelRect.x, v.labelRect.y + v.labelText->opticalOffset()}, lit ? colors.highlight : colors.text);
-        if (v.isConst) {
-            // a padlock: its shackle, its body
-            const glw::Rect l = v.lockRect;
-            const glw::Point shackle[] = {{l.x + 1.5f, l.y + 5},
-                                          {l.x + 1.5f, l.y + 2.5f},
-                                          {l.x + 4, l.y + 0.5f},
-                                          {l.right() - 1.5f, l.y + 2.5f},
-                                          {l.right() - 1.5f, l.y + 5}};
-            p.drawPolyline(shackle, 1.4f, colors.lock);
-            p.fillRoundedRect({l.x, l.y + 4.5f, l.width, 6}, 1.5f, colors.lock);
-        }
+        if (v.isConst) paintLock(v.lockRect);
         if (v.editor == Editor::Check) {
             // the theme's check box: sunk, or raised in its checked color with its mark
             const glw::CheckBoxStyle& cb = theme.checkBox;

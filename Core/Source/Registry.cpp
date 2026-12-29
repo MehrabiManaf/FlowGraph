@@ -492,6 +492,7 @@ void Registry::addHostVariable(const std::string& key, const std::string& label,
     node->style = NodeStyle::Variable;
     node->pure = true;
     node->pins = {dataOut("Value", type)};
+    node->pins.front().byRef = true;
     node->pins.front().doc = typeLabel;
     node->run = [read = std::move(read)](NodeCtx& context) { context.out(0, read(context.instance())); };
     nodes_.emplace(id, std::move(node));
@@ -707,7 +708,7 @@ void Registry::rebuildGenerated() const {
             cast.pins.push_back(execOut("Success"));
             cast.pins.push_back(execOut("Failed"));
             cast.pins.push_back(dataIn("Object", "any"));
-            cast.pins.push_back(dataOut("As " + td->name, td->name));
+            cast.pins.push_back(aliases(dataOut("As " + td->name, td->name)));
             cast.run = [td](NodeCtx& c) {
                 auto* h = c.in(0).objectPtr();
                 if (h && castPtr(*h, td)) { c.out(0, c.in(0)); c.next(0); }

@@ -18,8 +18,8 @@ namespace fged {
 
 namespace {
 
-// A reroute is a small pill: an input circle, a stretch of body that can be grabbed to move it, and an output circle.
-constexpr double kRerouteWidth = 36.0, kRerouteHeight = 18.0;
+// Leave room for container connectors and a shared lock between the two pins.
+constexpr double kRerouteWidth = 44.0, kRerouteHeight = 18.0;
 constexpr double kRerouteCenterOffset = 10.0;            // distance of the circles from the ends
 constexpr double kRerouteHitRadius = 5.5;                // only the circles start a link; the rest of the pill moves the node
 
@@ -292,6 +292,8 @@ PinRef NodeItem::refFor(const PinView& v) const {
     r.dir = v.dir;
     r.type = v.type;
     r.wildcard = v.wildcard;
+    r.byRef = v.byRef;
+    r.isConst = v.isConst;
     return r;
 }
 
@@ -373,17 +375,33 @@ void NodeItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget* widg
     }
     if (debugHere) { border = QColor(255, 170, 0); bw = 3.0; }
 
+    auto drawData = [&](const PinView& v) {
+        PinGlyph glyph;
+        glyph.container = v.containerKind;
+        glyph.byRef = v.byRef;
+        glyph.connected = v.connected;
+        glyph.color = c0(v, pal);
+        glyph.keyColor = v.hovered ? pal.highlight().color() : v.keyColor;
+        glyph.hollow = themeColors().nodeBody;
+        drawPinGlyph(p, v.connector.center(), glyph);
+    };
+    auto drawLock = [&](const QRectF& l) {
+        p->save();
+        p->setPen(QPen(themeColors().constLock, 1.4));
+        p->setBrush(Qt::NoBrush);
+        p->drawArc(QRectF(l.left() + 1.5, l.top() + 0.5, l.width() - 3, 7), 0, 180 * 16);
+        p->setBrush(themeColors().constLock);
+        p->drawRoundedRect(QRectF(l.left(), l.top() + 4.5, l.width(), 6), 1.5, 1.5);
+        p->restore();
+    };
     if (reroute_) {
-        QColor c = outData_.empty() ? QColor(150, 150, 150) : outData_[0].color;
         p->setPen(QPen(border, bw));
         p->setBrush(themeColors().nodeBody);
         p->drawRoundedRect(QRectF(0, 0, kRerouteWidth, kRerouteHeight), kRerouteHeight / 2, kRerouteHeight / 2);
         for (auto* list : {&inData_, &outData_})
-            for (auto& v : *list) {
-                p->setPen(v.hovered ? pal.highlight().color() : c);
-                p->setBrush(v.connected ? c : Qt::transparent);
-                p->drawEllipse(v.connector.center(), 4.0, 4.0);
-            }
+            for (auto& v : *list) drawData(v);
+        if (!outData_.empty() && outData_.front().isConst)
+            drawLock(QRectF(kRerouteWidth / 2 - 4, kRerouteHeight / 2 - 5, 8, 10));
         p->restore();
         return;
     }
@@ -431,28 +449,11 @@ void NodeItem::paint(QPainter* p, const QStyleOptionGraphicsItem*, QWidget* widg
             p->drawPath(M.execShape);
             p->restore();
         } else {
-            PinGlyph glyph;
-            glyph.container = v.containerKind;
-            glyph.byRef = v.byRef;
-            glyph.connected = v.connected;
-            glyph.color = c0(v, pal);
-            glyph.keyColor = v.hovered ? pal.highlight().color() : v.keyColor;
-            glyph.hollow = themeColors().nodeBody;
-            drawPinGlyph(p, v.connector.center(), glyph);
+            drawData(v);
         }
         p->setPen(v.hovered ? pal.highlight().color() : pal.windowText().color());       // the label lights up with the connector
         p->drawText(v.labelRect, Qt::AlignCenter, v.label);
-        if (v.isConst) {
-            // padlock: shackle + body
-            QRectF l = v.lockRect;
-            p->save();
-            p->setPen(QPen(themeColors().constLock, 1.4));
-            p->setBrush(Qt::NoBrush);
-            p->drawArc(QRectF(l.left() + 1.5, l.top() + 0.5, l.width() - 3, 7), 0, 180 * 16);
-            p->setBrush(themeColors().constLock);
-            p->drawRoundedRect(QRectF(l.left(), l.top() + 4.5, l.width(), 6), 1.5, 1.5);
-            p->restore();
-        }
+        if (v.isConst) drawLock(v.lockRect);
         if (v.editor == Editor::Check) {
             QStyleOptionButton o;
             o.rect = v.editorRect.toRect();
@@ -548,18 +549,6 @@ void NodeItem::hoverMoveEvent(QGraphicsSceneHoverEvent* e) {
     if (changed) update();
     if (under) {
         QString tip = gscene_->pinTooltip(refFor(*under), under->doc);
-        const bool call = cn_.op == fg::NodeOp::CallFunction;
-        const bool input = under->dir == fg::PinDir::In;
-        if (under->isConst)
-            tip += QChar('\n') + (call ? QString("const: cannot be modified by the function")
-                                       : input ? QString("const reference: this node reads the container without copying it")
-                                               : QString("const reference: the container cannot be modified"));
-        if (under->byRef && !(under->isConst && !call))
-            tip += QChar('\n') + (call ? QString("by reference: refers to the caller's variable")
-                                       : input ? QString("by reference: this node modifies the container in place")
-                                               : QString("reference: refers to a container that exists elsewhere, not a copy"));
-        if (under->containerKind == 1) tip += QChar('\n') + QString("array");
-        else if (under->containerKind == 2) tip += QChar('\n') + QString("map");
         setToolTip(tip);
     }
     else if (error_ || warning_) setToolTip(diagText_);

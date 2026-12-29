@@ -676,15 +676,31 @@ const CompiledNode* Task::originNode(const Frame& f, const CompiledNode& n, size
     return origin ? &f.graph->nodes[static_cast<size_t>(origin->node)] : nullptr;
 }
 
+// A typed wire can carry a conversion of its own (e.g. float -> int -> string).
+// Ordinary wires have no work here, even when the final consumer converts the value.
+static Value convertInput(const Registry& reg, const CompiledGraph& graph, const DataSource& ds, const Value& value) {
+    if (ds.via < 0 || !graph.nodes[ds.via].inputs.front().convert)
+        return reg.convertFrom(value, ds.from, ds.to);
+    const DataSource* edge = &ds;
+    std::vector<const DataSource*> pending;
+    while (edge->via >= 0) {
+        const auto& previous = graph.nodes[edge->via].inputs.front();
+        if (!previous.convert) break;
+        if (edge->from != edge->to && edge->to->kind != TypeKind::Any) pending.push_back(edge);
+        edge = &previous;
+    }
+    Value converted = reg.convertFrom(value, edge->from, edge->to);
+    for (auto it = pending.rbegin(); it != pending.rend(); ++it)
+        converted = reg.convertFrom(converted, (*it)->from, (*it)->to);
+    return converted;
+}
+
 template<bool Profiled>
 Value Task::evalInput(Frame& f, const CompiledNode& n, size_t ordinal) {
     const DataSource& ds = n.inputs[ordinal];
     Value v;
     switch (ds.kind) {
-    case DataSource::Kind::Default: {
-        const Value& d = n.pins[static_cast<size_t>(n.dataIn[ordinal])].def;
-        return d.deepCopy();
-    }
+    case DataSource::Kind::Default: v = ds.constant.deepCopy(); break;
     case DataSource::Kind::Slot:
         if (ds.pure) evalPure<Profiled>(f, f.graph->nodes[static_cast<size_t>(ds.node)]);
         v = f.slotValues[static_cast<size_t>(ds.slot)];
@@ -695,7 +711,7 @@ Value Task::evalInput(Frame& f, const CompiledNode& n, size_t ordinal) {
         break;
     }
     }
-    if (ds.convert) v = inst_->registry().convertFrom(v, ds.from, ds.to);
+    if (ds.convert) return convertInput(inst_->registry(), *f.graph, ds, v);
     return v;
 }
 
@@ -773,9 +789,6 @@ void Task::evalGeneric(Frame& f, const CompiledNode& n) {
     switch (n.op) {
     case NodeOp::GetVariable:
         f.slotValues[static_cast<size_t>(n.outBase)] = *cellPtr(f, n);
-        break;
-    case NodeOp::Reroute:
-        f.slotValues[static_cast<size_t>(n.outBase)] = evalInput<Profiled>(f, n, 0);
         break;
     default:
         if (n.def->run) {
@@ -1348,21 +1361,32 @@ bool Task::pinValue(size_t frameIndex, NodeId node, const std::string& pin, Valu
         const CompiledPin& p = cn->pins[pi];
         if (p.name != pin || p.kind != PinKind::Data) continue;
         size_t ord = static_cast<size_t>(p.ordinal);
-        if (p.dir == PinDir::Out) {
+        if (p.dir == PinDir::Out && cn->op != NodeOp::Reroute) {
             size_t slot = static_cast<size_t>(cn->outBase) + ord;
             if (slot >= f.slotValues.size()) return false;
             out = f.slotValues[slot];
             return true;
         }
-        const DataSource& ds = cn->inputs[ord];
+        // Both pins of a reroute read the original source. Inspect only stored values:
+        // watching a wire must never cause a pure node to run.
+        const auto& input = cn->inputs[ord];
+        const auto& ds = p.dir == PinDir::In && input.via >= 0 ? f.graph->nodes[input.via].inputs.front() : input;
         switch (ds.kind) {
-        case DataSource::Kind::Default: out = p.def; return true;
-        case DataSource::Kind::Slot: out = f.slotValues[static_cast<size_t>(ds.slot)]; return true;
+        case DataSource::Kind::Default: out = ds.constant; break;
+        case DataSource::Kind::Slot: out = f.slotValues[static_cast<size_t>(ds.slot)]; break;
         case DataSource::Kind::Param:
             if (!f.params[static_cast<size_t>(ds.slot)]) return false;
             out = *f.params[static_cast<size_t>(ds.slot)];
-            return true;
+            break;
         }
+        if (ds.convert && (p.dir == PinDir::Out || input.via >= 0)) {
+            try {
+                out = convertInput(inst_->registry(), *f.graph, ds, out);
+            } catch (const ScriptError&) {
+                return false; // an unevaluated conversion may not be valid for the current value
+            }
+        }
+        return true;
     }
     return false;
 }

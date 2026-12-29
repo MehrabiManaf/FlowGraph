@@ -102,19 +102,26 @@ std::mt19937_64& rng() {
     return g;
 }
 
-// type of the variable a variable node refers to
-std::string varType(const Node& n, const NodeBuildCtx& c) {
+PinDef variablePin(bool isSet, const std::string& type, bool isConst = false) {
+    if (isSet) return dataIn("Value", type);
+    auto pin = dataOut("Value", type);
+    pin.byRef = true;
+    pin.isConst = isConst;
+    return pin;
+}
+
+PinDef variablePin(bool isSet, const Node& n, const NodeBuildCtx& c) {
     const std::string name = n.prop("name"), scope = n.prop("scope");
     if (c.graph) {
         if (scope.empty() || scope == "local")
-            if (auto* l = c.graph->findLocal(name)) return l->type;
+            if (auto* l = c.graph->findLocal(name)) return variablePin(isSet, l->type);
         if (scope.empty() || scope == "param")
             for (auto& p : c.graph->inputs)
-                if (p.name == name) return p.type;
+                if (p.name == name) return variablePin(isSet, p.type, p.isConst);
     }
     if (c.script && (scope.empty() || scope == "global"))
-        if (auto* v = c.script->findVariable(name)) return v->type;
-    return "any";
+        if (auto* v = c.script->findVariable(name)) return variablePin(isSet, v->type);
+    return variablePin(isSet, "any");
 }
 
 void signaturePins(const Graph& g, std::vector<PinDef>& pins) {
@@ -209,17 +216,10 @@ void registerScriptNodes(Registry& r) {
             d.pins.push_back(execOut());
         }
         d.dynamicPins = [isSet](const Node& n, const NodeBuildCtx& c, std::vector<PinDef>& pins) {
-            std::string t = varType(n, c);
-            bool constParam = false;       // reading a const parameter: mark the pin so editors can show it
-            if (c.graph && (n.prop("scope").empty() || n.prop("scope") == "param") && !c.graph->findLocal(n.prop("name")))
-                for (auto& p : c.graph->inputs)
-                    if (p.name == n.prop("name") && p.isConst) constParam = true;
-            PinDef d = isSet ? dataIn("Value", t) : aliases(dataOut("Value", t));      // a container variable is read without a copy
-            d.isConst = constParam;
-            pins.push_back(std::move(d));
+            pins.push_back(variablePin(isSet, n, c));
         };
         d.expand = [isSet](const NodeBuildCtx& c, std::vector<NodeTemplate>& out) {
-            auto add = [&](const std::string& name, const std::string& type, const std::string& scope, const std::string& cat) {
+            auto add = [&](const std::string& name, const std::string& type, const std::string& scope, const std::string& cat, bool isConst = false) {
                 NodeTemplate t;
                 t.defId = isSet ? "var.set" : "var.get";
                 t.props["name"] = name;
@@ -228,8 +228,8 @@ void registerScriptNodes(Registry& r) {
                 t.category = cat;
                 t.keywords = "variable " + name;
                 t.style = NodeStyle::Variable;
-                if (isSet) { t.pins.push_back(execIn()); t.pins.push_back(execOut()); t.pins.push_back(dataIn("Value", type)); }
-                else t.pins.push_back(dataOut("Value", type));
+                if (isSet) { t.pins.push_back(execIn()); t.pins.push_back(execOut()); }
+                t.pins.push_back(variablePin(isSet, type, isConst));
                 out.push_back(std::move(t));
             };
             if (!c.script) return;
@@ -237,7 +237,7 @@ void registerScriptNodes(Registry& r) {
             if (c.graph) {
                 for (auto& v : c.graph->locals) add(v.name, v.type, "local", "Local Variables");
                 for (auto& p : c.graph->inputs)
-                    if (!(isSet && p.isConst)) add(p.name, p.type, "param", "Parameters");
+                    if (!(isSet && p.isConst)) add(p.name, p.type, "param", "Parameters", p.isConst);
             }
         };
         r.addNode(std::move(d));

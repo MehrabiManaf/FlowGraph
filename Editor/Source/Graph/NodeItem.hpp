@@ -22,6 +22,7 @@ struct PinRef {
     fg::PinDir dir = fg::PinDir::In;
     const fg::TypeDesc* type = nullptr;
     bool wildcard = false;
+    bool byRef = false, isConst = false;
     bool valid() const { return node != 0; }
 };
 

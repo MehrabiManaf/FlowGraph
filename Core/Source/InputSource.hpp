@@ -8,7 +8,7 @@ namespace fg::detail {
 // Follow reroutes and nodes whose output aliases their first input, keeping the originating pin.
 inline const DataSource* traceInputSource(const CompiledGraph& graph, const CompiledNode& node, size_t ordinal) {
     const CompiledNode* current = &node;
-    for (int guard = 0; guard < 64; ++guard) {
+    for (size_t guard = 0; guard < graph.nodes.size(); ++guard) {
         if (ordinal >= current->inputs.size()) return nullptr;
         const auto& input = current->inputs[ordinal];
         if (input.kind == DataSource::Kind::Default) return nullptr;

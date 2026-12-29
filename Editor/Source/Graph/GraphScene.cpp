@@ -352,7 +352,10 @@ void GraphScene::fireLink(fg::NodeId from, int execOutOrdinal, fg::NodeId to) {
 }
 
 QString GraphScene::pinTooltip(const PinRef& ref, const QString& doc) const {
-    QString t = qs(ref.pin) + "  (" + (ref.kind == fg::PinKind::Exec ? QString("execution") : (ref.type ? qs(ref.type->name) : QString("?"))) + ")";
+    QString type = ref.kind == fg::PinKind::Exec ? QString("execution") : (ref.type ? qs(ref.type->name) : QString("?"));
+    if (ref.isConst) type.prepend("const ");
+    if (ref.byRef) type.append('&');
+    QString t = qs(ref.pin) + "  (" + type + ")";
     if (ref.wildcard) t += "  [type resolved on connect]";
     if (!doc.isEmpty()) t += "\n" + doc;
     QString v;
