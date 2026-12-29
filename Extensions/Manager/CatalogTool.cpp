@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "Catalog.hpp"
+#include "Online.hpp"
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -25,6 +25,26 @@ std::span<const std::uint8_t> binary(const std::string& data) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 6 && std::string_view(argv[1]) == "audit") {
+            const fs::path candidate(argv[2]);
+            const auto key = read(argv[3], 32);
+            const auto catalog = Catalog::verify(read(candidate / "catalog.json", Catalog::maxBytes),
+                binary(read(candidate / "catalog.sig", 64)), binary(key));
+            if (std::string_view(argv[4]) == "--first") {
+                if (catalog.sequence() != 1) throw std::runtime_error("First catalog must have sequence 1.");
+            } else {
+                const fs::path previous(argv[4]);
+                catalog.checkPrevious(read(previous / "catalog.json", Catalog::maxBytes),
+                    binary(read(previous / "catalog.sig", 64)), binary(key));
+            }
+            if (std::string_view(argv[5]) == "--online")
+                auditAssets(catalog, fs::temp_directory_path(), fg::extensions::fetchHttps);
+            else
+                auditAssets(catalog, argv[5]);
+            std::cout << "Audited catalog " << catalog.sequence() << " (" << catalog.releases().size()
+                      << " packages).\n";
+            return 0;
+        }
         if (argc == 4 && std::string_view(argv[1]) == "prepare") {
             const fs::path recipe(argv[2]);
             const auto json = Catalog::prepare(read(recipe, Catalog::maxBytes), recipe.parent_path());
@@ -49,7 +69,8 @@ int main(int argc, char** argv) {
             return 0;
         }
         std::cerr << "Usage: fgext-catalog prepare recipe.json catalog.json\n"
-                     "       fgext-catalog verify catalog.json catalog.sig trusted-key.bin\n";
+                     "       fgext-catalog verify catalog.json catalog.sig trusted-key.bin\n"
+                     "       fgext-catalog audit candidate-dir trusted-key.bin <previous-dir|--first> <assets-dir|--online>\n";
         return 2;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

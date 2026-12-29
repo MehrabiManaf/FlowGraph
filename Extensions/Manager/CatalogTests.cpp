@@ -107,10 +107,12 @@ void online(const fs::path& dir, const fs::path& zip, const TestSigner& signer, 
     archive = bytes;
     archive.back() ^= 1;
     rejects([&] { client.installApproved(catalog, plan); }, "SHA-256");
+    rejects([&] { auditAssets(catalog, root, fetch); }, "SHA-256");
+    archive = bytes;
+    auditAssets(catalog, root, fetch);
     check(installed(root).empty(), "Rejected download was installed");
     for (const auto& file : fs::directory_iterator(root))
         check(!file.is_directory(), "Left a temporary download directory");
-    archive = bytes;
     const auto packages = client.installApproved(catalog, plan);
     check(packages.size() == 1 && installed(root).size() == 1, "Signed download failed");
     check(catalog.offers(packages, host, false).empty() && catalog.offers(packages, host, true).empty(),
@@ -156,6 +158,27 @@ int main(int argc, char** argv) {
         const auto catalog = Catalog::verify(text, signature, signer.key, 7);
         check(catalog.sequence() == 7 && catalog.releases().size() == 1, "Wrong catalog");
         const auto& item = catalog.releases().front();
+        auditAssets(catalog, dir);
+        recipe["releases"].items().front().set("sha256", item.sha256);
+        check(Catalog::prepare(recipe.dump(), dir) == text, "Pinned hash changed the catalog");
+        recipe["releases"].items().front().set("sha256", std::string(64, '0'));
+        rejects([&] { Catalog::prepare(recipe.dump(), dir); }, "recipe SHA-256");
+        rejects([&] { catalog.checkPrevious(text, signature, signer.key); }, "sequence must increase");
+        auto renewal = Json::parse(text);
+        renewal.set("sequence", 8);
+        const auto next = signer.verified(renewal);
+        next.checkPrevious(text, signature, signer.key);
+        rejects([&] { next.checkPrevious(text + " ", signature, signer.key); }, "signature");
+        auto old = Json::parse(text);
+        old.set("expires", 1);
+        const auto expired = old.dump();
+        next.checkPrevious(expired, signer.sign(expired), signer.key);
+        rejects([&] { signer.verified(old); }, "expired");
+        auto& replacement = renewal["releases"].items().front();
+        replacement.set("sha256", std::string(64, '0'));
+        rejects([&] { signer.verified(renewal).checkPrevious(text, signature, signer.key); }, "published build");
+        replacement["manifest"].set("version", "1.0.1");
+        rejects([&] { signer.verified(renewal).checkPrevious(text, signature, signer.key); }, "published asset");
         check(item.url == "https://github.com/Example/Signal/releases/download/v1.0.0/" + file &&
               item.license == "MIT" && item.bytes == fs::file_size(zip), "Wrong artifact");
         rejects([&] { Catalog::verify(text + " ", signature, signer.key); }, "signature");
@@ -204,6 +227,7 @@ int main(int argc, char** argv) {
         refuse("SHA-256");
         entry = original;
         entry["manifest"].set("publisher", "Different publisher");
+        rejects([&] { auditAssets(signer.verified(doc), dir); }, "manifest differs");
         refuse("manifest differs");
         const auto installedPackage = catalog.installApproved(0, zip, root);
         check(catalog.downloads(req, installed(root), host).empty(), "Downloading an installed version");

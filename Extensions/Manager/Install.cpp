@@ -123,6 +123,16 @@ struct Staging {
 
 ArchiveInfo inspectArchive(const fs::path& path) { return Reader(path).inspect(); }
 
+void auditArchive(const fs::path& path, const CatalogRelease& expected) {
+    if (!fs::is_regular_file(fs::symlink_status(path))) throw std::runtime_error("Expected a regular archive.");
+    Reader reader(path, &expected);
+    const auto info = reader.inspect(&expected.sha256);
+    if (info.manifest != expected.manifest) throw std::runtime_error("Archive manifest differs from the catalog.");
+    // Also decompress each payload and check its CRC before publication, without installing it.
+    for (mz_uint i = 0; i < reader.zip.m_total_files; ++i)
+        if (!mz_zip_validate_file(&reader.zip, i, 0)) throw std::runtime_error("Corrupt archive payload.");
+}
+
 static Package installChecked(const fs::path& path, const std::string& approved, const fs::path& root,
                               const CatalogRelease* expected) {
     Reader reader(path, expected);

@@ -8,6 +8,8 @@ namespace fg::extensions {
 using Chunk = std::function<void(std::string_view)>;
 using Fetch = std::function<void(const std::string&, std::stop_token, const Chunk&)>;
 void fetchHttps(const std::string& url, std::stop_token stop, const Chunk& write);
+// Publisher preflight. Without a transport, inspect the local release files.
+void auditAssets(const Catalog& catalog, const std::filesystem::path& directory, const Fetch& fetch = {});
 
 // A source is supplied by the application, never by a project or downloaded document.
 class CatalogClient {

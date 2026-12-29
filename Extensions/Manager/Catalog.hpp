@@ -18,6 +18,9 @@ public:
     static std::string prepare(const std::string& recipe, const std::filesystem::path& assetDirectory);
     static Catalog verify(const std::string& json, std::span<const std::uint8_t> signature,
                           std::span<const std::uint8_t> publicKey, std::int64_t minimumSequence = 0);
+    // Publishers may renew an expired catalog. Never return it to a consumer.
+    void checkPrevious(const std::string& json, std::span<const std::uint8_t> signature,
+                       std::span<const std::uint8_t> publicKey) const;
     std::int64_t sequence() const { return sequence_; }
     const std::vector<CatalogRelease>& releases() const { return releases_; }
     // New compatible extensions or newer versions, at most one entry per ID.

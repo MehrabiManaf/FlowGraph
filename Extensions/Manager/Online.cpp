@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Online.hpp"
+#include "Install.hpp"
 #include "FileIo.hpp"
 #include <FlowGraphExtensions/Store.hpp>
 #include <picosha2.h>
@@ -43,7 +44,44 @@ struct Downloads {
         fs::remove_all(path, ec);
     }
     fs::path file(std::size_t i) const { return path / (std::to_string(i) + ".fgext"); }
+    fs::path download(const CatalogRelease& release, std::size_t index, const Fetch& fetch, std::stop_token stop) const {
+        const auto target = file(index);
+        std::ofstream out(target, std::ios::binary);
+        if (!out) throw std::runtime_error("Cannot stage extension file.");
+        std::uint64_t remaining = release.bytes;
+        picosha2::hash256_one_by_one hash;
+        fetch(release.url, stop, [&](std::string_view part) {
+            active(stop);
+            if (part.size() > remaining) throw std::runtime_error("Download exceeds the expected size.");
+            remaining -= part.size();
+            hash.process(part.begin(), part.end());
+            if (!out.write(part.data(), static_cast<std::streamsize>(part.size())))
+                throw std::runtime_error("Cannot save extension download.");
+        });
+        out.close();
+        if (!out || remaining) throw std::runtime_error("Incomplete extension download.");
+        hash.finish();
+        if (picosha2::get_hash_hex_string(hash) != release.sha256)
+            throw std::runtime_error("Downloaded extension SHA-256 mismatch.");
+        return target;
+    }
 };
+}
+
+void auditAssets(const Catalog& catalog, const fs::path& directory, const Fetch& fetch) {
+    for (const auto& release : catalog.releases()) {
+        const auto name = release.url.substr(release.url.rfind('/') + 1);
+        try {
+            if (fetch) {
+                Downloads scratch(directory);
+                auditArchive(scratch.download(release, 0, fetch, {}), release);
+            } else {
+                auditArchive(directory / name, release);
+            }
+        } catch (const std::exception& error) {
+            throw std::runtime_error(name + ": " + error.what());
+        }
+    }
 }
 
 CatalogClient::CatalogClient(fs::path home, std::vector<std::uint8_t> key, Fetch fetch)
@@ -97,24 +135,7 @@ Packages CatalogClient::installApproved(const Catalog& catalog, const std::vecto
     // Finish and hash every transfer before publishing even the first dependency.
     for (const auto index : plan) {
         active(stop);
-        const auto& release = catalog.releases().at(index);
-        std::ofstream out(downloads.file(index), std::ios::binary);
-        if (!out) throw std::runtime_error("Cannot stage extension file.");
-        std::uint64_t remaining = release.bytes;
-        picosha2::hash256_one_by_one hash;
-        fetch_(release.url, stop, [&](std::string_view part) {
-            active(stop);
-            if (part.size() > remaining) throw std::runtime_error("Download exceeds the expected size.");
-            remaining -= part.size();
-            hash.process(part.begin(), part.end());
-            if (!out.write(part.data(), static_cast<std::streamsize>(part.size())))
-                throw std::runtime_error("Cannot save extension download.");
-        });
-        out.close();
-        if (!out || remaining) throw std::runtime_error("Incomplete extension download.");
-        hash.finish();
-        if (picosha2::get_hash_hex_string(hash) != release.sha256)
-            throw std::runtime_error("Downloaded extension SHA-256 mismatch.");
+        downloads.download(catalog.releases().at(index), index, fetch_, stop);
     }
     const auto lock = packageLease(state_, true);
     checkCurrent();

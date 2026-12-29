@@ -1,0 +1,85 @@
+# Copy to .github/workflows/catalog.yml in MehrabiManaf/FlowGraph-Extensions.
+# Commit the two signed files under candidate/. No signing secret is needed.
+name: Check signed catalog
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create a draft release after verification
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency: extension-catalog
+
+jobs:
+  audit:
+    if: github.repository == 'MehrabiManaf/FlowGraph-Extensions' && github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    outputs:
+      sequence: ${{ steps.check.outputs.sequence }}
+      digest: ${{ steps.check.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require a pinned FlowGraph revision
+        env:
+          REVISION: ${{ vars.FLOWGRAPH_COMMIT }}
+        run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v7
+        with:
+          repository: MehrabiManaf/FlowGraph
+          ref: ${{ vars.FLOWGRAPH_COMMIT }}
+          path: tools-src
+          persist-credentials: false
+      - name: Build the catalog checker without the editors
+        run: |
+          test -f tools-src/Extensions/Manager/catalog-key.bin
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libcurl4-openssl-dev
+          cmake -S tools-src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DFG_BUILD_CATALOG_TOOL=ON -DFG_BUILD_GLEDITOR=OFF -DFG_BUILD_FLOWGUI=OFF \
+            -DFG_BUILD_EDITOR=OFF -DFG_BUILD_TESTS=OFF -DFG_BUILD_PLUGINS=OFF \
+            -DFG_BUILD_EXAMPLES=OFF -DFG_INSTALL=OFF -DFG_SHARED=OFF
+          cmake --build build --target fgext-catalog
+      - name: Retrieve the previous public catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .id')
+          previous=--first
+          if [[ -n "$released" ]]; then
+            previous="$RUNNER_TEMP/previous"
+            gh release download --repo "$GITHUB_REPOSITORY" --dir "$previous" -p catalog.json -p catalog.sig
+          fi
+          echo "PREVIOUS=$previous" >> "$GITHUB_ENV"
+      - id: check
+        name: Verify signature, sequence and public package downloads
+        run: |
+          test ! -L candidate && test ! -L candidate/catalog.json && test ! -L candidate/catalog.sig || exit 1
+          build/bin/fgext-catalog audit candidate tools-src/Extensions/Manager/catalog-key.bin "$PREVIOUS" --online
+          sequence=$(python3 -c 'import json; print(json.load(open("candidate/catalog.json"))["sequence"])')
+          echo "sequence=$sequence" >> "$GITHUB_OUTPUT"
+          echo "digest=$(sha256sum candidate/catalog.json candidate/catalog.sig | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+  draft:
+    needs: audit
+    if: inputs.draft
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Stage the two verified files for human review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEQUENCE: ${{ needs.audit.outputs.sequence }}
+          DIGEST: ${{ needs.audit.outputs.digest }}
+        run: |
+          test "$(sha256sum candidate/catalog.json candidate/catalog.sig | sha256sum | cut -d' ' -f1)" = "$DIGEST"
+          gh release create "catalog-$SEQUENCE" candidate/catalog.json candidate/catalog.sig \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "Extension catalog $SEQUENCE" --notes "Signed FlowGraph extension catalog $SEQUENCE."

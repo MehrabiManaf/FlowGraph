@@ -49,6 +49,15 @@ using BuildKey = std::tuple<std::string, Version, std::string, std::string, std:
 BuildKey buildKey(const Manifest& m) {
     return {m.id, m.version, m.platform, m.architecture, m.pluginAbi};
 }
+
+void authenticate(const std::string& json, std::span<const std::uint8_t> signature,
+                  std::span<const std::uint8_t> publicKey) {
+    require(!json.empty() && json.size() <= Catalog::maxBytes, "invalid document size");
+    require(publicKey.size() == 32 && std::ranges::any_of(publicKey, [](auto b) { return b != 0; }),
+            "missing or invalid trusted public key");
+    require(signature.size() == 64 && crypto_ed25519_check(signature.data(), publicKey.data(),
+                reinterpret_cast<const std::uint8_t*>(json.data()), json.size()) == 0, "invalid signature");
+}
 } // namespace
 
 std::string Catalog::prepare(const std::string& recipe, const std::filesystem::path& assetDirectory) {
@@ -58,20 +67,22 @@ std::string Catalog::prepare(const std::string& recipe, const std::filesystem::p
     require(releases.isArray() && releases.size() <= 4096, "invalid releases array");
     std::size_t entryBytes = 0;
     for (auto& entry : releases.items()) {
-        fields(entry, {"repository", "tag", "asset", "license", "notes"});
+        fields(entry, {"repository", "tag", "asset", "license", "notes", "sha256"});
         releaseUrl(entry);
         const auto path = assetDirectory / entry["asset"].asString();
         require(!std::filesystem::is_symlink(path), "expected archive file");
         const auto info = inspectArchive(path);
-        entry.set("bytes", info.archiveBytes);
+        require(!entry.has("sha256") || entry["sha256"].asString() == info.sha256,
+                "recipe SHA-256 mismatch for " + path.filename().string());
         entry.set("sha256", info.sha256);
+        entry.set("bytes", info.archiveBytes);
         entry.set("manifest", Json::parse(info.manifestJson));
         entryBytes += entry.dump(0).size();
         require(entryBytes <= maxBytes, "generated catalog too large");
     }
     auto json = root.dump(0);
     require(json.size() <= maxBytes, "generated catalog too large");
-    parse(json, 0);
+    parse(json, 0).checkExpiry();
     return json;
 }
 
@@ -82,14 +93,31 @@ void Catalog::checkExpiry() const {
 
 Catalog Catalog::verify(const std::string& json, std::span<const std::uint8_t> signature,
                         std::span<const std::uint8_t> publicKey, std::int64_t minimumSequence) {
-    require(!json.empty() && json.size() <= maxBytes, "invalid document size");
-    require(publicKey.size() == 32 && std::ranges::any_of(publicKey, [](auto b) { return b != 0; }),
-            "missing or invalid trusted public key");
-    require(signature.size() == 64 && crypto_ed25519_check(signature.data(), publicKey.data(),
-                reinterpret_cast<const std::uint8_t*>(json.data()), json.size()) == 0, "invalid signature");
+    authenticate(json, signature, publicKey);
     auto result = parse(json, minimumSequence);
+    result.checkExpiry();
     result.digest_ = picosha2::hash256_hex_string(json);
     return result;
+}
+
+void Catalog::checkPrevious(const std::string& json, std::span<const std::uint8_t> signature,
+                            std::span<const std::uint8_t> publicKey) const {
+    authenticate(json, signature, publicKey);
+    const auto previous = parse(json, 0);
+    require(sequence_ > previous.sequence_, "sequence must increase");
+    std::map<BuildKey, std::string> builds;
+    std::map<std::string, std::string> assets;
+    for (const auto& release : previous.releases_) {
+        builds.emplace(buildKey(release.manifest), release.sha256);
+        assets.emplace(release.url, release.sha256);
+    }
+    for (const auto& release : releases_) {
+        const auto build = builds.find(buildKey(release.manifest));
+        require(build == builds.end() || build->second == release.sha256,
+                "published build changed for " + release.manifest.id + " (bump the extension version)");
+        const auto asset = assets.find(release.url);
+        require(asset == assets.end() || asset->second == release.sha256, "published asset changed: " + release.url);
+    }
 }
 
 Catalog Catalog::parse(const std::string& json, std::int64_t minimumSequence) {
@@ -100,7 +128,6 @@ Catalog Catalog::parse(const std::string& json, std::int64_t minimumSequence) {
     result.sequence_ = positive(root, "sequence");
     require(result.sequence_ >= minimumSequence, "older than the last accepted catalog");
     result.expires_ = positive(root, "expires");
-    result.checkExpiry();
     const auto& releases = root["releases"];
     require(releases.isArray() && releases.size() <= 4096, "invalid releases array");
     std::set<BuildKey> builds;
