@@ -142,6 +142,17 @@ int main(int argc, char** argv) {
     try {
         check(argc == 2, "Expected Signal package directory");
         // Opt in manually. The automated suite never contacts the network.
+        if (std::string_view(argv[1]) == "--official-smoke") {
+            const auto client = CatalogClient::official();
+            const auto catalog = client.refresh();
+            const auto host = Host::current();
+            const auto local = installed(extensionHome());
+            std::cout << "Verified official catalog " << catalog.sequence()
+                      << ", releases: " << catalog.releases().size()
+                      << ", Discover: " << catalog.offers(local, host, false).size()
+                      << ", Updates: " << catalog.offers(local, host, true).size() << '\n';
+            return 0;
+        }
         if (std::string_view(argv[1]) == "--https-smoke") {
             std::size_t bytes = 0;
             fetchHttps("https://github.com/", {}, [&](std::string_view chunk) { bytes += chunk.size(); });

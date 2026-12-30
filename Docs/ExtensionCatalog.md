@@ -1,10 +1,10 @@
 # Signed extension catalog
 
-Milestone 5 includes publishing metadata, verification, download planning and HTTPS installation in [FlowStudio](ExtensionManager.md). The public catalog and production signing key have not been published. Builds without a pinned key keep offline installation and do not attempt network access.
+[FlowStudio](ExtensionManager.md) reads the [official signed catalog](https://github.com/MehrabiManaf/FlowGraph-Extensions/releases/latest). [Sequence 1](https://github.com/MehrabiManaf/FlowGraph-Extensions/releases/tag/catalog-1) launched with no optional downloads. FileSystem and Graphics ship with the applications. Builds without a pinned key keep offline installation and do not attempt network access.
 
 ## Configure a distribution
 
-The default build uses `Extensions/Manager/catalog-key.bin` when present. The official key has yet to be provisioned. A distributor can explicitly supply `-DFG_CATALOG_PUBLIC_KEY=/absolute/path/to/trusted-key.bin` when configuring FlowStudio. The build embeds the 32 raw public key bytes. A project cannot substitute another key or server. Only configure a key you independently trust for the official source.
+The default build embeds the 32 raw public key bytes from `Extensions/Manager/catalog-key.bin`. The SHA-256 fingerprint of the launch key is `70d39289241d7ce99af9d91c0953e7dba6bb30ec96c0d2ba2f73500e3504d94e`. A distributor can explicitly supply `-DFG_CATALOG_PUBLIC_KEY=/absolute/path/to/trusted-key.bin` when configuring FlowStudio. A project cannot substitute another key or server. Only configure a key you independently trust for the official source.
 
 Studio requests `catalog.sig` and `catalog.json` from the latest GitHub Release of `MehrabiManaf/FlowGraph-Extensions`. Publish both assets together after the package releases are available. Use a higher sequence for every content change, including expiry changes. Studio records the highest accepted sequence and digest per key in the extension store. An older catalog or different content under an accepted sequence is rejected. A refresh failure leaves installed versions unchanged.
 
@@ -29,6 +29,8 @@ cmake --build build/catalog --target fgext-catalog fgext-sign
 ```
 
 ## Prepare the first official catalog locally
+
+These steps document the one-time launch. For subsequent releases, [prepare a catalog with packages](#prepare-a-catalog-with-packages) using the next sequence and reuse the original signing key.
 
 The initial catalog lists zero downloads. FileSystem and Graphics ship with the application. Signal and Temperature are SDK examples. Add the first independent extension in a later sequence when its assets are ready.
 
@@ -164,3 +166,5 @@ The audit verifies the signatures before using the asset URLs. An expired previo
 - After user approval, `Catalog::installApproved` checks freshness, byte count, digest and manifest against the selected catalog entry. It reuses the offline installer's archive validation, staging directory and atomic publication per package.
 
 The automated tests inject a local transport and exercise valid and invalid signed downloads without contacting GitHub. To check the HTTPS transport separately, run `ExtensionCatalogTests --https-smoke`. This reads the public GitHub homepage and does not install packages.
+
+Run `ExtensionCatalogTests --official-smoke` to fetch the latest signed catalog through the same client as FlowStudio and count Discover and Updates offers. It records the accepted sequence and digest. Set `FLOW_EXTENSION_HOME` to an absolute temporary directory to isolate the test from your normal store.

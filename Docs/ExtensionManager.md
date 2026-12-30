@@ -4,7 +4,7 @@ This feature is available in development builds after 0.8.0. FileSystem and Grap
 
 ## Browse and update
 
-Open **File → Extensions** in a script or form. **Installed** and **Project** work offline. **Discover** and **Updates** require a build configured with a [trusted catalog key](ExtensionCatalog.md). The public service has not launched yet.
+Open **File → Extensions** in a script or form. **Installed** and **Project** work offline. **Discover** and **Updates** use the [official signed catalog](ExtensionCatalog.md). The first catalog has no optional packages, so both lists are initially empty. FileSystem and Graphics appear under **Installed**.
 
 - **Installed** lists local versions. Choose a version here to add, switch or remove a project requirement.
 - **Project** lists manually added extensions, providers inferred from the project and their indirect dependencies. Select a row to see the version range, recorded version and resolution problems. **Show in Installed** takes you to the corresponding local build. Checking project dependencies does not contact the catalog.
