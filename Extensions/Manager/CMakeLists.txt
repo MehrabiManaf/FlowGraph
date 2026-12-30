@@ -45,9 +45,10 @@ else()
     target_link_libraries(FlowGraphExtensionManager PRIVATE CURL::libcurl)
 endif()
 set(FG_CATALOG_PUBLIC_KEY "" CACHE FILEPATH "Trusted 32-byte Ed25519 public key for the official extension catalog")
-set(official_key "${CMAKE_CURRENT_SOURCE_DIR}/catalog-key.bin")
-if(NOT FG_CATALOG_PUBLIC_KEY AND EXISTS "${official_key}")
-    set(FG_CATALOG_PUBLIC_KEY "${official_key}")
+if(NOT FG_CATALOG_PUBLIC_KEY)
+    # Notice the first import and removal on a branch switch in existing build trees.
+    file(GLOB FG_CATALOG_PUBLIC_KEY CONFIGURE_DEPENDS LIST_DIRECTORIES false
+        "${CMAKE_CURRENT_SOURCE_DIR}/catalog-key.bin")
 endif()
 set(catalog_key "")
 if(FG_CATALOG_PUBLIC_KEY)

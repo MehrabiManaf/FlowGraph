@@ -10,6 +10,8 @@ using fg::extensions::Catalog;
 using namespace catalogtool;
 
 namespace {
+const fs::path officialKey = "Extensions/Manager/catalog-key.bin";
+
 void prepare(const fs::path& recipe, const fs::path& output) {
     const auto json = Catalog::prepare(read(recipe, Catalog::maxBytes), recipe.parent_path());
     writeNew(output, json);
@@ -34,6 +36,35 @@ std::string git(const std::string& command) {
 #endif
     if (status || failed || n == sizeof(result)) throw std::runtime_error("Cannot read the committed FlowGraph revision or public key.");
     return {result, n};
+}
+
+struct SignedPair {
+    std::string json, sig;
+};
+
+bool matches(const std::string& data, std::string expected) {
+    for (auto& c : expected) if (c >= 'A' && c <= 'F') c += 'a' - 'A';
+    return digest(data) == expected;
+}
+
+SignedPair readFirst(const fs::path& root, const std::string& key, const std::string* reviewed = nullptr) {
+    SignedPair pair{read(root / "catalog.json", Catalog::maxBytes), read(root / "catalog.sig", 64)};
+    if (reviewed && !matches(pair.json, *reviewed)) throw std::runtime_error("Catalog differs from the reviewed SHA-256.");
+    const auto catalog = Catalog::verify(pair.json, binary(pair.sig), binary(key));
+    if (catalog.sequence() != 1) throw std::runtime_error("First catalog must have sequence 1.");
+    auditAssets(catalog, root);
+    return pair;
+}
+
+// The two expected hashes come from separate reviews, never from the transfer directory.
+void importFirstKey(const fs::path& root, const std::string& fingerprint, const std::string& reviewed) {
+    if (fs::exists(officialKey)) throw std::runtime_error("A public key is already pinned.");
+    const auto key = read(root / "catalog-key.bin", 32);
+    if (!matches(key, fingerprint)) throw std::runtime_error("Public key differs from the offline fingerprint.");
+    readFirst(root, key, &reviewed);
+    writeNew(officialKey, key);
+    std::cout << "Verified first catalog. Review and commit " << officialKey
+              << " before staging.\nPublic key SHA-256: " << fingerprint << "\nCatalog SHA-256: " << reviewed << '\n';
 }
 
 void firstCatalog(bool stage, const fs::path& root, const fs::path& checkout) {
@@ -72,17 +103,13 @@ void firstCatalog(bool stage, const fs::path& root, const fs::path& checkout) {
     }
     if (fs::exists(repo / "candidate")) throw std::runtime_error("Candidate already staged.");
     if (workflow != read(destination, 128 * 1024)) throw std::runtime_error("Publication workflow changed.");
-    const auto key = read("Extensions/Manager/catalog-key.bin", 32);
+    const auto key = read(officialKey, 32);
     auto revision = git("git rev-parse --verify HEAD");
     while (!revision.empty() && (revision.back() == '\r' || revision.back() == '\n')) revision.pop_back();
     if (revision.size() != 40 || revision.find_first_not_of("0123456789abcdef") != std::string::npos ||
         git("git cat-file blob " + revision + ":Extensions/Manager/catalog-key.bin") != key)
         throw std::runtime_error("Public key differs from the committed key.");
-    const auto json = read(root / "catalog.json", Catalog::maxBytes);
-    const auto sig = read(root / "catalog.sig", 64);
-    const auto catalog = Catalog::verify(json, binary(sig), binary(key));
-    if (catalog.sequence() != 1) throw std::runtime_error("First catalog must have sequence 1.");
-    auditAssets(catalog, root);
+    const auto [json, sig] = readFirst(root, key);
     const auto pending = root / "verified-pair";
     if (!fs::create_directory(pending)) throw std::runtime_error("Review the previous staging attempt.");
     writeNew(pending / "catalog.json", json);
@@ -95,6 +122,10 @@ void firstCatalog(bool stage, const fs::path& root, const fs::path& checkout) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 5 && std::string_view(argv[1]) == "first-import") {
+            importFirstKey(argv[2], argv[3], argv[4]);
+            return 0;
+        }
         if ((argc == 3 || argc == 4) && (std::string_view(argv[1]) == "first-prepare" || std::string_view(argv[1]) == "first-stage")) {
             firstCatalog(std::string_view(argv[1]) == "first-stage", argv[2], argc == 4 ? argv[3] : "");
             return 0;
@@ -125,8 +156,10 @@ int main(int argc, char** argv) {
         }
         if (argc == 5 && std::string_view(argv[1]) == "verify") {
             const auto signature = read(argv[3], 64);
-            const auto key = read(argv[4], 32);
-            const auto catalog = Catalog::verify(read(argv[2], Catalog::maxBytes), binary(signature), binary(key));
+            const auto json = read(argv[2], Catalog::maxBytes);
+            const auto catalog = std::string_view(argv[4]) == "--embedded"
+                ? Catalog::verify(json, binary(signature), fg::extensions::CatalogClient::officialKey())
+                : Catalog::verify(json, binary(signature), binary(read(argv[4], 32)));
             std::cout << "Verified catalog " << catalog.sequence() << '\n';
             for (const auto& entry : catalog.releases()) {
                 const auto& m = entry.manifest;
@@ -137,8 +170,9 @@ int main(int argc, char** argv) {
         }
         std::cerr << "Usage: fgext-catalog prepare recipe.json catalog.json\n"
                      "       fgext-catalog first-prepare <new-directory> [catalog-checkout]\n"
+                     "       fgext-catalog first-import <working-directory> <public-key-sha256> <catalog-sha256>\n"
                      "       fgext-catalog first-stage <working-directory> [catalog-checkout]\n"
-                     "       fgext-catalog verify catalog.json catalog.sig trusted-key.bin\n"
+                     "       fgext-catalog verify catalog.json catalog.sig <trusted-key.bin|--embedded>\n"
                      "       fgext-catalog audit candidate-dir trusted-key.bin <previous-dir|--first> <assets-dir|--online>\n";
         return 2;
     } catch (const std::exception& error) {

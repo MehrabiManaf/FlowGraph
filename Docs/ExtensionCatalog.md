@@ -40,13 +40,34 @@ build/catalog/bin/fgext-catalog first-prepare build/catalog-sequence-1 ../FlowGr
 
 The tool creates the workflow, README, Git attributes and ignore rules in the empty checkout. It writes the recipe and unsigned `catalog.json` outside that checkout. Omitting the last argument creates a standalone template under the working directory. Review the printed digest and expiry. The default lifetime is 90 days from preparation. If the launch is delayed, update the recipe and prepare fresh bytes before signing.
 
-Follow the signing instructions below. Place the detached signature at `build/catalog-sequence-1/catalog.sig` beside the exact reviewed JSON. From a reviewed FlowGraph commit containing the official public key, run the second command using the same paths.
+### Check the offline handoff
+
+Keep the original `catalog.json` and its recorded SHA-256 on the review machine. After [signing offline](#sign-offline), copy only `catalog-key.bin` and `catalog.sig` into `build/catalog-sequence-1/`. Obtain the public key fingerprint independently from the offline terminal. Do not take the expected hashes from files on the transfer medium.
+
+Run the following command from the FlowGraph checkout. Replace the two placeholders with the 64 hexadecimal digits of each SHA-256, public key first.
+
+```sh
+build/catalog/bin/fgext-catalog first-import build/catalog-sequence-1 PUBLIC_KEY_SHA256 CATALOG_SHA256
+```
+
+The checker compares both hashes, verifies the signature and expiry, requires sequence 1 and checks any referenced archives. Only then does it create `Extensions/Manager/catalog-key.bin`. It refuses to replace an existing key. This step makes the key available to subsequent builds. It does not commit, stage a candidate or contact GitHub.
+
+Rebuild the checker and verify the signed catalog against the key compiled into the extension manager. Use the same CMake configuration as FlowStudio for this check. An explicit `FG_CATALOG_PUBLIC_KEY` overrides the default key. The verification runs locally without modifying the extension store.
+
+```sh
+cmake --build build/catalog --target fgext-catalog
+build/catalog/bin/fgext-catalog verify build/catalog-sequence-1/catalog.json build/catalog-sequence-1/catalog.sig --embedded
+```
+
+### Stage a reviewed candidate
+
+Review and commit the public key in FlowGraph. Then run the following command from that commit.
 
 ```sh
 build/catalog/bin/fgext-catalog first-stage build/catalog-sequence-1 ../FlowGraph-Extensions
 ```
 
-The tool checks the public key against the committed bytes and the workflow against the template. It audits a copy of the signed pair with `--first`, then moves only those two files into a new `candidate/` directory. It prints the key fingerprint and the revision for `FLOWGRAPH_COMMIT`. Both commands operate locally without committing or publishing. Review all files before any public push.
+The tool checks the public key against the committed bytes and the workflow against the template. It verifies the signed pair and local packages again, then places only the two signed catalog files in a new `candidate/` directory. It prints the key fingerprint and the revision for `FLOWGRAPH_COMMIT`. Review all files before any public push.
 
 ## Prepare a catalog with packages
 

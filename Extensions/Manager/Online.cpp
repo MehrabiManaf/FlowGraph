@@ -91,7 +91,11 @@ CatalogClient::CatalogClient(fs::path home, std::vector<std::uint8_t> key, Fetch
 }
 
 CatalogClient CatalogClient::official() {
-    return {extensionHome(), {FG_CATALOG_KEY_BYTES}};
+    return {extensionHome(), officialKey()};
+}
+
+std::vector<std::uint8_t> CatalogClient::officialKey() {
+    return {FG_CATALOG_KEY_BYTES};
 }
 
 Catalog CatalogClient::refresh(std::stop_token stop) const {
