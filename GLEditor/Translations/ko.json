@@ -1747,6 +1747,7 @@
     "Text color": ["Text color", "텍스트 색상"],
     "Font size": ["Font size", "글꼴 크기"],
     "Text alignment": ["Text alignment", "텍스트 정렬"],
+    "Elide text": ["Elide text", "텍스트 줄임표 표시"],
     "Wrap text": ["Wrap text", "텍스트 줄 바꿈"],
     "Tooltip": ["Tooltip", "도구 설명"],
     "Enabled": ["Enabled", "활성화"],

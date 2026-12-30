@@ -34,7 +34,6 @@
     "node:filesystem.file.readbytes": ["Read Bytes", "Ler bytes"],
     "node:filesystem.file.readbytes#doc": ["Reads up to Count bytes (Count -1: all the rest) from where reading is, as they are: for files that are not text (images, archives, binary formats). Fewer at the end of the file, none after it (Is At End says when). A big read is done in the background (Stop stops it). The script waits for it; the application does not. Failed, and the reason in Error, when it cannot be done.", "Lê até Quantidade bytes (Quantidade -1: todo o resto) a partir de onde a leitura está, como são: para arquivos que não são texto (imagens, arquivos compactados, formatos binários). Menos no fim do arquivo, nenhum depois (Está no fim diz quando). Uma leitura grande é feita em segundo plano (Parar a interrompe). O script espera por isso; a aplicação não. Se não for possível: Falha, com o motivo em Erro."],
     "pin:filesystem.file.readbytes/Target#doc": ["The file Open File opened", "O arquivo que Abrir arquivo abriu"],
-    "pin:filesystem.file.readbytes/Count": ["Count", "Quantidade"],
     "pin:filesystem.file.readbytes/Count#doc": ["How many bytes at most; -1: all the rest", "Quantos bytes no máximo; -1: todo o resto"],
     "pin:filesystem.file.readbytes/Failed#doc": ["When it could not be done: Error says why", "Quando não foi possível: Erro diz por quê"],
     "pin:filesystem.file.readbytes/Bytes#doc": ["The bytes (fewer at the end of the file; empty when it failed)", "Os bytes (menos no fim do arquivo; vazios quando falhou)"],

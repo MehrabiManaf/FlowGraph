@@ -4,10 +4,10 @@
 #include <FlowGraph/Script.hpp>
 #include <FlowGraph/Vm.hpp>
 
-#include "Utf8.hpp"
+#include "BuiltinNodes.hpp"
+#include "AdvancedPins.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <random>
 
@@ -16,24 +16,8 @@ namespace fg {
 namespace {
 
 // ------------------------------------------------------------------ helpers
-NodeDef flowNode(std::string id, std::string title, std::string category) {
-    NodeDef d;
-    d.id = std::move(id);
-    d.title = std::move(title);
-    d.category = std::move(category);
-    d.style = NodeStyle::Flow;
-    return d;
-}
-
-NodeDef pureNode(std::string id, std::string title, std::string category) {
-    NodeDef d;
-    d.id = std::move(id);
-    d.title = std::move(title);
-    d.category = std::move(category);
-    d.pure = true;
-    d.style = NodeStyle::Pure;
-    return d;
-}
+using builtins::flowNode;
+using builtins::pureNode;
 
 NodeDef execNode(std::string id, std::string title, std::string category) {
     NodeDef d;
@@ -708,156 +692,6 @@ void registerMath(Registry& r) {
     r.addFunction("Math.Float To Int", [](double x) { return static_cast<int64_t>(x); }, {"Value"}).makePure().withKeywords("truncate");
 }
 
-// ------------------------------------------------------------------ strings
-void registerStrings(Registry& r) {
-    r.addFunction("String.Concat", [](const std::string& a, const std::string& b) { return a + b; }, {"A", "B"}).makePure().withKeywords("append join +");
-    // Positions and lengths count characters (Unicode code points), not bytes: a character is a string of length 1 in every language.
-    r.addFunction("String.Length", [](const std::string& s) { return static_cast<int64_t>(utf8::length(s)); }, {"String"}).makePure()
-        .withKeywords("size count characters").withDoc("The number of characters (\"سلام\" has 4). Byte Length gives the size in bytes.");
-    r.addFunction("String.Byte Length", [](const std::string& s) { return static_cast<int64_t>(s.size()); }, {"String"}).makePure()
-        .withKeywords("size bytes utf-8 encoding").withDoc("The size of the text in bytes, encoded as UTF-8 (\"سلام\" takes 8).");
-    r.addFunction("String.Character At", [](const std::string& s, int64_t index) {
-        if (index < 0) return std::string();
-        const size_t from = utf8::offset(s, static_cast<size_t>(index));
-        return from < s.size() ? s.substr(from, utf8::next(s, from) - from) : std::string();
-    }, {"String", "Index"}).makePure().withResultName("Character").withKeywords("char letter index get")
-        .withDoc("The character at Index (from 0), as a string of length 1; empty when there is none. To go through every character, "
-                 "For Each Character or To Characters is faster than Character At in a loop (each call counts from the start).");
-    r.addFunction("String.To Characters", [](const std::string& s) {
-        std::vector<std::string> out;
-        for (size_t i = 0; i < s.size();) {
-            const size_t end = utf8::next(s, i);
-            out.push_back(s.substr(i, end - i));
-            i = end;
-        }
-        return out;
-    }, {"String"}).makePure().withResultName("Characters").withKeywords("chars letters split explode array")
-        .withDoc("The characters of the string, each one a string of length 1.");
-    r.addFunction("String.To Upper", [](std::string s) { for (auto& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); return s; }, {"String"}).makePure();
-    r.addFunction("String.To Lower", [](std::string s) { for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; }, {"String"}).makePure();
-    r.addFunction("String.Contains", [](const std::string& s, const std::string& sub) { return s.find(sub) != std::string::npos; }, {"String", "Substring"}).makePure();
-    r.addFunction("String.Substring", [](const std::string& s, int64_t start, int64_t len) {
-        if (start < 0) start = 0;
-        const size_t from = utf8::offset(s, static_cast<size_t>(start));
-        if (from >= s.size()) return std::string();
-        if (len < 0) return s.substr(from);
-        const size_t to = from + utf8::offset(std::string_view(s).substr(from), static_cast<size_t>(len));
-        return s.substr(from, to - from);
-    }, {"String", "Start", "Length"}).makePure().withDefault(2, Value(-1))
-        .withDoc("Length characters from character Start (from 0); Length -1: to the end.");
-    r.addFunction("String.Replace", [](std::string s, const std::string& from, const std::string& to) {
-        if (from.empty()) return s;
-        size_t p = 0;
-        while ((p = s.find(from, p)) != std::string::npos) { s.replace(p, from.size(), to); p += to.size(); }
-        return s;
-    }, {"String", "From", "To"}).makePure();
-    r.addFunction("String.Split", [](const std::string& s, const std::string& sep) {
-        std::vector<std::string> out;
-        if (sep.empty()) { out.push_back(s); return out; }
-        size_t p = 0, q;
-        while ((q = s.find(sep, p)) != std::string::npos) { out.push_back(s.substr(p, q - p)); p = q + sep.size(); }
-        out.push_back(s.substr(p));
-        return out;
-    }, {"String", "Separator"}).makePure();
-    r.addFunction("String.Join", [](const std::vector<std::string>& v, const std::string& sep) {
-        std::string out;
-        for (size_t i = 0; i < v.size(); ++i) { if (i) out += sep; out += v[i]; }
-        return out;
-    }, {"Strings", "Separator"}).makePure();
-    r.addFunction("String.To String", [](const Value& v) { return v.toString(); }, {"Value"}).makePure().withKeywords("convert format");
-    r.addFunction("String.Parse Int", [](const std::string& s) { try { return static_cast<int64_t>(std::stoll(s)); } catch (...) { return int64_t(0); } }, {"String"}).makePure();
-    r.addFunction("String.Parse Float", [](const std::string& s) { try { return std::stod(s); } catch (...) { return 0.0; } }, {"String"}).makePure();
-    r.addFunction("String.Trim", [](const std::string& s) {
-        auto space = [](char ch) { return std::isspace(static_cast<unsigned char>(ch)) != 0; };
-        size_t b = 0, e = s.size();
-        while (b < e && space(s[b])) ++b;
-        while (e > b && space(s[e - 1])) --e;
-        return s.substr(b, e - b);
-    }, {"String"}).makePure().withKeywords("strip whitespace");
-    r.addFunction("String.Starts With", [](const std::string& s, const std::string& p) { return s.size() >= p.size() && s.compare(0, p.size(), p) == 0; },
-                  {"String", "Prefix"}).makePure().withKeywords("begins prefix");
-    r.addFunction("String.Ends With", [](const std::string& s, const std::string& p) { return s.size() >= p.size() && s.compare(s.size() - p.size(), p.size(), p) == 0; },
-                  {"String", "Suffix"}).makePure().withKeywords("suffix");
-    r.addFunction("String.Find", [](const std::string& s, const std::string& sub, int64_t start) {
-        if (start < 0) start = 0;
-        // Start and the result are character positions; the search itself runs on the bytes (a UTF-8 match always starts a character)
-        const size_t from = utf8::offset(s, static_cast<size_t>(start));
-        if (from == s.size() && static_cast<size_t>(start) > utf8::length(s)) return int64_t(-1);
-        const size_t p = s.find(sub, from);
-        return p == std::string::npos ? int64_t(-1) : static_cast<int64_t>(static_cast<size_t>(start) + utf8::index(std::string_view(s).substr(from), p - from));
-    }, {"String", "Substring", "Start"}).makePure().withKeywords("index of search position").withResultName("Index")
-        .withDoc("Position (in characters) of the first Substring at or after character Start, -1 when there is none.");
-    r.addFunction("String.Is Empty", [](const std::string& s) { return s.empty(); }, {"String"}).makePure();
-    {
-        NodeDef d = flowNode("string.foreachchar", "For Each Character", "String");
-        d.keywords = "loop characters letters chars iterate text";
-        d.doc = "Runs the loop body for every character of the string, from the first to the last; Index is its position (from 0). The "
-                "string is read when the loop starts. Goes through the text once: faster than Character At in a loop.";
-        d.breakPin = 0;                                    // Break continues with "Completed"
-        d.pins = {execIn(), dataIn("String", "string", Value("")), execOut("Completed"), execOut("Loop Body"),
-                  dataOut("Character", "string"), dataOut("Index", "int")};
-        // native(): the string and where the loop is in it (a byte offset, so each step costs one character, not a count from the start)
-        struct Walk {
-            Value text;
-            size_t offset = 0;
-            int64_t index = 0;
-        };
-        d.run = [](NodeCtx& c) {
-            std::shared_ptr<Walk> w;
-            if (c.resumed()) w = std::static_pointer_cast<Walk>(c.native());
-            else {
-                w = std::make_shared<Walk>();
-                w->text = c.in(0).isString() ? c.in(0) : Value(c.inString(0));
-            }
-            const std::string& s = w->text.str();
-            if (w->offset >= s.size()) { c.next(0); return; }
-            const size_t end = utf8::next(s, w->offset);
-            c.out(0, Value(s.substr(w->offset, end - w->offset)));
-            c.out(1, Value(w->index));
-            w->offset = end;
-            ++w->index;
-            c.native() = w;
-            c.call(1);
-        };
-        r.addNode(std::move(d));
-    }
-    {
-        // Format: "Hello {Name}, you are {Age}" - the user adds an input per placeholder (Details > Inputs); {{ and }} are literal braces.
-        NodeDef d = pureNode("string.format", "Format", "String");
-        d.keywords = "format template interpolate placeholder string";
-        d.doc = "Replaces every {Name} of Format with the value of the input Name (add the inputs in Details). {{ and }} stand for { and }.";
-        d.customInputs = true;
-        d.pins = {dataIn("Format", "string", Value("Hello {Name}")), dataOut("Result", "string")};
-        d.run = [](NodeCtx& c) {
-            const CompiledNode& n = c.node();
-            const std::string fmt = c.inString(0);
-            std::string out;
-            out.reserve(fmt.size());
-            for (size_t i = 0; i < fmt.size(); ++i) {
-                const char ch = fmt[i];
-                if ((ch == '{' || ch == '}') && i + 1 < fmt.size() && fmt[i + 1] == ch) { out += ch; ++i; continue; }
-                if (ch == '{') {
-                    const size_t close = fmt.find('}', i + 1);
-                    if (close != std::string::npos) {
-                        const std::string name = fmt.substr(i + 1, close - i - 1);
-                        bool found = false;
-                        for (size_t k = 1; k < n.dataIn.size() && !found; ++k) {
-                            const CompiledPin& p = n.pins[static_cast<size_t>(n.dataIn[k])];
-                            if (p.name != name) continue;
-                            out += c.registry().toString(c.in(k), p.type);
-                            found = true;
-                        }
-                        if (found) { i = close; continue; }
-                    }
-                }
-                out += ch;                  // unknown placeholders stay as they are
-            }
-            c.out(0, Value(std::move(out)));
-        };
-        r.addNode(std::move(d));
-    }
-}
-
 // ------------------------------------------------------------------ containers
 // The first data input of an Array / Map node is the container: a node that modifies it changes the one it is connected to (containers
 // are references inside a graph), every other node only reads it. Neither copies it.
@@ -1027,6 +861,7 @@ void registerContainers(Registry& r) {
 
 } // namespace
 
+void registerStrings(Registry& reg);       // BuiltinsString.cpp
 void registerTimeNodes(Registry& reg);     // BuiltinsTime.cpp
 void registerBytesNodes(Registry& reg);    // BuiltinsBytes.cpp
 void registerGraphicsTypes(Registry& reg);  // Drawing.cpp
@@ -1043,6 +878,15 @@ void registerBuiltins(Registry& reg) {
     registerBytesNodes(reg);
     registerGraphicsTypes(reg);
     registerStructNodes(reg);
+    for (const char* name : {"Contains", "Split", "Starts With", "Ends With", "Compare", "Find Last",
+                             "Find All", "Count Occurrences", "Remove Prefix", "Remove Suffix"})
+        advancedInputs(reg, std::string("fn:String.") + name, {"Ignore Case"});
+    advancedInputs(reg, "string.splitonce", {"Ignore Case"});
+    advancedInputs(reg, "fn:String.Replace", {"Ignore Case", "Limit"});
+    advancedInputs(reg, "fn:String.Find", {"Start", "Ignore Case"});
+    advancedInputs(reg, "fn:String.Pad Left", {"Character"});
+    advancedInputs(reg, "fn:String.Pad Right", {"Character"});
+    advancedInputs(reg, "fn:String.Format Int", {"Base"});
     reg.endSource();
 }
 

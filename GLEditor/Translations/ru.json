@@ -1747,6 +1747,7 @@
     "Text color": ["Text color", "Цвет текста"],
     "Font size": ["Font size", "Размер шрифта"],
     "Text alignment": ["Text alignment", "Выравнивание текста"],
+    "Elide text": ["Elide text", "Сократить текст с многоточием"],
     "Wrap text": ["Wrap text", "Перенос текста"],
     "Tooltip": ["Tooltip", "Всплывающая подсказка"],
     "Enabled": ["Enabled", "Включено"],

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Abdolmanaf Mehrabi Sisakht
 // SPDX-License-Identifier: MIT
 #include <FlowGraph/Encoding.hpp>
+#include "Utf8.hpp"
 
 #include <cstdint>
 
@@ -11,46 +12,12 @@ std::string bytesToText(std::string_view b, bool* valid) {
     std::string out;
     out.reserve(b.size());
     bool ok = true;
-    const size_t n = b.size();
-    size_t i = 0;
-    while (i < n) {
-        const unsigned c = static_cast<unsigned char>(b[i]);
-        if (c < 0x80) {
-            out += static_cast<char>(c);
-            ++i;
-            continue;
-        }
-        size_t len = 0;
-        if (c >= 0xC2 && c <= 0xDF) len = 2;
-        else if (c >= 0xE0 && c <= 0xEF) len = 3;
-        else if (c >= 0xF0 && c <= 0xF4) len = 4;
-        if (len == 0) {                                          // a continuation byte or a byte UTF-8 never uses
+    for (size_t i = 0; i < b.size();) {
+        const size_t start = i;
+        if (utf8::decode(b, i) == utf8::invalid) {
             out += kReplacement;
             ok = false;
-            ++i;
-            continue;
-        }
-        // the continuation bytes; the second one is narrower after some leads (no overlong forms, no surrogates, nothing > U+10FFFF)
-        size_t j = 1;
-        for (; j < len && i + j < n; ++j) {
-            const unsigned cc = static_cast<unsigned char>(b[i + j]);
-            unsigned lo = 0x80, hi = 0xBF;
-            if (j == 1) {
-                if (c == 0xE0) lo = 0xA0;
-                else if (c == 0xED) hi = 0x9F;
-                else if (c == 0xF0) lo = 0x90;
-                else if (c == 0xF4) hi = 0x8F;
-            }
-            if (cc < lo || cc > hi) break;
-        }
-        if (j == len) {
-            out.append(b.substr(i, len));
-            i += len;
-        } else {                                                 // the longest valid start of a sequence: one replacement
-            out += kReplacement;
-            ok = false;
-            i += j;
-        }
+        } else out.append(b.substr(start, i - start));
     }
     if (valid) *valid = ok;
     return out;

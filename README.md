@@ -208,7 +208,7 @@ Use the [Extension SDK guide](Docs/ExtensionSDK.md) to build a standalone node o
 
 The next planned plugins are **Media** for audio and video processing and **Network** for exchanging data between running applications. Native executable export and cross-compilation remain longer-term goals. FlowGraph 0.8 runs scripts and forms in the FlowGraph VM.
 
-The [text and forms roadmap](Docs/TextAndFormRoadmap.md) covers future string operations, dynamic controls, reusable view templates and typography in FlowGUI.
+The [text and forms guide](Docs/TextAndFormRoadmap.md) explains Unicode string operations, building rows in Logic, editing text and the remaining work on reusable views and typography.
 
 ## Languages
 

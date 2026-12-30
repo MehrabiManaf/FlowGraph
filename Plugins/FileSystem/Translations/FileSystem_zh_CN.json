@@ -34,7 +34,6 @@
     "node:filesystem.file.readbytes": ["Read Bytes", "读取字节"],
     "node:filesystem.file.readbytes#doc": ["Reads up to Count bytes (Count -1: all the rest) from where reading is, as they are: for files that are not text (images, archives, binary formats). Fewer at the end of the file, none after it (Is At End says when). A big read is done in the background (Stop stops it). The script waits for it; the application does not. Failed, and the reason in Error, when it cannot be done.", "从当前读取位置按原样读取最多“数量”个字节（-1 表示其余全部），用于非文本文件（图像、压缩包、二进制格式）。在文件末尾会更少，之后为零（“是否到末尾”可判断）。大的读取在后台进行（“停止”可中止）。 脚本会等待它完成，应用程序不会停下。无法完成时转到“失败”，原因在“错误”中。"],
     "pin:filesystem.file.readbytes/Target#doc": ["The file Open File opened", "“打开文件”打开的文件"],
-    "pin:filesystem.file.readbytes/Count": ["Count", "数量"],
     "pin:filesystem.file.readbytes/Count#doc": ["How many bytes at most; -1: all the rest", "最多多少字节；-1 表示其余全部"],
     "pin:filesystem.file.readbytes/Failed#doc": ["When it could not be done: Error says why", "无法完成时：原因见“错误”"],
     "pin:filesystem.file.readbytes/Bytes#doc": ["The bytes (fewer at the end of the file; empty when it failed)", "字节（在文件末尾会更少；失败时为空）"],

@@ -56,6 +56,24 @@ std::unique_ptr<glw::Widget> placedItem(const FormItem& item, LayoutKind parent,
     if ((parent == LayoutKind::Horizontal && place.width != glw::SizePolicy::Automatic) ||
         (parent == LayoutKind::Vertical && place.height != glw::SizePolicy::Automatic)) view->setStretch(0);
     if (parent != LayoutKind::Grid && place.stretch != automaticWeight) view->setStretch(place.stretch);
+    // Content sizing normally fixes the axis to its measured extent. For a
+    // scrollable axis that extent belongs to the document, not the viewport.
+    // Let the parent shrink the viewport, keeping numeric fixed sizes intact.
+    if (const auto* layout = item.layout(); layout && layout->scroll) {
+        const auto content = [&](bool across, glw::ScrollBarPolicy policy) {
+            return policy != glw::ScrollBarPolicy::Never && place.mode(across, parent) == SlotMode::Content;
+        };
+        const bool x = content(true, layout->scroll->horizontal);
+        const bool y = content(false, layout->scroll->vertical);
+        if (x || y) {
+            view->setSizePolicy(x ? glw::SizePolicy::Maximum : view->horizontalSizePolicy(),
+                                y ? glw::SizePolicy::Maximum : view->verticalSizePolicy());
+            // StackLayout::leastSize reserves the full hint for non-stretching
+            // children. Maximum still caps this slot at its content size.
+            if ((x && parent == LayoutKind::Horizontal) || (y && parent == LayoutKind::Vertical))
+                view->setStretch(1);
+        }
+    }
     const auto margin = view->margin();
     view->setMargin({margin.start + place.margin.start, margin.top + place.margin.top,
                      margin.end + place.margin.end, margin.bottom + place.margin.bottom});
@@ -296,7 +314,7 @@ public:
             const float minimum = along(view.minimumLayoutSize()) + inset;
             const float maximum = std::max(minimum, along(view.maximumLayoutSize(content.size())) + inset);
             tracks.push_back({.minimum = minimum, .preferred = std::clamp(along(view.sizeHint()) + inset, minimum, maximum),
-                              .weight = weight(view, weights_[i], vertical), .maximum = maximum});
+                              .weight = weight(view, trackWeight(weights_, i), vertical), .maximum = maximum});
             children.push_back(&view);
         }
         if (children.empty()) return;

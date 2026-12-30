@@ -27,55 +27,85 @@ private:
     const std::vector<ControlType::Property>& fields_;
 };
 
+// Shared identity for a logical control. Only the UI thread accesses the widget
+// and tree. Logic can check liveness without synchronizing with the UI queue.
+struct ControlBinding {
+    explicit ControlBinding(glw::Widget& view) : widget(&view) {}
+    glw::Widget* widget;
+    std::atomic<bool> alive{true};
+    std::weak_ptr<ControlBinding> parent;
+    std::vector<std::shared_ptr<ControlBinding>> children;
+
+    void invalidate() {
+        alive.store(false);
+        widget = nullptr;
+        for (auto& child : children) child->invalidate();
+        children.clear();
+    }
+};
+using Binding = std::shared_ptr<ControlBinding>;
+
 // A path assignment can share a UI turn with adjacent assignments. Dispatchers
 // without batching support simply apply it as a normal widget command.
 struct PartUpdate {
     using Path = std::vector<std::string>;
     struct Assignment { Path path; double value; std::size_t sequence; };
     using Values = std::vector<Assignment>;
-    glw::Widget* widget;
+    Binding binding;
     Path path;
     double value;
     void (*apply)(glw::Widget&, const Values&);
-    void operator()() const { apply(*widget, {{path, value, 1}}); }
+    void operator()() const { if (binding->widget) apply(*binding->widget, {{path, value, 1}}); }
 };
 
 // Refreshes only read the latest shared value. They do not observe or
 // modify other controls, so they need not split a batch of chart writes.
 struct ValueRefresh {
-    glw::Widget* widget;
+    Binding binding;
     void (*apply)(glw::Widget&);
-    void operator()() const { apply(*widget); }
+    void operator()() const { if (binding->widget) apply(*binding->widget); }
 };
 
 class ControlReference {
 public:
     ControlReference(glw::Widget& widget, UiDispatch dispatch, std::string label)
-        : widget_(&widget), dispatch_(std::move(dispatch)), label_(std::move(label)) {}
+        : binding_(std::make_shared<ControlBinding>(widget)), dispatch_(std::move(dispatch)), label_(std::move(label)) {}
 
     const std::string& label() const { return label_; }
+    const Binding& binding() const { return binding_; }
+    const UiDispatch& dispatch() const { return dispatch_; }
+    bool valid() const { return binding_->alive.load(); }
+    void requireValid() const {
+        if (!valid()) throw fg::ScriptError("Control is no longer available: " + label_);
+    }
 
     template<class Gauge> void setGauge(double value) const {
-        dispatch_(PartUpdate{widget_, {}, value, [](glw::Widget& widget, const PartUpdate::Values& values) {
+        requireValid();
+        dispatch_(PartUpdate{binding_, {}, value, [](glw::Widget& widget, const PartUpdate::Values& values) {
             static_cast<Gauge&>(widget).setValue(values.back().value);
         }});
     }
 
     template<class Chart> void setPart(PartUpdate::Path path, double value) const {
-        dispatch_(PartUpdate{widget_, std::move(path), value, [](glw::Widget& widget, const PartUpdate::Values& values) {
+        requireValid();
+        dispatch_(PartUpdate{binding_, std::move(path), value, [](glw::Widget& widget, const PartUpdate::Values& values) {
             static_cast<Chart&>(widget).setPartValues(values);
         }});
     }
 
     template<class Widget, class Apply> void update(Apply apply) const {
-        dispatch_([widget = widget_, apply = std::move(apply)]() mutable { apply(static_cast<Widget&>(*widget)); });
+        requireValid();
+        dispatch_([binding = binding_, apply = std::move(apply)]() mutable {
+            if (binding->widget) apply(static_cast<Widget&>(*binding->widget));
+        });
     }
 protected:
     template<class Widget> void refreshValue() const {
-        dispatch_(ValueRefresh{widget_, [](glw::Widget& view) { static_cast<Widget&>(view).applyValue(); }});
+        requireValid();
+        dispatch_(ValueRefresh{binding_, [](glw::Widget& view) { static_cast<Widget&>(view).applyValue(); }});
     }
 private:
-    glw::Widget* widget_;
+    Binding binding_;
     UiDispatch dispatch_;
     std::string label_;
 };
@@ -181,8 +211,11 @@ template<class Widget, class Target = TypedControlReference<Widget>> struct Comm
         auto result = std::make_shared<std::promise<Result>>();
         auto future = result->get_future();
         // The UI queue also orders this operation after any preceding posted widget updates.
-        target.template update<Widget>([function = std::move(function), result](Widget& view) mutable {
+        target.requireValid();
+        target.dispatch()([binding = target.binding(), function = std::move(function), result]() mutable {
             try {
+                if (!binding->widget) throw fg::ScriptError("Control was removed before the operation completed.");
+                auto& view = static_cast<Widget&>(*binding->widget);
                 if constexpr (std::is_void_v<Result>) {
                     function(view);
                     result->set_value();
@@ -219,6 +252,11 @@ public:
                 std::max(minimumSize().height, std::min(maximumSize().height, child.height))};
     }
 };
+ControlType buttonType();
+ControlType labelType();
+ControlType lineEditType();
+ControlType checkBoxType();
+void registerStackCommands(fg::Registry&);
 ControlType componentType();
 ControlType canvasType();
 ControlType gaugeType();

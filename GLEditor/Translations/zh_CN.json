@@ -1747,6 +1747,7 @@
     "Text color": ["Text color", "文本颜色"],
     "Font size": ["Font size", "字体大小"],
     "Text alignment": ["Text alignment", "文本对齐"],
+    "Elide text": ["Elide text", "文本超长时显示省略号"],
     "Wrap text": ["Wrap text", "文本换行"],
     "Tooltip": ["Tooltip", "工具提示"],
     "Enabled": ["Enabled", "已启用"],

@@ -27,7 +27,8 @@ public:
     const fg::CompiledNode& compiled() const { return node_; }
     bool reroute() const { return reroute_; }
     // What it shows now: the compiled node, and what the compiler says of it (errors, warnings, their text).
-    void setNode(const fg::CompiledNode& node, bool error, bool warning, std::string diagnostics);
+    void setNode(const fg::CompiledNode& node, const fg::Node& source, bool error, bool warning, std::string diagnostics);
+    bool toggleAdvanced(glw::Point point);
     bool selected() const { return selected_; }
     // A run came to it: its border lit for a moment.
     void flash();
@@ -108,6 +109,9 @@ private:
     glw::Color header_;
     std::optional<glw::text::TextLayout> titleText_;
     glw::Rect titleRect_;
+    std::optional<glw::text::TextLayout> advancedText_;
+    glw::Rect advancedRect_;
+    bool advancedOpen_ = false, advancedHover_ = false;
     float width_ = 0, height_ = 0;
     std::vector<Pin> inputs_, outputs_;     // execution pins first, each
     std::optional<PinHit> hovered_;

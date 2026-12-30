@@ -34,7 +34,6 @@
     "node:filesystem.file.readbytes": ["Read Bytes", "바이트 읽기"],
     "node:filesystem.file.readbytes#doc": ["Reads up to Count bytes (Count -1: all the rest) from where reading is, as they are: for files that are not text (images, archives, binary formats). Fewer at the end of the file, none after it (Is At End says when). A big read is done in the background (Stop stops it). The script waits for it; the application does not. Failed, and the reason in Error, when it cannot be done.", "읽은 위치부터 최대 개수만큼의 바이트 (개수 -1이면 나머지 전부)를 그대로 읽습니다. 텍스트가 아닌 파일 (이미지, 압축 파일, 바이너리 형식)용입니다. 파일 끝에서는 더 적고, 그 뒤로는 없습니다 (끝인가로 알 수 있음). 큰 읽기는 백그라운드에서 합니다 (중지하면 멈춤). 스크립트는 완료를 기다리지만 애플리케이션은 멈추지 않습니다. 할 수 없으면 실패로 진행하고 이유는 오류에 담깁니다."],
     "pin:filesystem.file.readbytes/Target#doc": ["The file Open File opened", "파일 열기로 연 파일"],
-    "pin:filesystem.file.readbytes/Count": ["Count", "개수"],
     "pin:filesystem.file.readbytes/Count#doc": ["How many bytes at most; -1: all the rest", "최대 바이트 수. -1이면 나머지 전부"],
     "pin:filesystem.file.readbytes/Failed#doc": ["When it could not be done: Error says why", "할 수 없었을 때: 이유는 오류에"],
     "pin:filesystem.file.readbytes/Bytes#doc": ["The bytes (fewer at the end of the file; empty when it failed)", "바이트 (파일 끝에서는 더 적고, 실패하면 비어 있음)"],

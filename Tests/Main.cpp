@@ -1080,6 +1080,10 @@ TEST(palette_search_and_pin_filter) {
     CHECK(!all.empty());
     auto hits = searchPalette(all, "branch");
     CHECK(!hits.empty() && hits[0].title == "Branch");
+    auto qualified = searchPalette(all, "String.Replace");
+    CHECK(!qualified.empty() && qualified.front().defId == "fn:String.Replace");
+    auto ordered = searchPalette({{.title = "To Find All"}, {.title = "Find All"}, {.title = "Find All Matches"}}, "find all");
+    CHECK(ordered.size() == 3 && ordered[0].title == "Find All" && ordered[1].title == "Find All Matches");
     auto vars = searchPalette(all, "get score");
     CHECK(!vars.empty() && vars[0].props["name"] == "Score");
     // dragging an int output: Add must be offered (generic), Branch (bool condition accepts int) too, Print String as well
@@ -1104,14 +1108,15 @@ TEST(palette_search_and_pin_filter) {
             if (t.defId == id) return true;
         return false;
     };
-    CHECK(offers(rt.registry().tInt(), "fn:String.To Upper") && offers(rt.registry().tInt(), "util.print"));
+    CHECK(offers(rt.registry().tInt(), "fn:String.Uppercase") && offers(rt.registry().tInt(), "util.print"));
+    CHECK(!offers(rt.registry().tInt(), "fn:String.To Upper"));
     for (const char* type : {"Dog", "Weekday"}) {
         const TypeDesc* td = rt.registry().findType(type);
         CHECK(td != nullptr);
         if (!td) continue;
         CHECK(offers(td, "util.print"));
         CHECK(offers(td, "fn:String.To String"));
-        CHECK(!offers(td, "fn:String.To Upper"));
+        CHECK(!offers(td, "fn:String.Uppercase"));
     }
     // dragging an exec output: only nodes with an exec input
     PinFilter e; e.kind = PinKind::Exec; e.dir = PinDir::Out;
@@ -3918,7 +3923,124 @@ TEST(node_translations_catalogs) {
     CHECK_EQ(back.nodeTitle(reg.findNode("flow.delay"), {}, "Delay"), std::string("Delay"));
 }
 
-// The string nodes count characters (Unicode code points), not bytes: a character is a string of length 1 in every language.
+TEST(string_nodes_roundtrip_legacy_and_unicode_behavior) {
+    TestRuntime rt;
+    registerSample(rt);
+    auto check = [&](const char* id, const char* input, const char* expected, bool legacy) {
+        GoGraph t;
+        const auto convert = t.node(id, {{"String", input}});
+        const auto print = t.say("");
+        t.link(t.ev, "Then", print, "In");
+        t.link(convert, "Result", print, "String");
+        const auto saved = Script::fromJson(t.s.toJson());
+        GoRun run(rt, saved);
+        bool warned = false;
+        for (const auto& d : run.prog->diagnostics)
+            warned |= d.node == convert && d.severity == Diagnostic::Severity::Warning &&
+                      d.message.find("deprecated since") != std::string::npos &&
+                      d.message.find("Unicode-aware") != std::string::npos;
+        CHECK(warned == legacy);
+        CHECK_EQ(run.go(), std::string(expected) + ",");
+    };
+    check("fn:String.To Upper", "straße", "STRAßE", true);
+    check("fn:String.Uppercase", "straße", "STRASSE", false);
+    check("fn:String.To Lower", "ÉTÉ", "ÉtÉ", true);
+    check("fn:String.Lowercase", "ÉTÉ", "été", false);
+    check("fn:String.Trim", " \u00a0x ", "\u00a0x", true);
+    check("fn:String.Trim Whitespace", " \u00a0x ", "x", false);
+}
+
+TEST(string_nodes_parse_whole_inputs_and_report_success) {
+    TestRuntime rt;
+    auto parse = [&](const char* node, const std::string& input, bool valid) {
+        auto result = nodeOutputs(rt, node, {{"String", Value(input)}}, {"Value", "Success"});
+        CHECK(result.size() == 2);
+        if (result.size() != 2) return Value();
+        CHECK(result[1].toBool() == valid);
+        return result[0];
+    };
+    CHECK_EQ(parse("string.tryparseint", "\u2003+0\u00a0", true).toInt(), int64_t(0));
+    CHECK_EQ(parse("string.tryparseint", "-9223372036854775808", true).toInt(), INT64_MIN);
+    CHECK_EQ(parse("string.tryparseint", "9223372036854775807", true).toInt(), INT64_MAX);
+    for (const auto* text : {"", "+", "+-1", "--2", "1.5", "1 2", "12x", "9223372036854775808", "-9223372036854775809"})
+        CHECK_EQ(parse("string.tryparseint", text, false).toInt(), int64_t(0));
+    CHECK_EQ(parse("string.tryparsefloat", "-.25E+2", true).toFloat(), -25.);
+    CHECK_EQ(parse("string.tryparsefloat", "-۱۲٫۵", true).toFloat(), -12.5);
+    CHECK_EQ(parse("string.tryparseint", " +٣٤ ", true).toInt(), int64_t(34));
+    CHECK_EQ(parse("string.tryparseint", "۱٬۰۰۰", false).toInt(), int64_t(0));
+    for (const auto* text : {"nan", "-Inf", "+-1", "0x1f", "1,5", "1e9999", "1e-9999", "2.5ms"})
+        CHECK_EQ(parse("string.tryparsefloat", text, false).toFloat(), 0.);
+    CHECK(parse("string.tryparsebool", " True\t", true).toBool());
+    CHECK(!parse("string.tryparsebool", "FALSE", true).toBool());
+    CHECK(!parse("string.tryparsebool", "0", true).toBool());
+    CHECK(!parse("string.tryparsebool", "yes", false).toBool());
+    CHECK(!parse("string.tryparsebool", "2", false).toBool());
+    // The two older conversions accept a numeric prefix.
+    CHECK_EQ(nodeOutputs(rt, "fn:String.Parse Int", {{"String", "12x"}}, {"Result"}).at(0).toInt(), int64_t(12));
+    CHECK_EQ(nodeOutputs(rt, "fn:String.Parse Float", {{"String", "1.5ms"}}, {"Result"}).at(0).toFloat(), 1.5);
+}
+
+TEST(string_nodes_unicode_search_and_edits) {
+    TestRuntime rt;
+    using Args = std::map<std::string, Value>;
+    auto one = [&](const char* name, Args args, const char* pin = "Result") {
+        auto out = nodeOutputs(rt, std::string("fn:String.") + name, std::move(args), {pin});
+        CHECK(out.size() == 1);
+        return out.empty() ? Value() : out.front();
+    };
+    const std::string text = "آ😀b";
+    CHECK_EQ(one("Left", {{"String", text}, {"Count", 2}}).toString(), std::string("آ😀"));
+    CHECK_EQ(one("Right", {{"String", text}, {"Count", 2}}).toString(), std::string("😀b"));
+    CHECK_EQ(one("Insert", {{"String", text}, {"Index", 1}, {"Text", "!"}}).toString(), std::string("آ!😀b"));
+    CHECK_EQ(one("Remove", {{"String", text}, {"Start", 1}}).toString(), std::string("آb"));
+    CHECK_EQ(one("Reverse", {{"String", text}}).toString(), std::string("b😀آ"));
+    CHECK_EQ(one("Reverse", {{"String", "a\u0301"}}).toString(), std::string("\u0301a"));
+    CHECK_EQ(one("Repeat", {{"String", text}, {"Count", 2}}).toString(), text + text);
+    CHECK_EQ(one("Pad Left", {{"String", text}, {"Width", 5}, {"Character", "۰"}}).toString(), "۰۰" + text);
+    CHECK_EQ(one("Pad Right", {{"String", text}, {"Width", 4}}).toString(), text + " ");
+    CHECK_EQ(one("Format Int", {{"Value", 255}, {"Base", 16}}).toString(), std::string("ff"));
+    CHECK_EQ(one("Format Float", {{"Value", 1.5}}).toString(), std::string("1.50"));
+    CHECK_EQ(one("To Code Point", {{"Character", "😀"}}, "Code Point").toInt(), int64_t(0x1f600));
+    CHECK_EQ(one("To Code Point", {{"Character", "a\u0301"}}, "Code Point").toInt(), int64_t(-1));
+    CHECK_EQ(one("From Code Point", {{"Code Point", 0x1f600}}, "Character").toString(), std::string("😀"));
+    CHECK_EQ(one("From Code Point", {{"Code Point", 0xd800}}, "Character").toString(), std::string());
+    CHECK(one("Is Digit", {{"Character", "۹"}}).toBool());
+    CHECK(one("Is Letter", {{"Character", "ی"}}).toBool());
+    CHECK(!one("Is Letter", {{"Character", "😀"}}).toBool());
+    CHECK(one("Is Blank", {{"String", "\u2002\u3000\n"}}).toBool());
+    CHECK(!one("Is Blank", {{"String", "\u200c"}}).toBool());
+    CHECK_EQ(one("Trim Start", {{"String", "\u2003Hi "}}).toString(), std::string("Hi "));
+    CHECK_EQ(one("Trim End", {{"String", " Hi\u2003"}}).toString(), std::string(" Hi"));
+    CHECK_EQ(one("Uppercase", {{"String", "straße آ😀"}}).toString(), std::string("STRASSE آ😀"));
+    CHECK_EQ(one("Lowercase", {{"String", "İÆД"}}).toString(), std::string("i\u0307æд"));
+    CHECK_EQ(one("Lowercase", {{"String", "ΟΣ ΟΣΑ Α\u0301Σ Σ"}}).toString(), std::string("ος οσα α\u0301ς σ"));
+    CHECK_EQ(one("Compare", {{"A", "Straße"}, {"B", "STRASSE"}, {"Ignore Case", true}}).toInt(), int64_t(0));
+    CHECK_EQ(one("Find", {{"String", "😀Straße"}, {"Substring", "SSE"}, {"Start", 1}, {"Ignore Case", true}}, "Index").toInt(), int64_t(5));
+    CHECK_EQ(one("Find Last", {{"String", "aaa"}, {"Substring", "aa"}}, "Index").toInt(), int64_t(1));
+    CHECK_EQ(one("Count Occurrences", {{"String", "aaa"}, {"Substring", "aa"}}, "Count").toInt(), int64_t(1));
+    CHECK_EQ(one("Count Occurrences", {{"String", text}, {"Substring", ""}}, "Count").toInt(), int64_t(0));
+    CHECK(!one("Contains", {{"String", "ß"}, {"Substring", "S"}, {"Ignore Case", true}}).toBool());
+    auto all = one("Find All", {{"String", "ﬃKİKk"}, {"Substring", "k"}, {"Ignore Case", true}}, "Indices");
+    CHECK(all.arrayPtr() && all.arrayPtr()->items.size() == 3);
+    if (auto* a = all.arrayPtr(); a && a->items.size() == 3) {
+        CHECK(a->items[0].toInt() == 1 && a->items[1].toInt() == 3 && a->items[2].toInt() == 4);
+    }
+    CHECK_EQ(one("Remove Prefix", {{"String", "ßeta"}, {"Prefix", "SS"}, {"Ignore Case", true}}).toString(), std::string("eta"));
+    CHECK_EQ(one("Remove Suffix", {{"String", "abﬃ"}, {"Suffix", "FFI"}, {"Ignore Case", true}}).toString(), std::string("ab"));
+    CHECK_EQ(one("Replace", {{"String", "Straßeß"}, {"From", "ss"}, {"To", "Z"}, {"Ignore Case", true}, {"Limit", 1}}).toString(),
+             std::string("StraZeß"));
+    CHECK_EQ(one("Replace", {{"String", "aaa"}, {"From", "a"}, {"To", "aa"}}).toString(), std::string("aaaaaa"));
+    auto parts = nodeOutputs(rt, "string.splitonce", {{"String", "xßySS"}, {"Separator", "SS"}, {"Ignore Case", true}},
+                             {"Before", "After", "Found"});
+    CHECK(parts.size() == 3 && parts[0].str() == "x" && parts[1].str() == "ySS" && parts[2].toBool());
+    auto split = one("Split", {{"String", "xßySS"}, {"Separator", "SS"}, {"Ignore Case", true}});
+    CHECK(split.arrayPtr() && split.arrayPtr()->items.size() == 3 &&
+          split.arrayPtr()->items[1].str() == "y" && split.arrayPtr()->items[2].str().empty());
+    auto lines = one("Split Lines", {{"String", "a\r\n\nب\u2028"}}, "Lines");
+    CHECK(lines.arrayPtr() && lines.arrayPtr()->items.size() == 4 && lines.arrayPtr()->items[2].str() == "ب");
+}
+
+// The string nodes count Unicode code points, independently of their byte lengths.
 TEST(string_nodes_count_characters) {
     TestRuntime rt;
     const std::string fa = "سلام دنیا";                  // 9 characters, 17 bytes
@@ -4855,7 +4977,7 @@ TEST(filesystem_paths_and_questions) {
         std::set<std::string> ids;
         for (auto& t : filterPalette(rt.registry(), buildPalette(ctx), f)) ids.insert(t.defId);
         CHECK(ids.count("filesystem.file.writeline") && ids.count("m:File.Is At End") && ids.count("util.print"));
-        CHECK(!ids.count("fn:String.To Upper") && !ids.count("fn:FileSystem.Join Path"));
+        CHECK(!ids.count("fn:String.Uppercase") && !ids.count("fn:FileSystem.Join Path"));
     }
     auto text = [&](const char* id, std::vector<Value> args) { return fnCall(rt, std::string("FileSystem.") + id, std::move(args)).toString(); };
     CHECK_EQ(text("Join Path", {Value("notes"), Value("today.txt")}), (fs::path("notes") / "today.txt").string());

@@ -571,6 +571,14 @@ void Registry::rebuildGenerated() const {
     auto put = [&](NodeDef nd) {
         nd.generated = true;
         auto& slot = nodes_[nd.id];
+        // Registering another type regenerates existing functions. Keep the
+        // presentation of existing pins, even when their order changes.
+        if (slot && slot->generated)
+            for (const auto& old : slot->pins)
+                if (old.advanced)
+                    for (auto& pin : nd.pins)
+                        if (pin.name == old.name && pin.dir == old.dir && pin.kind == old.kind)
+                            pin.advanced = true;
         if (slot) *slot = std::move(nd);
         else slot = std::make_unique<NodeDef>(std::move(nd));
     };

@@ -1,6 +1,58 @@
-# Future work on strings, dynamic controls and text
+# Strings, dynamic controls and text
 
-These proposals are deferred while [extension delivery](Extensions.md) takes priority. Names below are working names. The goal is to keep the common case simple in Designer and give Logic the same control over appearance and behavior at runtime.
+## Available in development builds
+
+### Finding nodes and showing optional pins
+
+Press **Space** over the graph to browse categories. Type `String.Replace` to narrow the results by category, `FindAll` to search without spaces, or `ATB` for **Append Text Block** in a form. Press **Enter** to insert the first match. Clear the search to return to the folders you had open.
+
+On **Replace**, open **Advanced** to set **Ignore Case** or **Limit**. Connected pins and explicit input values remain visible when you collapse the section. Expanding a node only changes the current view.
+
+### Text processing in Flow Script and FlowGUI
+
+The [node reference](NodeReference.md) lists the String pins. Positions start at zero and count Unicode code points. A single emoji such as 😀 occupies one position and four UTF-8 bytes. An e followed by a combining acute accent occupies two positions even if the screen shows one glyph. **Reverse** also works by code point. Use **Byte Length** for an encoded byte count. A grapheme cluster can contain several code points.
+
+- **Try Parse Int**, **Try Parse Float** and **Try Parse Bool** return both Value and Success. They trim Unicode whitespace and require a complete, in-range input. Check Success to distinguish invalid input from zero or false. Numbers accept Unicode decimal digits, including Persian and Arabic digits. Floats accept a decimal point or ٫ and scientific notation. Grouping separators, infinities and NaN are rejected. Bool accepts 1, 0, true and false with ASCII case variants.
+- **Ignore Case** uses locale-independent Unicode case folding. Searching for SS in Straße returns index 4. A single S cannot match half of ß. Matches retain their positions in the original text. The comparison does not normalize combining sequences or apply language-specific sort rules.
+- **Find All**, **Count Occurrences**, **Split** and **Replace** process non-overlapping matches from the left. An empty search pattern produces no edits and no counted matches. A negative replacement Limit means unlimited replacements. Zero leaves the input unchanged. **Split Lines** treats CRLF as one break and preserves empty lines, including the final one.
+- **Format Int** accepts bases 2 through 36. **Format Float** uses fixed decimal places. Padding takes one code point and counts the width in code points.
+
+#### Compatibility notes for the next release
+
+Saved graphs using `fn:String.To Upper`, `fn:String.To Lower` or `fn:String.Trim` retain their original behavior and receive a deprecation warning. For Unicode behavior, replace the node with the identically titled entry from the palette and reconnect String and Result. Their new IDs are `fn:String.Uppercase`, `fn:String.Lowercase` and `fn:String.Trim Whitespace`. Existing Parse Int and Parse Float still accept numeric prefixes. Existing search nodes default to case-sensitive matching.
+
+### Building a row in Logic
+
+Open [Reading List](../FlowGUI/examples/ReadingList.flowui) in FlowStudio and run it. Add two books with different progress values. Click **Log book** on each row, then **Clear list**. The rows disappear while the log remains. The example uses the book title as the button key.
+
+1. In Designer, place a Vertical Layout called Rows inside the form. A named horizontal or vertical stack can also live inside a scroll area.
+2. From Rows, call **Add Horizontal Layout**. Keep its Result if you want to remove just that row later.
+3. Connect the row to the Target of **Add Label**, **Add Progress Bar** and **Add Button** in execution order. Each Result has the same control type as its Designer counterpart. Connect the progress bar to **Set Value** and give the button a Key such as `download-7`.
+4. Handle **Rows → Button Clicked**. Its Key identifies the button even when nested inside a runtime layout. Use distinct keys for independent actions.
+5. Call **Remove Control** on the saved row to remove its entire subtree. **Clear Dynamic Children** keeps all Designer children. **Is Valid** tests a previously created reference after removal or form close. Access through an expired reference reports a script error.
+
+Runtime children belong to the live form instance. Closing the form discards them. The host must be a named stack. Grids, dock containers and virtualized list, tree and table cells are outside this first implementation.
+
+### Editing text in Logic
+
+Label supports font size, text alignment, wrapping, ellipsis and color. A font size of zero follows the theme. Wrapping takes priority over ellipsis.
+
+Line Edit, search mode and Text Edit share **Set Selection**, **Select All**, **Get Selected Text**, **Get Selection Start**, **Get Selection Length** and **Replace Selection**. Use the same indices as **Substring**. A newline counts as one position. A negative Length selects to the end. A zero Length moves the caret.
+
+Text Edit offers **Append Line** with an optional **Tone** under **Advanced** (Normal, Muted, Success, Warning or Error), **Set Line Numbers** and **Scroll To End**. Older graphs using **Append Styled Line** still work.
+
+### Mixing styles on one line
+
+Open [Inline Text](../FlowGUI/examples/InlineText.flowui) and resize the window. The colored blocks share one logical line even when they wrap onto several rows. Select some words, click **Highlight selection**, then try **Clear formatting** and Undo.
+
+1. Enable **Wrap text** in Details or call **Set Wrap Text** in Logic. The default is off so existing logs keep horizontal scrolling.
+2. Use **Make Text Style** for each distinct appearance. Foreground and Background accept Color values including alpha. Leave them disconnected for inherited text and a transparent background. Size is in device-independent pixels, with zero following the theme. Underline and Strikeout can be combined.
+3. Pass the style to **Append Text Block**. Each call continues the last line. Include a newline in Text when you want a new logical line. Leaving Style disconnected appends plain text.
+4. Use **Set Selection Style** to format existing text, optionally following **Set Selection**. Leaving Style disconnected clears explicit formatting. Undo and Redo include formatting changes.
+
+**Font File** takes a path to a TTF or OTF face, including a bold or italic variant. **Face** selects a zero-based index in a font collection. The file must be present on the running machine. Font files are cached by path and face for the lifetime of the font library. No font file is required for the sample.
+
+**Caret Changed** reports zero-based Line and Column. Column counts Unicode code points in the logical line. Soft wraps and layout changes leave both values intact. **Get Text** and clipboard operations return plain text. An explicit **Set Text** replaces the document and clears its formatting.
 
 ## Development order
 
@@ -15,13 +67,7 @@ These proposals are deferred while [extension delivery](Extensions.md) takes pri
 | 7 | Full typography and rich text in FlowGUI | Designer, preview and running forms agree. Logic can style an entire control, a selection or a range. |
 | 8 | Optional Text Processing extension | Evaluate regex matching, search, captures, replacement and splitting as a separately installable package. |
 
-## Strings
-
-- Add reverse search, all matches, occurrence count, left and right slices, insertion, removal, prefix and suffix removal, split once, split lines, repeat, reverse, one-sided trim and blank checks. Offer advanced options for case sensitivity and replacement limits.
-- Add strict Try Parse Int, Float and Bool with separate success and value outputs. Distinguish valid zero, malformed input, trailing characters and overflow. Include character classification, comparison, number formatting, padding and code point conversion.
-- Document code point, grapheme and byte offsets. Preserve existing indexing semantics and follow the [published-node policy](../CONTRIBUTING.md) for incompatible changes. Test Unicode casing, whitespace, combining marks, Persian and emoji.
-
-## Dynamic controls and views
+## Remaining work on dynamic controls and views
 
 Build on FlowGUI's typed targets and GLWidgets' existing list, tree and table delegates. Keep logical control state in the model, keyed by stable item identity and column where applicable. The view owns and recycles the visible widgets. Dispatch UI changes through the form and check the binding before delivering queued events.
 
@@ -31,5 +77,5 @@ Support both direct construction in Logic and reusable Designer templates. Start
 
 - Provide a shared text style in Details and Logic for text-bearing controls, including labels, inputs, buttons, view items and chart text where applicable. Allow theme inheritance, reusable styles, local overrides and a reset to inherited values.
 - Cover font family and fallback, size, weight, italic, underline, strikeout, foreground and background color including alpha, letter and line spacing, horizontal and vertical alignment, direction, wrapping and overflow. Define font resources and fallback behavior so a form can be deployed on another machine.
-- Support styled runs within a line and different heights between lines. Keep plain strings usable everywhere. Provide append styled text, get/set selection, apply style to a range or selection, clear formatting and scroll to end. Specify copy/paste, undo/redo and style persistence across edits.
+- Extend inline styles to clipboard interchange, portable font resources and design-time authoring.
 - Extend GLWidgets text layout and painting together. Keep caret navigation, selection and hit testing consistent for mixed Persian and Latin text, combining characters and different baselines. Preserve the efficient plain-text path and visible-line layout for large logs.

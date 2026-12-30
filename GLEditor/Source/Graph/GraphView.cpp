@@ -165,7 +165,7 @@ void GraphView::refresh() {
                 warning = warning || d.severity == fg::Diagnostic::Severity::Warning;
                 text += (text.empty() ? "" : "\n") + d.message;
             }
-            view->setNode(cn, error, warning, std::move(text));
+            view->setNode(cn, *node, error, warning, std::move(text));
         }
     }
     for (auto it = nodes_.begin(); it != nodes_.end();) {
@@ -396,6 +396,8 @@ void GraphView::nodeMouse(NodeView& node, glw::MouseEvent& event) {
             return;
         event.handled = true;
         focus();
+        if (node.toggleAdvanced(event.position))
+            return;
         // the box of a value: changed there
         if (const std::optional<NodeView::ValueHit> value = node.valueAt(event.position);
             value && !glw::platform::hasAny(event.modifiers, glw::platform::KeyModifiers::Alt)) {

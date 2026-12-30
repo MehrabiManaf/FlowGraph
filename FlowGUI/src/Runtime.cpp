@@ -173,7 +173,7 @@ public:
 class FormUpdates {
     using Part = controls::PartUpdate;
     struct Batch {
-        glw::Widget* widget;
+        controls::Binding binding;
         Part::Values values;
         std::map<Part::Path, std::size_t> indices;
         std::size_t sequence = 0;
@@ -190,8 +190,8 @@ class FormUpdates {
         }
     };
     std::mutex mutex_;
-    std::map<glw::Widget*, std::shared_ptr<Batch>> batches_;
-    std::unordered_set<glw::Widget*> refreshes_;
+    std::map<controls::Binding, std::shared_ptr<Batch>> batches_;
+    std::unordered_set<controls::Binding> refreshes_;
 
 public:
     void enqueue(std::function<void()> action, const UiDispatch& post, std::weak_ptr<int> alive,
@@ -199,7 +199,7 @@ public:
         {
             std::lock_guard lock(mutex_);
             if (auto* part = action.target<Part>()) {
-                auto& current = batches_[part->widget];
+                auto& current = batches_[part->binding];
                 // Only a single path is unambiguous. Another key or label can
                 // alias it, and other commands below discard this information.
                 if (current && current->values.size() == 1) {
@@ -211,12 +211,12 @@ public:
                     return;
                 }
                 current = std::make_shared<Batch>();
-                current->widget = part->widget;
+                current->binding = part->binding;
                 current->add(*part);
                 action = [this, batch = current, apply = part->apply] {
                     {
                         std::lock_guard guard(mutex_);
-                        const auto it = batches_.find(batch->widget);
+                        const auto it = batches_.find(batch->binding);
                         // Keep at most one assignment per widget to recognize
                         // a repeated timer write. The UI now owns the snapshot.
                         if (it != batches_.end() && it->second == batch) {
@@ -224,10 +224,10 @@ public:
                             else batches_.erase(it);
                         }
                     }
-                    apply(*batch->widget, batch->values);
+                    if (batch->binding->widget) apply(*batch->binding->widget, batch->values);
                 };
             } else if (const auto* refresh = action.target<controls::ValueRefresh>()) {
-                if (!refreshes_.insert(refresh->widget).second) return;
+                if (!refreshes_.insert(refresh->binding).second) return;
             } else {
                 // Reads, removes, appends, etc. must observe the preceding writes in order.
                 batches_.clear();
@@ -241,7 +241,7 @@ public:
             if (alive.expired()) return;
             {
                 std::lock_guard lock(mutex_);
-                if (const auto* refresh = action.target<controls::ValueRefresh>()) refreshes_.erase(refresh->widget);
+                if (const auto* refresh = action.target<controls::ValueRefresh>()) refreshes_.erase(refresh->binding);
             }
             action();
         });
@@ -485,6 +485,7 @@ public:
     ~FormView() override {
         if (shortcutRoot_) shortcutRoot_->removeShortcuts(this);
         alive_.reset();
+        bindings_->invalidateControls();
         if (executor_) {
             executor_->removeContext(bindings_);
             std::lock_guard lock(run_->mutex);
@@ -636,6 +637,7 @@ private:
             fire(name, std::move(args));
         };
         std::unique_ptr<glw::Widget> view;
+        glw::Widget* stackContent = nullptr;
         if (const auto* layout = item.layout()) {
             if (layout->kind == LayoutKind::Splitter) {
                 auto split = std::make_unique<FormSplitter>(*layout, [&](const FormItem& pane) {
@@ -662,7 +664,7 @@ private:
             } else {
                 view = std::make_unique<glw::Widget>();
                 view->setStretch(1);
-                buildFormLayout(*view, *layout, dispatch, titleMenu, inDock);
+                stackContent = buildFormLayout(*view, *layout, dispatch, titleMenu, inDock);
                 if (layout->groupBox) view = std::make_unique<FormGroupBox>(item.title, std::move(view), layout->showTitle);
             }
         } else {
@@ -731,11 +733,12 @@ private:
             }
         }
         view->setVisible(item.placement.visible);
-        if (!designProject_) attachItem(run_->runtime.registry(), item, *view, dispatch, *bindings_, formKey(id_, item.id));
+        if (!designProject_) attachItem(run_->runtime.registry(), item, *view, dispatch, *bindings_, formKey(id_, item.id),
+                                        fireEvent, stackContent);
         return view;
     }
 
-    void buildFormLayout(glw::Widget& owner, const FormLayout& layout, const UiDispatch& dispatch,
+    glw::Widget* buildFormLayout(glw::Widget& owner, const FormLayout& layout, const UiDispatch& dispatch,
                          const FormItem* titleMenu, bool inDock) {
         // A layout owns its default group, even when cells are wrapped in grid slots.
         // Explicit names link buttons across layouts within this form instance.
@@ -753,14 +756,15 @@ private:
         const bool docking = hasDockPanels(layout);
         if (!docking && !layout.scroll) {
             buildLayout(owner, layout, create);
-            return;
+            return &owner;
         }
         std::unique_ptr<glw::Widget> center = std::make_unique<glw::Widget>();
         buildLayout(*center, layout, create);
+        auto* contentHost = center.get();
         if (layout.scroll) center = makeScrollArea(*layout.scroll, std::move(center));
         if (!docking) {
             owner.add(std::move(center));
-            return;
+            return contentHost;
         }
         auto area = std::make_unique<FormDockArea>();
         area->setCenter(std::move(center));
@@ -775,6 +779,7 @@ private:
             if (toolbarSide(item)) area->addDock(item, create(item));
         if (inDock) owner.add(frameNestedDockArea(std::move(area)));
         else owner.add(std::move(area));
+        return contentHost;
     }
 
     void fire(const std::string& event, std::vector<fg::Value> args = {}) {

@@ -89,18 +89,37 @@ void GraphView::openPalette(glw::Point at, const core::PinEnd* from) {
     // by their titles in the language of the editor, their folders after them; found as Core's palette finds them (its
     // ranking: the title, then the keywords - "+" for Add - then the folder), the English title and folder among the words
     // of a translated one (it is found in either language)
-    auto searched = std::make_shared<std::vector<fg::NodeTemplate>>(*entries);
+    // Search only needs display strings. Keep signatures and properties in entries.
+    auto searched = std::make_shared<std::vector<fg::NodeTemplate>>();
+    searched->reserve(entries->size());
     std::vector<glw::SearchItem> items;
     items.reserve(entries->size());
-    for (fg::NodeTemplate& t : *searched) {
-        const fg::NodeDef* def = registry().findNode(t.defId);
-        const std::string english = t.title, englishCategory = t.category;
-        t.title = nodeTexts().nodeTitle(def, t.props, t.title);
-        t.category = nodeTexts().category(t.category);
-        t.keywords += " " + english + " " + englishCategory;
+    for (const auto& entry : *entries) {
+        auto& t = searched->emplace_back();
+        const fg::NodeDef* def = registry().findNode(entry.defId);
+        const auto& english = entry.title;
+        const auto& englishCategory = entry.category;
+        t.title = nodeTexts().nodeTitle(def, entry.props, english);
+        t.category = nodeTexts().category(englishCategory);
+        t.keywords = entry.keywords;
+        for (const auto& input : entry.pins)
+            if (input.advanced && !input.hidden) t.keywords += " " + input.name;
+        if (english != t.title) t.keywords += " " + english;
+        if (englishCategory != t.category) t.keywords += " " + englishCategory;
+        // Keep compact English names and initials searchable in every locale.
+        std::string compact, initials;
+        bool first = true;
+        for (char ch : english) {
+            if (ch == ' ') { first = true; continue; }
+            compact += ch;
+            if (first && static_cast<unsigned char>(ch) < 128) initials += ch;
+            first = false;
+        }
+        if (compact != english) t.keywords += " " + compact;
+        if (initials.size() >= 3) t.keywords += " " + initials;
         // in a tree of its category's folders ("Math|Float": Math, then Float in it)
         std::vector<glw::LocalizedText> path;
-        const std::string folders = nodeTexts().category(englishCategory);
+        const auto& folders = t.category;
         for (std::size_t start = 0; start <= folders.size();) {
             const std::size_t end = std::min(folders.find('|', start), folders.size());
             if (end > start)
@@ -137,10 +156,12 @@ void GraphView::openPalette(glw::Point at, const core::PinEnd* from) {
                                   select({made});
                                   focus();
                               },
+                          .size = {440, 430},
                           .search = [searched](const std::string& query) { return fg::searchPaletteIndices(*searched, query); },
                           // the nodes in a tree of their categories (those that fit a pin: all of it open)
                           .tree = true,
-                          .expanded = pin.valid()});
+                          .expanded = pin.valid(),
+                          .rankedResults = true});
 }
 
 // ---- what is dropped on it ----

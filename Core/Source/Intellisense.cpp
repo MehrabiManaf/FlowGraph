@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <FlowGraph/Intellisense.hpp>
 #include <FlowGraph/TypeScope.hpp>
+#include "Unicode.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -11,6 +12,8 @@ namespace fg {
 namespace {
 
 std::string lower(std::string s) {
+    if (std::any_of(s.begin(), s.end(), [](unsigned char c) { return c >= 128; }))
+        return unicode::convert(s, unicode::Case::Fold);
     for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
 }
@@ -123,8 +126,13 @@ std::vector<size_t> searchPaletteIndices(const std::vector<NodeTemplate>& all, c
     std::vector<std::string> words;
     {
         std::string cur;
-        for (char c : lower(query)) {
-            if (std::isspace(static_cast<unsigned char>(c))) {
+        auto folded = lower(query);
+        for (size_t i = 0; i < folded.size(); ++i) {
+            char c = folded[i];
+            // Accept qualified names such as String.Replace without splitting operators.
+            if (std::isspace(static_cast<unsigned char>(c)) ||
+                ((c == '.' || c == '|') && !cur.empty() && i + 1 < folded.size() &&
+                 !std::ispunct(static_cast<unsigned char>(folded[i + 1])))) {
                 if (!cur.empty()) words.push_back(std::move(cur));
                 cur.clear();
             } else cur.push_back(c);
@@ -132,11 +140,16 @@ std::vector<size_t> searchPaletteIndices(const std::vector<NodeTemplate>& all, c
         if (!cur.empty()) words.push_back(std::move(cur));
     }
     struct Scored { int score; size_t index; };
+    std::string phrase;
+    for (const auto& word : words) {
+        if (!phrase.empty()) phrase += ' ';
+        phrase += word;
+    }
     std::vector<Scored> hits;
     for (size_t i = 0; i < all.size(); ++i) {
         const NodeTemplate& t = all[i];
         std::string title = lower(t.title), kw = lower(t.keywords), cat = lower(t.category);
-        int total = 0;
+        int total = title == phrase ? -4 : title.starts_with(phrase) ? -1 : 0;
         bool ok = true;
         for (auto& w : words) {
             int s;
@@ -144,11 +157,12 @@ std::vector<size_t> searchPaletteIndices(const std::vector<NodeTemplate>& all, c
             // An exact operator (including keyword aliases such as "+" for Add) precedes
             // a longer operator with that prefix, such as "++".
             if (std::ispunct(static_cast<unsigned char>(w.front())) &&
-                (title == w || (" " + kw + " ").find(" " + w + " ") != std::string::npos)) s = -1;
+                (title == w || (" " + kw + " ").find(" " + w + " ") != std::string::npos)) s = -5;
             else if (pos == 0) s = 0;
-            else if (pos != std::string::npos) s = 1;
-            else if (kw.find(w) != std::string::npos) s = 2;
-            else if (cat.find(w) != std::string::npos) s = 3;
+            else if (pos != std::string::npos && title[pos - 1] == ' ') s = 1;
+            else if (pos != std::string::npos) s = 2;
+            else if (kw.find(w) != std::string::npos) s = 3;
+            else if (cat.find(w) != std::string::npos) s = 4;
             else { ok = false; break; }
             total += s;
         }

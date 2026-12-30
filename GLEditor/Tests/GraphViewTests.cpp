@@ -439,6 +439,63 @@ TEST(nodesAreAddedBySearchingThem) {
     CHECK(c.fromNode == e.ev && c.fromPin == "Then" && e.node(c.toNode).def == "util.print");
 }
 
+TEST(advancedPinsArePresentationOnly) {
+    Edited e;
+    fg::Script script;
+    auto& graph = script.addEventGraph();
+    const auto replace = graph.addNode("fn:String.Replace", 360, 100).id;
+    const auto empty = graph.addNode("fn:String.Is Empty", 0, 100).id;
+    e.doc->setScript(script, "Advanced");
+    e.root.layout();
+    auto* view = e.view->nodeView(replace);
+    CHECK(view);
+    if (!view) return;
+    const auto visible = [&](const char* name) { return view->pinCenter(name, fg::PinDir::In).has_value(); };
+    const auto toggle = [&] {
+        e.click(e.view->itemPosition(*view) + Point{view->size().width / 2, view->size().height - 10});
+    };
+    const float compact = view->size().height;
+    CHECK(visible("To") && !visible("Limit") && !visible("Ignore Case"));
+    toggle();
+    CHECK(view->size().height > compact && visible("Limit") && visible("Ignore Case"));
+    toggle();
+    CHECK(view->size().height == compact && !visible("Limit") && !e.doc->canUndo());
+    graph.findNode(replace)->defaults["Limit"] = fg::Value(2);
+    graph.connections.push_back({empty, "Result", replace, "Ignore Case"});
+    e.doc->setScript(script, "Advanced");
+    e.root.layout();
+    view = e.view->nodeView(replace);
+    CHECK(view && visible("Limit") && visible("Ignore Case") && e.links() == 1);
+}
+
+TEST(theSearchAcceptsCompactNamesAndCategories) {
+    for (const auto* query : {"String.FindAll", "find all", "String|Find All"}) {
+        Edited e;
+        e.click({500, 500});
+        e.key(Key::Space);
+        CHECK(e.host.open().size() == 1);
+        if (e.host.open().empty()) return;
+        auto& search = e.host.open()[0]->root;
+        const auto children = search.content()->children();
+        CHECK(children.size() == 3);
+        if (children.size() != 3) return;
+        CHECK(children[1]->visible() && !children[2]->visible());
+        e.type("no results for this search", &search);
+        search.layout();
+        CHECK(!children[1]->visible() && children[2]->visible());
+        static_cast<glw::SearchField&>(*children[0]).clear();
+        search.layout();
+        CHECK(children[1]->visible() && !children[2]->visible());
+        e.type(query, &search);
+        search.layout();
+        Edited::key(search, Key::Enter);
+        e.root.layout();
+        CHECK(e.view->selectedNodes().size() == 1);
+        if (!e.view->selectedNodes().empty())
+            CHECK(e.node(*e.view->selectedNodes().begin()).def == "fn:String.Find All");
+    }
+}
+
 TEST(theSearchFindsNodesByTheirKeywords) {
     Edited e;
     e.move({500, 500});

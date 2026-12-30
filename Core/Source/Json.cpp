@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Abdolmanaf Mehrabi Sisakht
 // SPDX-License-Identifier: MIT
 #include <FlowGraph/Json.hpp>
+#include "Utf8.hpp"
 
 #include <cctype>
 #include <charconv>
@@ -153,20 +154,6 @@ struct Parser {
     bool eat(char c) { ws(); if (p < end && *p == c) { ++p; return true; } return false; }
     void expect(char c) { if (!eat(c)) fail(std::string("expected '") + c + "'"); }
 
-    static void appendUtf8(std::string& s, uint32_t cp) {
-        if (cp < 0x80) s.push_back(static_cast<char>(cp));
-        else if (cp < 0x800) { s.push_back(static_cast<char>(0xC0 | (cp >> 6))); s.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
-        else if (cp < 0x10000) {
-            s.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-            s.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-            s.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        } else {
-            s.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-            s.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-            s.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-            s.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        }
-    }
     uint32_t hex4() {
         uint32_t v = 0;
         for (int i = 0; i < 4; ++i) {
@@ -206,7 +193,7 @@ struct Parser {
                         uint32_t lo = hex4();
                         cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
                     }
-                    appendUtf8(s, cp);
+                    utf8::append(s, cp);
                     break;
                 }
                 default: fail("bad escape sequence");

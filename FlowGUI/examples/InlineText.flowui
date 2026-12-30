@@ -1,0 +1,779 @@
+{
+  "format": "flowgraph-form",
+  "version": 3,
+  "layout": {
+    "kind": "vertical",
+    "margins": {
+      "start": 14,
+      "top": 14,
+      "end": 14,
+      "bottom": 14
+    },
+    "spacing": 8,
+    "items": [
+      {
+        "id": "Heading",
+        "title": "Inline text",
+        "type": "Label",
+        "properties": {
+          "fontSize": 24
+        }
+      },
+      {
+        "id": "Actions",
+        "title": "Formatting",
+        "layout": {
+          "kind": "horizontal",
+          "spacing": 10,
+          "items": [
+            {
+              "id": "Highlight",
+              "title": "Highlight selection",
+              "type": "Button",
+              "properties": {
+                "appearance": 1
+              }
+            },
+            {
+              "id": "Clear",
+              "title": "Clear formatting",
+              "type": "Button"
+            }
+          ]
+        }
+      },
+      {
+        "id": "Editor",
+        "title": "Text",
+        "type": "TextEdit",
+        "placement": {
+          "stretch": 1
+        },
+        "properties": {
+          "wrap": true,
+          "lineNumbers": true
+        }
+      },
+      {
+        "id": "Status",
+        "title": "Caret",
+        "layout": {
+          "kind": "horizontal",
+          "spacing": 10,
+          "items": [
+            {
+              "id": "LineCaption",
+              "title": "Line",
+              "type": "Label"
+            },
+            {
+              "id": "LineValue",
+              "title": "0",
+              "type": "Label"
+            },
+            {
+              "id": "ColumnCaption",
+              "title": "Column",
+              "type": "Label"
+            },
+            {
+              "id": "ColumnValue",
+              "title": "0",
+              "type": "Label"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Inline Text",
+    "variables": [],
+    "graphs": [
+      {
+        "name": "EventGraph",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Form.Opened",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "id": 2,
+            "def": "m:FormTextEdit.Append Text Block",
+            "x": 340,
+            "y": 0,
+            "defaults": {
+              "Text": "  DRAFT  "
+            }
+          },
+          {
+            "id": 3,
+            "def": "hostvar:Editor",
+            "x": 305,
+            "y": 220
+          },
+          {
+            "id": 4,
+            "def": "fn:UI.Make Text Style",
+            "x": 340,
+            "y": 470,
+            "defaults": {
+              "Size": 17.0,
+              "Underline": false,
+              "Strikeout": true
+            }
+          },
+          {
+            "id": 5,
+            "def": "fn:Graphics.Make Color",
+            "x": 20,
+            "y": 470,
+            "defaults": {
+              "Red": 85,
+              "Green": 58,
+              "Blue": 0,
+              "Alpha": 255
+            }
+          },
+          {
+            "id": 6,
+            "def": "fn:Graphics.Make Color",
+            "x": 20,
+            "y": 680,
+            "defaults": {
+              "Red": 255,
+              "Green": 214,
+              "Blue": 115,
+              "Alpha": 255
+            }
+          },
+          {
+            "id": 7,
+            "def": "m:FormTextEdit.Append Text Block",
+            "x": 740,
+            "y": 0,
+            "defaults": {
+              "Text": "   "
+            }
+          },
+          {
+            "id": 8,
+            "def": "hostvar:Editor",
+            "x": 705,
+            "y": 220
+          },
+          {
+            "id": 9,
+            "def": "m:FormTextEdit.Append Text Block",
+            "x": 1140,
+            "y": 0,
+            "defaults": {
+              "Text": "  Published  "
+            }
+          },
+          {
+            "id": 10,
+            "def": "hostvar:Editor",
+            "x": 1105,
+            "y": 220
+          },
+          {
+            "id": 11,
+            "def": "fn:UI.Make Text Style",
+            "x": 1140,
+            "y": 470,
+            "defaults": {
+              "Size": 24.0,
+              "Underline": false,
+              "Strikeout": false
+            }
+          },
+          {
+            "id": 12,
+            "def": "fn:Graphics.Make Color",
+            "x": 820,
+            "y": 470,
+            "defaults": {
+              "Red": 12,
+              "Green": 81,
+              "Blue": 62,
+              "Alpha": 255
+            }
+          },
+          {
+            "id": 13,
+            "def": "fn:Graphics.Make Color",
+            "x": 820,
+            "y": 680,
+            "defaults": {
+              "Red": 162,
+              "Green": 243,
+              "Blue": 204,
+              "Alpha": 255
+            }
+          },
+          {
+            "id": 14,
+            "def": "m:FormTextEdit.Append Text Block",
+            "x": 1540,
+            "y": 0,
+            "defaults": {
+              "Text": "   "
+            }
+          },
+          {
+            "id": 15,
+            "def": "hostvar:Editor",
+            "x": 1505,
+            "y": 220
+          },
+          {
+            "id": 16,
+            "def": "m:FormTextEdit.Append Text Block",
+            "x": 1940,
+            "y": 0,
+            "defaults": {
+              "Text": "متن فارسی و English"
+            }
+          },
+          {
+            "id": 17,
+            "def": "hostvar:Editor",
+            "x": 1905,
+            "y": 220
+          },
+          {
+            "id": 18,
+            "def": "fn:UI.Make Text Style",
+            "x": 1940,
+            "y": 470,
+            "defaults": {
+              "Size": 27.0,
+              "Underline": true,
+              "Strikeout": false
+            }
+          },
+          {
+            "id": 19,
+            "def": "fn:Graphics.Make Color",
+            "x": 1620,
+            "y": 470,
+            "defaults": {
+              "Red": 255,
+              "Green": 255,
+              "Blue": 255,
+              "Alpha": 255
+            }
+          },
+          {
+            "id": 20,
+            "def": "fn:Graphics.Make Color",
+            "x": 1620,
+            "y": 680,
+            "defaults": {
+              "Red": 69,
+              "Green": 70,
+              "Blue": 165,
+              "Alpha": 255
+            }
+          },
+          {
+            "id": 21,
+            "def": "m:FormTextEdit.Append Text Block",
+            "x": 2340,
+            "y": 0,
+            "defaults": {
+              "Text": "   Resize this window to wrap the same paragraph. Select a few words and highlight them, then try Undo."
+            }
+          },
+          {
+            "id": 22,
+            "def": "hostvar:Editor",
+            "x": 2305,
+            "y": 220
+          },
+          {
+            "id": 23,
+            "def": "event:Highlight.Clicked",
+            "x": 0,
+            "y": 1180
+          },
+          {
+            "id": 24,
+            "def": "m:FormTextEdit.Set Selection Style",
+            "x": 500,
+            "y": 1180
+          },
+          {
+            "id": 25,
+            "def": "hostvar:Editor",
+            "x": 465,
+            "y": 1400
+          },
+          {
+            "id": 26,
+            "def": "fn:UI.Make Text Style",
+            "x": 500,
+            "y": 1600,
+            "defaults": {
+              "Size": 21.0,
+              "Underline": true,
+              "Strikeout": false
+            }
+          },
+          {
+            "id": 27,
+            "def": "fn:Graphics.Make Color",
+            "x": 180,
+            "y": 1600,
+            "defaults": {
+              "Red": 64,
+              "Green": 44,
+              "Blue": 6,
+              "Alpha": 255
+            }
+          },
+          {
+            "id": 28,
+            "def": "fn:Graphics.Make Color",
+            "x": 180,
+            "y": 1810,
+            "defaults": {
+              "Red": 255,
+              "Green": 219,
+              "Blue": 124,
+              "Alpha": 255
+            }
+          },
+          {
+            "id": 29,
+            "def": "event:Clear.Clicked",
+            "x": 1000,
+            "y": 1180
+          },
+          {
+            "id": 30,
+            "def": "m:FormTextEdit.Set Selection Style",
+            "x": 1400,
+            "y": 1180
+          },
+          {
+            "id": 31,
+            "def": "hostvar:Editor",
+            "x": 1365,
+            "y": 1400
+          },
+          {
+            "id": 32,
+            "def": "event:Editor.Caret Changed",
+            "x": 0,
+            "y": 2300
+          },
+          {
+            "id": 33,
+            "def": "fn:String.To String",
+            "x": 300,
+            "y": 2390
+          },
+          {
+            "id": 34,
+            "def": "m:FormLabel.Set Text",
+            "x": 780,
+            "y": 2300
+          },
+          {
+            "id": 35,
+            "def": "hostvar:LineValue",
+            "x": 530,
+            "y": 2520
+          },
+          {
+            "id": 36,
+            "def": "fn:String.To String",
+            "x": 300,
+            "y": 2720
+          },
+          {
+            "id": 37,
+            "def": "m:FormLabel.Set Text",
+            "x": 1200,
+            "y": 2630
+          },
+          {
+            "id": 38,
+            "def": "hostvar:ColumnValue",
+            "x": 950,
+            "y": 2850
+          }
+        ],
+        "connections": [
+          {
+            "from": [
+              1,
+              "Then"
+            ],
+            "to": [
+              2,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              3,
+              "Value"
+            ],
+            "to": [
+              2,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              5,
+              "Color"
+            ],
+            "to": [
+              4,
+              "Foreground"
+            ]
+          },
+          {
+            "from": [
+              6,
+              "Color"
+            ],
+            "to": [
+              4,
+              "Background"
+            ]
+          },
+          {
+            "from": [
+              4,
+              "Style"
+            ],
+            "to": [
+              2,
+              "Style"
+            ]
+          },
+          {
+            "from": [
+              2,
+              "Then"
+            ],
+            "to": [
+              7,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              8,
+              "Value"
+            ],
+            "to": [
+              7,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              7,
+              "Then"
+            ],
+            "to": [
+              9,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              10,
+              "Value"
+            ],
+            "to": [
+              9,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              12,
+              "Color"
+            ],
+            "to": [
+              11,
+              "Foreground"
+            ]
+          },
+          {
+            "from": [
+              13,
+              "Color"
+            ],
+            "to": [
+              11,
+              "Background"
+            ]
+          },
+          {
+            "from": [
+              11,
+              "Style"
+            ],
+            "to": [
+              9,
+              "Style"
+            ]
+          },
+          {
+            "from": [
+              9,
+              "Then"
+            ],
+            "to": [
+              14,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              15,
+              "Value"
+            ],
+            "to": [
+              14,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              14,
+              "Then"
+            ],
+            "to": [
+              16,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              17,
+              "Value"
+            ],
+            "to": [
+              16,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              19,
+              "Color"
+            ],
+            "to": [
+              18,
+              "Foreground"
+            ]
+          },
+          {
+            "from": [
+              20,
+              "Color"
+            ],
+            "to": [
+              18,
+              "Background"
+            ]
+          },
+          {
+            "from": [
+              18,
+              "Style"
+            ],
+            "to": [
+              16,
+              "Style"
+            ]
+          },
+          {
+            "from": [
+              16,
+              "Then"
+            ],
+            "to": [
+              21,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              22,
+              "Value"
+            ],
+            "to": [
+              21,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              23,
+              "Then"
+            ],
+            "to": [
+              24,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              25,
+              "Value"
+            ],
+            "to": [
+              24,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              27,
+              "Color"
+            ],
+            "to": [
+              26,
+              "Foreground"
+            ]
+          },
+          {
+            "from": [
+              28,
+              "Color"
+            ],
+            "to": [
+              26,
+              "Background"
+            ]
+          },
+          {
+            "from": [
+              26,
+              "Style"
+            ],
+            "to": [
+              24,
+              "Style"
+            ]
+          },
+          {
+            "from": [
+              29,
+              "Then"
+            ],
+            "to": [
+              30,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              31,
+              "Value"
+            ],
+            "to": [
+              30,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              32,
+              "Line"
+            ],
+            "to": [
+              33,
+              "Value"
+            ]
+          },
+          {
+            "from": [
+              32,
+              "Then"
+            ],
+            "to": [
+              34,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              35,
+              "Value"
+            ],
+            "to": [
+              34,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              33,
+              "Result"
+            ],
+            "to": [
+              34,
+              "Text"
+            ]
+          },
+          {
+            "from": [
+              32,
+              "Column"
+            ],
+            "to": [
+              36,
+              "Value"
+            ]
+          },
+          {
+            "from": [
+              34,
+              "Then"
+            ],
+            "to": [
+              37,
+              "In"
+            ]
+          },
+          {
+            "from": [
+              38,
+              "Value"
+            ],
+            "to": [
+              37,
+              "Target"
+            ]
+          },
+          {
+            "from": [
+              36,
+              "Result"
+            ],
+            "to": [
+              37,
+              "Text"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

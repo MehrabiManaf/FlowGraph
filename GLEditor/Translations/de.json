@@ -1747,6 +1747,7 @@
     "Text color": ["Text color", "Textfarbe"],
     "Font size": ["Font size", "Schriftgröße"],
     "Text alignment": ["Text alignment", "Textausrichtung"],
+    "Elide text": ["Elide text", "Text kürzen"],
     "Wrap text": ["Wrap text", "Zeilenumbruch"],
     "Tooltip": ["Tooltip", "Kurzinfo"],
     "Enabled": ["Enabled", "Aktiviert"],

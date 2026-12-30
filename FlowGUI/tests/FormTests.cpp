@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
+#include "DynamicControls.hpp"
 #include "EmbeddedEvents.hpp"
 #include "FormWindows.hpp"
 #include <fstream>
@@ -38,6 +39,8 @@
 #include <GLWidgets/Widgets/SpinBox.hpp>
 #include <GLWidgets/Widgets/TableView.hpp>
 #include <GLWidgets/Widgets/TextEdit.hpp>
+#include <GLWidgets/Widgets/WindowFrame.hpp>
+#include <GLWidgets/Widgets/ScrollArea.hpp>
 #include <GLWidgets/Widgets/TreeView.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 #include <algorithm>
@@ -2397,6 +2400,235 @@ void checkDesktopControls() {
     check(panes.weights()[0] == 50, "equalize pane sizes");
 }
 
+void checkTextBlocks() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {{.id = "Notes", .content = Control{"TextEdit", fg::Json::parse(R"({"wrap":true})")}}};
+    auto& graph = form.logic.addEventGraph();
+    const auto opened = graph.addNode("event:Form.Opened").id;
+    const auto target = graph.addNode("hostvar:Notes").id;
+    const auto ink = graph.addNode("fn:Graphics.Make Color").id;
+    graph.nodes.back().defaults["Green"] = 180;
+    const auto bg = graph.addNode("fn:Graphics.Make Color").id;
+    graph.nodes.back().defaults["Blue"] = 200;
+    graph.nodes.back().defaults["Alpha"] = 128;
+    const auto format = graph.addNode("fn:UI.Make Text Style").id;
+    graph.nodes.back().defaults = {{"Size", 30.}, {"Underline", true}};
+    const auto first = graph.addNode("m:FormTextEdit.Append Text Block").id;
+    graph.nodes.back().defaults["Text"] = "Prefix ";
+    const auto second = graph.addNode("m:FormTextEdit.Append Text Block").id;
+    graph.nodes.back().defaults["Text"] = "سلام FlowGraph mixed text wraps across several rows.";
+    graph.connections = {{opened, "Then", first, "In"}, {target, "Value", first, "Target"},
+        {first, "Then", second, "In"}, {target, "Value", second, "Target"}, {format, "Style", second, "Style"},
+        {ink, "Color", format, "Foreground"}, {bg, "Color", format, "Background"}};
+    UiQueue queue;
+    FormTestRoot ui;
+    auto view = makeFormView(form, {}, {}, queue.dispatcher());
+    auto& notes = dynamic_cast<glw::TextEdit&>(*view->children()[0]);
+    ui.root().setSize({260, 420});
+    ui.mount(std::move(view));
+    ui.root().layout();
+    queue.applyNext(); // Form.Opened
+    queue.applyNext();
+    queue.applyNext();
+    ui.root().layout();
+    check(notes.wrap() && notes.lineCount() == 1 && notes.line(0).starts_with("Prefix سلام"), "inline block added a line");
+    auto style = notes.blockStyleAt({0, 7});
+    check(style.foreground && style.background && style.foreground->g > .7f && style.background->b > .78f &&
+          style.background->a > .49f && style.background->a < .51f && style.size == 30 && style.underline &&
+          notes.blockStyleAt({0, 6}) == glw::TextBlockStyle{}, "inline format or alpha lost");
+    const auto end = glw::TextPosition{0, notes.line(0).size()};
+    const float y = notes.pointOf(end).y;
+    glw::paint::DrawList list;
+    ui.root().paint(list);
+    ui.root().setSize({1300, 420});
+    ui.root().layout();
+    check(notes.pointOf(end).y < y && notes.lineCount() == 1, "reflow did not preserve the paragraph");
+
+    std::int64_t line = -1, column = -1;
+    auto widget = findControl(standardControls(), "TextEdit").create(form.root.items[0],
+        [&](std::string_view event, std::vector<fg::Value> args) {
+            if (event == "Caret Changed") { line = args.at(0).toInt(); column = args.at(1).toInt(); }
+        });
+    auto& edit = dynamic_cast<glw::TextEdit&>(*widget);
+    edit.setText("Hello\nآ😀x");
+    edit.select({1, 0}, {1, 6});
+    check(line == 1 && column == 2, "caret column must count Unicode code points");
+}
+
+void checkTextSelection() {
+    using namespace flowgui;
+    for (const std::string mode : {"LineEdit", "Search", "TextEdit"}) {
+        const bool multi = mode == "TextEdit";
+        const std::string type = multi ? "TextEdit" : "LineEdit";
+        auto properties = fg::Json::object();
+        if (mode == "Search") properties.set("search", true);
+        properties.set("text", multi ? "آ😀\nبZ" : "آ😀بZ");
+        auto form = Form::blank();
+        form.root.items = {{.id = "Editor", .content = Control{type, properties}},
+                           {.id = "Readout", .content = Control{"Label"}}};
+        auto& graph = form.logic.addEventGraph();
+        const auto input = graph.addNode("hostvar:Editor").id;
+        const auto output = graph.addNode("hostvar:Readout").id;
+        auto previous = graph.addNode("event:Form.Opened").id;
+        auto command = [&](const char* name, std::map<std::string, fg::Value> args = {}) {
+            const auto id = graph.addNode("m:Form" + type + "." + name).id;
+            graph.nodes.back().defaults = std::move(args);
+            graph.connections.insert(graph.connections.end(), {{previous, "Then", id, "In"}, {input, "Value", id, "Target"}});
+            previous = id;
+            return id;
+        };
+        command("Set Selection", {{"Start", 1}, {"Length", multi ? 3 : 2}});
+        const auto read = command("Get Selected Text");
+        const auto report = graph.addNode("m:FormLabel.Set Text").id;
+        graph.connections.insert(graph.connections.end(), {{read, "Then", report, "In"}, {read, "Result", report, "Text"},
+                                                           {output, "Value", report, "Target"}});
+        previous = report;
+        command("Replace Selection", {{"Text", "x"}});
+        if (multi) {
+            command("Append Styled Line", {{"Text", "OK"}, {"Tone", 2}});
+            command("Append Line", {{"Text", "Check"}, {"Tone", 3}});
+            command("Scroll To End");
+        }
+        UiQueue queue;
+        std::weak_ptr<fg::AsyncExecutor> worker;
+        auto view = makeFormView(form, {}, {}, queue.dispatcher(), &worker);
+        worker.lock()->postEvent("Form.Opened");
+        for (int i = 0; i < (multi ? 7 : 4); ++i) queue.applyNext();
+        check(dynamic_cast<glw::Label&>(*view->children()[1]).text().source == (multi ? "😀\nب" : "😀ب"),
+              "selection offsets diverged from String.Substring");
+        auto& field = *view->children()[0];
+        if (multi) {
+            auto& edit = dynamic_cast<glw::TextEdit&>(field);
+            check(edit.text() == "آxZ\nOK\nCheck" && edit.lineTone(1) == glw::LineTone::Success &&
+                  edit.lineTone(2) == glw::LineTone::Warning, "styled text edit failed");
+        } else {
+            auto& edit = mode == "Search" ? dynamic_cast<glw::SearchField&>(field).field() : dynamic_cast<glw::LineEdit&>(field);
+            check(edit.text() == "آxZ", "single line selection replacement failed");
+        }
+    }
+}
+
+void checkControlLifetime() {
+    using namespace flowgui;
+    using namespace flowgui::controls;
+    UiQueue queue;
+    FormBindings form;
+    auto widget = std::make_unique<glw::Widget>();
+    ControlReference target(*widget, queue.dispatcher(), "old row");
+    form.roots.push_back(target.binding());
+    bool touched = false;
+    target.update<glw::Widget>([&](auto&) { touched = true; });
+    auto read = StackReference::Ui::invokeOnUi<int>(target, [](auto&) { return 42; });
+    form.invalidateControls();
+    widget.reset();
+    queue.applyNext();
+    queue.applyNext();
+    check(!target.valid() && !touched, "queued write reached a retired widget");
+    bool rejected = false;
+    try { (void)read.get(); } catch (const fg::ScriptError&) { rejected = true; }
+    check(rejected, "queued read of a retired widget did not report removal");
+
+    glw::Widget host;
+    StackReference stack(host, queue.dispatcher(), "rows");
+    auto add = stack.append<StackReference>("Horizontal");
+    queue.applyNext();
+    auto row = add.get();
+    auto addBar = row->append<TypedControlReference<glw::ProgressBar>>("ProgressBar");
+    queue.applyNext();
+    auto bar = addBar.get();
+    auto remove = StackReference::remove(*row);
+    bar->update<glw::ProgressBar>([&](auto&) { touched = true; });
+    queue.applyNext();
+    remove.get();
+    queue.applyNext();
+    check(host.children().empty() && !row->valid() && !bar->valid() && !touched, "subtree survived removal");
+    rejected = false;
+    try { bar->requireValid(); } catch (const fg::ScriptError&) { rejected = true; }
+    check(rejected, "removed control still usable");
+    auto invalid = StackReference::remove(stack);
+    queue.applyNext();
+    rejected = false;
+    try { invalid.get(); } catch (const fg::ScriptError&) { rejected = true; }
+    check(rejected && stack.valid(), "Logic removed a Designer control");
+}
+
+void checkDynamicControls() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    FormLayout list{.kind = LayoutKind::Vertical};
+    list.scroll.emplace();
+    list.items.push_back({.id = "Status", .title = "Ready", .content = Control{"Label"}});
+    form.root.items = {{.id = "Rows", .content = list}, {.id = "Add", .title = "Add", .content = Control{"Button"}}};
+    form.root.items.front().placement.setMode(false, LayoutKind::Vertical, SlotMode::Content);
+    auto& g = form.logic.addEventGraph();
+    const auto add = g.addNode("event:Add.Clicked").id;
+    const auto listRef = g.addNode("hostvar:Rows").id;
+    const auto row = g.addNode("m:FormStackLayout.Add Horizontal Layout").id;
+    const auto label = g.addNode("m:FormStackLayout.Add Label").id;
+    g.nodes.back().defaults["Text"] = "File";
+    const auto size = g.addNode("m:FormLabel.Set Font Size").id;
+    g.nodes.back().defaults["Size"] = 24.;
+    const auto meter = g.addNode("m:FormStackLayout.Add Progress Bar").id;
+    const auto progress = g.addNode("m:FormProgressBar.Set Value").id;
+    g.nodes.back().defaults["Value"] = 45.;
+    const auto button = g.addNode("m:FormStackLayout.Add Button").id;
+    g.nodes.back().defaults["Text"] = "Remove";
+    g.nodes.back().defaults["Key"] = "file-7";
+    const auto clicked = g.addNode("event:Rows.Button Clicked").id;
+    const auto status = g.addNode("hostvar:Status").id;
+    const auto report = g.addNode("m:FormLabel.Set Text").id;
+    const auto clear = g.addNode("m:FormStackLayout.Clear Dynamic Children").id;
+    g.connections = {
+        {add, "Then", row, "In"}, {listRef, "Value", row, "Target"},
+        {row, "Then", label, "In"}, {row, "Result", label, "Target"},
+        {label, "Then", size, "In"}, {label, "Result", size, "Target"},
+        {size, "Then", meter, "In"}, {row, "Result", meter, "Target"},
+        {meter, "Then", progress, "In"}, {meter, "Result", progress, "Target"},
+        {progress, "Then", button, "In"}, {row, "Result", button, "Target"},
+        {clicked, "Then", report, "In"}, {status, "Value", report, "Target"}, {clicked, "Key", report, "Text"},
+        {report, "Then", clear, "In"}, {listRef, "Value", clear, "Target"}};
+    form.save("Dynamic.flowui");
+    auto restored = Form::load("Dynamic.flowui", standardControls());
+    UiQueue queue;
+    FormTestRoot ui;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher());
+    auto& scroll = dynamic_cast<glw::ScrollArea&>(*view->children()[0]->children()[0]);
+    auto& rows = *scroll.content();
+    auto& trigger = dynamic_cast<glw::Button&>(*view->children()[1]);
+    auto frame = std::make_unique<glw::WindowFrame>(std::move(view));
+    auto& title = frame->titleBar();
+    ui.root().setSize({1536, 768});
+    ui.mount(std::move(frame));
+    ui.root().layout();
+    const float initial = title.size().height;
+    for (int count = 0; count < 30; ++count) {
+        trigger.click();
+        for (int i = 0; i < 6; ++i) queue.applyNext();
+        ui.root().layout();
+    }
+    check(initial > 0 && title.size().height == initial, "growing scroll content resized the title bar");
+    check(scroll.maximumOffset().y > 0 && trigger.bounds().bottom() <= trigger.parent()->size().height + .5f,
+          "growing rows must scroll inside the viewport without displacing siblings");
+    ui.root().setSize({680, 400});
+    ui.root().layout();
+    check(title.size().height == initial && scroll.maximumOffset().y > 0, "resizing broke the title or scroll viewport");
+    check(rows.children().size() == 31, "dynamic row not appended");
+    const auto children = rows.children()[1]->children();
+    check(children.size() == 3, "missing row controls");
+    check(dynamic_cast<glw::Label&>(*children[0]).text().source == "File" &&
+          children[0]->size().height > 0 && children[1]->bounds().left() >= children[0]->bounds().right(),
+          "dynamic label or row layout failed");
+    check(dynamic_cast<glw::ProgressBar&>(*children[1]).value() == 45, "typed progress target failed");
+    dynamic_cast<glw::Button&>(*children[2]).click();
+    queue.applyNext();
+    queue.applyNext();
+    ui.root().layout();
+    check(rows.children().size() == 1 && dynamic_cast<glw::Label&>(*rows.children()[0]).text().source == "file-7",
+          "clearing dynamic controls lost the static label or the button key");
+    check(scroll.maximumOffset().y == 0 && title.size().height == initial, "empty list kept a stale scroll range");
+}
+
 void checkPaletteControls(const std::string& imagePlugins) {
     using namespace flowgui;
     auto form = Form::blank();
@@ -2583,6 +2815,10 @@ int main(int argc, char** argv) {
         checkDialogs();
         checkPanelAndTheme();
         checkBasicControls();
+        checkTextSelection();
+        checkTextBlocks();
+        checkControlLifetime();
+        checkDynamicControls();
         checkMenusAndDocks();
         checkDockableToolbar();
         std::cerr << "Testing control references\n";

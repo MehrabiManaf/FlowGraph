@@ -34,7 +34,6 @@
     "node:filesystem.file.readbytes": ["Read Bytes", "バイト列を読む"],
     "node:filesystem.file.readbytes#doc": ["Reads up to Count bytes (Count -1: all the rest) from where reading is, as they are: for files that are not text (images, archives, binary formats). Fewer at the end of the file, none after it (Is At End says when). A big read is done in the background (Stop stops it). The script waits for it; the application does not. Failed, and the reason in Error, when it cannot be done.", "読み込んだ位置から最大「数」バイト（-1 なら残りすべて）をそのまま読み込みます。テキストでないファイル（画像、アーカイブ、バイナリ形式）用です。ファイルの末尾では少なくなり、その後は 0 バイトです（「末尾か」で分かります）。大きな読み込みはバックグラウンドで行います（停止で止まります）。 スクリプトは完了を待ちますが、アプリケーションは止まりません。できないときは「失敗」に進み、理由は「エラー」に入ります。"],
     "pin:filesystem.file.readbytes/Target#doc": ["The file Open File opened", "「ファイルを開く」で開いたファイル"],
-    "pin:filesystem.file.readbytes/Count": ["Count", "数"],
     "pin:filesystem.file.readbytes/Count#doc": ["How many bytes at most; -1: all the rest", "最大バイト数。-1 なら残りすべて"],
     "pin:filesystem.file.readbytes/Failed#doc": ["When it could not be done: Error says why", "できなかったとき：理由は「エラー」に"],
     "pin:filesystem.file.readbytes/Bytes#doc": ["The bytes (fewer at the end of the file; empty when it failed)", "バイト列（ファイルの末尾では少なくなり、失敗したときは空）"],

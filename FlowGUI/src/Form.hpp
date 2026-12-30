@@ -156,7 +156,12 @@ struct FormTimer {
     static bool validInterval(double milliseconds);
 };
 struct FormInstance;
+namespace controls { struct ControlBinding; }
 struct FormBindings {
+    // Owned by the UI thread, even when the VM retains references after close.
+    std::vector<std::shared_ptr<controls::ControlBinding>> roots;
+    void invalidateControls();
+    ~FormBindings() { invalidateControls(); }
     using Answer = std::function<void(std::optional<std::size_t>, std::string)>;
     using ChartPalette = decltype(glw::ChartStyle::series);
     std::map<std::string, fg::Value, std::less<>> controls;
@@ -217,7 +222,8 @@ void registerFormNodes(fg::Registry&, bool standalone = true);
 struct Form;
 fg::Script readFormLogic(const fg::Json& json, const Form* owner = nullptr);
 void bindItem(fg::Registry&, const FormItem&, glw::Widget* widget = nullptr, const UiDispatch& dispatch = {}, FormBindings* bindings = nullptr);
-void attachItem(fg::Registry&, const FormItem&, glw::Widget&, const UiDispatch&, FormBindings&, const std::string& key);
+void attachItem(fg::Registry&, const FormItem&, glw::Widget&, const UiDispatch&, FormBindings&, const std::string& key,
+                FormEvent fire = {}, glw::Widget* stackContent = nullptr);
 void attachAction(fg::Registry&, const std::string& key, std::shared_ptr<glw::Action>, const UiDispatch&, FormBindings&);
 void bindTimer(fg::Registry&, const FormTimer&);
 void bindAction(fg::Registry&, const FormAction&);

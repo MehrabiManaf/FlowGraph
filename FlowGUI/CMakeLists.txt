@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-add_library(FlowGUIRuntime STATIC src/Components.cpp src/Controls.cpp src/Dashboard.cpp src/Desktop.cpp src/Editors.cpp src/DisplayControls.cpp src/Dialogs.cpp src/Form.cpp src/FormProject.cpp src/FormWindows.cpp src/FormLayoutView.cpp src/InputControls.cpp src/PluginForms.cpp src/Runtime.cpp)
+add_library(FlowGUIRuntime STATIC src/BasicControls.cpp src/Components.cpp src/Controls.cpp src/Dashboard.cpp src/Desktop.cpp src/Editors.cpp src/DisplayControls.cpp src/Dialogs.cpp src/Form.cpp src/FormProject.cpp src/FormWindows.cpp src/FormLayoutView.cpp src/InputControls.cpp src/PluginForms.cpp src/Runtime.cpp)
 add_library(FlowGUI::Runtime ALIAS FlowGUIRuntime)
 target_link_libraries(FlowGUIRuntime PUBLIC FlowGraph::Core FlowGraph::Extensions GLWidgets::GLWidgets)
 target_include_directories(FlowGUIRuntime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -15,7 +15,8 @@ endif()
 add_subdirectory("${PROJECT_SOURCE_DIR}/Apps/FlowGUI" "${CMAKE_CURRENT_BINARY_DIR}/runner")
 
 if(FG_BUILD_TESTS)
-    foreach(example Dashboard NestedDashboard ControlDashboard Charts Events TrailJournal SignalDesk TicketDesks SharedCharts)
+    foreach(example Dashboard NestedDashboard ControlDashboard Charts Events TrailJournal SignalDesk TicketDesks SharedCharts
+                    ReadingList InlineText)
         add_test(NAME FlowGUI${example} COMMAND flowgui --check "${CMAKE_CURRENT_SOURCE_DIR}/examples/${example}.flowui")
     endforeach()
     if(TARGET FileSystem)

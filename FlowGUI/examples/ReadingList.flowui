@@ -1,0 +1,390 @@
+{
+  "format": "flowgraph-project",
+  "version": 2,
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Reading List",
+    "variables": [],
+    "graphs": [
+      {
+        "name": "EventGraph",
+        "kind": "event",
+        "nodes": [
+          {
+            "id": 1,
+            "def": "event:Add.Clicked",
+            "x": 0.0,
+            "y": 0.0,
+            "props": {
+              "sig": "()"
+            }
+          },
+          {
+            "id": 2,
+            "def": "hostvar:Rows",
+            "x": 340.0,
+            "y": 245.0
+          },
+          {
+            "id": 3,
+            "def": "m:FormStackLayout.Add Horizontal Layout",
+            "x": 700.0,
+            "y": 0.0
+          },
+          {
+            "id": 4,
+            "def": "m:FormStackLayout.Add Label",
+            "x": 1050.0,
+            "y": 0.0
+          },
+          {
+            "id": 5,
+            "def": "m:FormLabel.Set Font Size",
+            "x": 1350.0,
+            "y": 0.0,
+            "defaults": {
+              "Size": 17
+            }
+          },
+          {
+            "id": 6,
+            "def": "m:FormStackLayout.Add Progress Bar",
+            "x": 1670.0,
+            "y": 0.0
+          },
+          {
+            "id": 7,
+            "def": "m:FormProgressBar.Set Value",
+            "x": 2010.0,
+            "y": 0.0
+          },
+          {
+            "id": 8,
+            "def": "m:FormStackLayout.Add Button",
+            "x": 2320.0,
+            "y": 0.0,
+            "defaults": {
+              "Text": "Log book"
+            }
+          },
+          {
+            "id": 9,
+            "def": "event:Rows.Button Clicked",
+            "x": 0.0,
+            "y": 680.0,
+            "props": {
+              "sig": "(Key: string)"
+            }
+          },
+          {
+            "id": 10,
+            "def": "hostvar:Log",
+            "x": 270.0,
+            "y": 925.0
+          },
+          {
+            "id": 11,
+            "def": "m:FormTextEdit.Append Styled Line",
+            "x": 610.0,
+            "y": 680.0,
+            "defaults": {
+              "Tone": 2
+            }
+          },
+          {
+            "id": 12,
+            "def": "m:FormStackLayout.Clear Dynamic Children",
+            "x": 610.0,
+            "y": 1150.0
+          },
+          {
+            "id": 13,
+            "def": "hostvar:Progress",
+            "x": 0.0,
+            "y": 225.0
+          },
+          {
+            "id": 14,
+            "def": "m:FormSpinBox.Get Value",
+            "x": 335.0,
+            "y": 0.0
+          },
+          {
+            "id": 15,
+            "def": "hostvar:Book",
+            "x": 0.0,
+            "y": 435.0
+          },
+          {
+            "id": 16,
+            "def": "m:FormLineEdit.Get Text",
+            "x": 335.0,
+            "y": 435.0
+          },
+          {
+            "id": 17,
+            "def": "fn:String.Trim Whitespace",
+            "x": 700.0,
+            "y": 435.0
+          },
+          {
+            "id": 18,
+            "def": "event:Clear.Clicked",
+            "x": 0.0,
+            "y": 1150.0,
+            "props": {
+              "sig": "()"
+            }
+          },
+          {
+            "id": 19,
+            "def": "hostvar:Rows",
+            "x": 260.0,
+            "y": 1350.0
+          },
+          {
+            "id": 20,
+            "def": "m:FormTextEdit.Scroll To End",
+            "x": 980.0,
+            "y": 680.0
+          }
+        ],
+        "connections": [
+          {
+            "from": [2, "Value"],
+            "to": [3, "Target"]
+          },
+          {
+            "from": [3, "Then"],
+            "to": [4, "In"]
+          },
+          {
+            "from": [3, "Result"],
+            "to": [4, "Target"]
+          },
+          {
+            "from": [4, "Then"],
+            "to": [5, "In"]
+          },
+          {
+            "from": [4, "Result"],
+            "to": [5, "Target"]
+          },
+          {
+            "from": [5, "Then"],
+            "to": [6, "In"]
+          },
+          {
+            "from": [3, "Result"],
+            "to": [6, "Target"]
+          },
+          {
+            "from": [6, "Then"],
+            "to": [7, "In"]
+          },
+          {
+            "from": [6, "Result"],
+            "to": [7, "Target"]
+          },
+          {
+            "from": [7, "Then"],
+            "to": [8, "In"]
+          },
+          {
+            "from": [3, "Result"],
+            "to": [8, "Target"]
+          },
+          {
+            "from": [9, "Then"],
+            "to": [11, "In"]
+          },
+          {
+            "from": [10, "Value"],
+            "to": [11, "Target"]
+          },
+          {
+            "from": [9, "Key"],
+            "to": [11, "Text"]
+          },
+          {
+            "from": [1, "Then"],
+            "to": [14, "In"]
+          },
+          {
+            "from": [13, "Value"],
+            "to": [14, "Target"]
+          },
+          {
+            "from": [14, "Then"],
+            "to": [3, "In"]
+          },
+          {
+            "from": [14, "Result"],
+            "to": [7, "Value"]
+          },
+          {
+            "from": [15, "Value"],
+            "to": [16, "Target"]
+          },
+          {
+            "from": [16, "Result"],
+            "to": [17, "String"]
+          },
+          {
+            "from": [17, "Result"],
+            "to": [4, "Text"]
+          },
+          {
+            "from": [17, "Result"],
+            "to": [8, "Key"]
+          },
+          {
+            "from": [18, "Then"],
+            "to": [12, "In"]
+          },
+          {
+            "from": [19, "Value"],
+            "to": [12, "Target"]
+          },
+          {
+            "from": [11, "Then"],
+            "to": [20, "In"]
+          },
+          {
+            "from": [10, "Value"],
+            "to": [20, "Target"]
+          }
+        ]
+      }
+    ]
+  },
+  "startup": "F1",
+  "nextId": 2,
+  "forms": [
+    {
+      "format": "flowgraph-form",
+      "version": 3,
+      "layout": {
+        "kind": "vertical",
+        "spacing": 10.0,
+        "margins": {
+          "start": 16.0,
+          "top": 16.0,
+          "end": 16.0,
+          "bottom": 16.0
+        },
+        "items": [
+          {
+            "id": "Heading",
+            "title": "Reading list",
+            "type": "Label",
+            "properties": {
+              "fontSize": 24
+            }
+          },
+          {
+            "id": "Intro",
+            "title": "Enter a book and your progress. Add a row, then choose a book to write it in the log.",
+            "type": "Label",
+            "properties": {
+              "wrap": true
+            }
+          },
+          {
+            "id": "Entry",
+            "title": "New book",
+            "placement": {
+              "height": "fixed"
+            },
+            "layout": {
+              "kind": "horizontal",
+              "spacing": 8.0,
+              "margins": {
+                "start": 5.0,
+                "top": 5.0,
+                "end": 5.0,
+                "bottom": 5.0
+              },
+              "items": [
+                {
+                  "id": "Book",
+                  "title": "Book",
+                  "placement": {
+                    "stretch": 1.0
+                  },
+                  "type": "LineEdit",
+                  "properties": {
+                    "text": "The Secret Garden",
+                    "placeholder": "Book title"
+                  }
+                },
+                {
+                  "id": "Progress",
+                  "title": "Progress",
+                  "type": "SpinBox",
+                  "properties": {
+                    "minimum": 0,
+                    "maximum": 100,
+                    "value": 45,
+                    "decimals": 0
+                  }
+                },
+                {
+                  "id": "Unit",
+                  "title": "%",
+                  "type": "Label"
+                },
+                {
+                  "id": "Add",
+                  "title": "Add book",
+                  "type": "Button",
+                  "properties": {
+                    "appearance": 1
+                  }
+                },
+                {
+                  "id": "Clear",
+                  "title": "Clear list",
+                  "type": "Button"
+                }
+              ]
+            }
+          },
+          {
+            "id": "Rows",
+            "title": "Books",
+            "placement": {
+              "height": "fixed"
+            },
+            "layout": {
+              "kind": "vertical",
+              "scroll": {},
+              "margins": {
+                "start": 5.0,
+                "top": 5.0,
+                "end": 5.0,
+                "bottom": 5.0
+              },
+              "items": []
+            }
+          },
+          {
+            "id": "Log",
+            "title": "Reading log",
+            "placement": {
+              "stretch": 1.0
+            },
+            "type": "TextEdit",
+            "properties": {
+              "readOnly": true,
+              "lineNumbers": false
+            }
+          }
+        ]
+      },
+      "name": "Reading List",
+      "id": "F1"
+    }
+  ]
+}

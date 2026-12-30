@@ -33,7 +33,6 @@
     "node:filesystem.file.readbytes": ["Read Bytes", "خواندن بایت‌ها"],
     "node:filesystem.file.readbytes#doc": ["Reads up to Count bytes (Count -1: all the rest) from where reading is, as they are: for files that are not text (images, archives, binary formats). Fewer at the end of the file, none after it (Is At End says when). A big read is done in the background (Stop stops it). The script waits for it; the application does not. Failed, and the reason in Error, when it cannot be done.", "حداکثر «تعداد» بایت (تعداد -1: همهٔ باقی‌مانده) را از جایی که خواندن رسیده، همان‌طور که هستند می‌خواند: برای فایل‌هایی که متن نیستند (تصویر، آرشیو، قالب‌های دودویی). در انتهای فایل کمتر، و بعد از آن هیچ («به انتها رسیده» می‌گوید کی). خواندن بزرگ در پس‌زمینه انجام می‌شود («توقف» آن را متوقف می‌کند). اسکریپت منتظر آن می‌ماند، برنامه نه. اگر انجام نشود، به ناموفق می‌رود و دلیلش در خطا است."],
     "pin:filesystem.file.readbytes/Target#doc": ["The file Open File opened", "فایلی که «باز کردن فایل» باز کرد"],
-    "pin:filesystem.file.readbytes/Count": ["Count", "تعداد"],
     "pin:filesystem.file.readbytes/Count#doc": ["How many bytes at most; -1: all the rest", "حداکثر چند بایت؛ -1: همهٔ باقی‌مانده"],
     "pin:filesystem.file.readbytes/Failed#doc": ["When it could not be done: Error says why", "وقتی انجام نشد: خطا دلیلش را می‌گوید"],
     "pin:filesystem.file.readbytes/Bytes#doc": ["The bytes (fewer at the end of the file; empty when it failed)", "بایت‌ها (در انتهای فایل کمتر؛ اگر ناموفق بود، خالی)"],

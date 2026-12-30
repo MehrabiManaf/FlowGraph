@@ -1747,6 +1747,7 @@
     "Text color": ["Text color", "テキスト色"],
     "Font size": ["Font size", "文字サイズ"],
     "Text alignment": ["Text alignment", "テキストの配置"],
+    "Elide text": ["Elide text", "テキストを省略"],
     "Wrap text": ["Wrap text", "テキストを折り返す"],
     "Tooltip": ["Tooltip", "ツールチップ"],
     "Enabled": ["Enabled", "有効"],

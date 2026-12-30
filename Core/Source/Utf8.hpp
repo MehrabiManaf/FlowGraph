@@ -45,6 +45,47 @@ inline size_t next(std::string_view s, size_t i) {
     return i;
 }
 
+// Consume one scalar or the longest valid prefix of an invalid sequence.
+inline constexpr uint32_t invalid = 0x110000;
+inline uint32_t decode(std::string_view b, size_t& i) {
+    const unsigned c = static_cast<unsigned char>(b[i]);
+    if (c < 0x80) { ++i; return c; }
+    if (c < 0xc2 || c > 0xf4) { ++i; return invalid; }
+    const size_t len = c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+    uint32_t value = c & (0x7fu >> len);
+    // the continuation bytes; the second one is narrower after some leads (no overlong forms, no surrogates, nothing > U+10FFFF)
+    size_t j = 1;
+    for (; j < len && i + j < b.size(); ++j) {
+        const unsigned cc = static_cast<unsigned char>(b[i + j]);
+        unsigned lo = 0x80, hi = 0xBF;
+        if (j == 1) {
+            if (c == 0xE0) lo = 0xA0;
+            else if (c == 0xED) hi = 0x9F;
+            else if (c == 0xF0) lo = 0x90;
+            else if (c == 0xF4) hi = 0x8F;
+        }
+        if (cc < lo || cc > hi) break;
+        value = (value << 6) | (cc & 63);
+    }
+    i += j;
+    return j == len ? value : invalid;
+}
+
+inline void append(std::string& s, uint32_t cp) {
+    if (cp < 0x80) s.push_back(static_cast<char>(cp));
+    else if (cp < 0x800) { s.push_back(static_cast<char>(0xC0 | (cp >> 6))); s.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
+    else if (cp < 0x10000) {
+        s.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        s.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        s.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+        s.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+        s.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+        s.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        s.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
+}
+
 // Number of characters.
 inline size_t length(std::string_view s) { return startsBefore(s, s.size()); }
 

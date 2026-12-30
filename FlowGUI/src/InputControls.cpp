@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlSupport.hpp"
+#include "ControlColors.hpp"
+#include <GLWidgets/Text/Font.hpp>
+#include <cmath>
+#include "Utf8.hpp"
 #include "FormLayoutView.hpp"
 #include <GLWidgets/Widgets/ComboBox.hpp>
 #include <GLWidgets/Widgets/SpinBox.hpp>
@@ -112,6 +116,15 @@ public:
     }
 };
 
+struct BlockFormat {
+    ColorInput foreground, background;
+    float size;
+    std::string fontFile;
+    int face;
+    bool underline, strikeout;
+};
+using FormatInput = std::shared_ptr<const BlockFormat>;
+
 class FormTextEdit final : public glw::TextEdit {
 public:
     FormTextEdit(const FormItem& item, const FormEvent& fire) {
@@ -122,15 +135,60 @@ public:
         setFramed(true);
         setCurrentLineHighlighted(false);
         setLineNumbers(settings["lineNumbers"].asBool());
+        setWrap(settings["wrap"].asBool());
         setReadOnly(settings["readOnly"].asBool());
         setText(settings["text"].asString());
         if (fire) setOnChanged([this, fire] {
             if (!programmatic_) emit(fire, "Text Changed", {text()});
         });
+        if (fire) setOnCaretChanged([this, fire](glw::TextPosition caret) {
+            if (!programmatic_) emit(fire, "Caret Changed", {static_cast<std::int64_t>(caret.line),
+                static_cast<std::int64_t>(fg::utf8::index(line(caret.line), caret.column))});
+        });
     }
-    void appendLine(const std::string& line) {
+    glw::TextBlockStyle resolve(const FormatInput& format) const {
+        if (!format) return {};
+        const auto color = [this](const ColorInput& input) -> std::optional<glw::Color> {
+            if (!input) return {};
+            if (input->themeIndex) return resolveColor({.themeIndex = input->themeIndex}, context());
+            return glw::Color{input->red / 255.f, input->green / 255.f, input->blue / 255.f, input->alpha / 255.f};
+        };
+        glw::TextBlockStyle style{color(format->foreground), color(format->background), nullptr,
+                                  format->size, format->underline, format->strikeout};
+        if (!format->fontFile.empty()) {
+            if (!context()) throw fg::ScriptError("A font file needs a mounted Text Edit.");
+            try { style.font = &context()->fonts.fileFont(format->fontFile, format->face); }
+            catch (const std::exception& e) { throw fg::ScriptError("Could not load font " + format->fontFile + ". " + e.what()); }
+        }
+        return style;
+    }
+    void appendFormatted(const std::string& text, const FormatInput& format) {
         const ProgrammaticChange change(programmatic_);
-        append(line);
+        appendBlock(text, resolve(format));
+    }
+    void appendLine(const std::string& line, glw::LineTone tone = glw::LineTone::Normal) {
+        const ProgrammaticChange change(programmatic_);
+        append(line, tone);
+    }
+    void replaceSelection(const std::string& text) {
+        const ProgrammaticChange change(programmatic_);
+        replace(selection(), text);
+    }
+    // The graph sees the same code point offsets as Get Text. GLWidgets stores
+    // line numbers and UTF-8 byte columns. Avoid joining the document for a query.
+    glw::TextPosition position(std::uint64_t index) const {
+        for (std::size_t i = 0; i < lineCount(); ++i) {
+            const auto count = fg::utf8::length(line(i));
+            if (index <= count) return {i, fg::utf8::offset(line(i), static_cast<std::size_t>(index))};
+            index -= count + 1;
+        }
+        return endPosition();
+    }
+    glw::TextPosition endPosition() const { return {lineCount() - 1, line(lineCount() - 1).size()}; }
+    std::int64_t indexOf(glw::TextPosition position) const {
+        auto index = fg::utf8::index(line(position.line), position.column);
+        for (std::size_t i = 0; i < position.line; ++i) index += fg::utf8::length(line(i)) + 1;
+        return static_cast<std::int64_t>(index);
     }
 private:
     bool programmatic_ = false;
@@ -608,19 +666,63 @@ ControlType tableViewType() {
 }
 
 ControlType textEditType() {
-    return {.type = "TextEdit", .events = {{"Text Changed", {{"Text", "string"}}}},
+    return {.type = "TextEdit", .events = {{"Text Changed", {{"Text", "string"}}},
+        {"Caret Changed", {{"Line", "int"}, {"Column", "int"}}}},
         .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<FormTextEdit>(item, fire); },
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             if (!id.empty()) return;
             Commands<FormTextEdit> commands{reg, id, widget, dispatch, "FormTextEdit"};
+            reg.registerClass<BlockFormat>("TextBlockStyle", "UI|Text");
+            reg.addFunction("UI.Make Text Style", [](ColorInput foreground, ColorInput background, double size,
+                                                       std::string file, std::int64_t face, bool underline, bool strikeout) {
+                if (!std::isfinite(size) || size < 0 || size > 512) throw fg::ScriptError("Font size must be between 0 and 512.");
+                if (face < 0 || face > 65535) throw fg::ScriptError("Invalid font face index.");
+                return std::make_shared<BlockFormat>(BlockFormat{std::move(foreground), std::move(background),
+                    static_cast<float>(size), std::move(file), static_cast<int>(face), underline, strikeout});
+            }, {"Foreground", "Background", "Size", "Font File", "Face", "Underline", "Strikeout"})
+                .makePure().withCategory("UI|Text").withResultName("Style").withKeywords("font highlight color format rich text")
+                .withDoc("Leave colors and Font File unset and Size at zero to inherit. Use a TTF or OTF file for a specific face, including bold or italic. Face is the zero-based index in a font collection.");
+            commands.change("Append Text Block", {"Text", "Style"}, +[](FormTextEdit& view, std::string text, FormatInput style) {
+                view.appendFormatted(text, style);
+            }, "Continue the current line with an optional Make Text Style result. Only explicit newlines start a new logical line.");
+            commands.change("Set Selection Style", {"Style"}, +[](FormTextEdit& view, FormatInput style) {
+                view.setBlockStyle(view.selection(), view.resolve(style));
+            }, "Style the selected text. Leave Style disconnected to restore inherited formatting.");
+            commands.add("Set Wrap Text", {"Wrap"}, +[](FormTextEdit& view, bool value) { view.setWrap(value); });
+            using Tone = glw::LineTone;
+            reg.registerEnum<Tone>("LineTone", "UI").value("Normal", Tone::Normal).value("Muted", Tone::Muted)
+                .value("Success", Tone::Success).value("Warning", Tone::Warning).value("Error", Tone::Error);
             commands.add("Set Text", {"Text"}, +[](FormTextEdit& view, std::string text) { view.setText(text); });
-            commands.add("Append Line", {"Text"}, +[](FormTextEdit& view, std::string text) { view.appendLine(text); });
+            const auto appendLine = +[](FormTextEdit& view, std::string text, Tone tone) {
+                view.appendLine(text, tone);
+            };
+            commands.add("Append Line", {"Text", "Tone"}, appendLine);
+            reg.mutableFunction("FormTextEdit.Append Line")->withKeywords("append styled line tone");
+            // Graphs saved with the separate operation still resolve it.
+            commands.add("Append Styled Line", {"Text", "Tone"}, appendLine);
+            reg.mutableFunction("FormTextEdit.Append Styled Line")->userCreatable = false;
+            commands.add("Scroll To End", {}, +[](FormTextEdit& view) { view.scrollTo(view.endPosition()); });
+            commands.add("Select All", {}, +[](FormTextEdit& view) { view.selectAll(); });
+            commands.add("Set Selection", {"Start", "Length"}, +[](FormTextEdit& view, std::int64_t start, std::int64_t length) {
+                const auto first = static_cast<std::uint64_t>(std::max<std::int64_t>(0, start));
+                view.select(view.position(first), length < 0 ? view.endPosition() : view.position(first + length));
+            });
+            commands.methods->describe("Start is a zero-based character index. A negative Length selects to the end.");
+            commands.read("Get Selected Text", {}, +[](const FormTextEdit& view) { return view.text(view.selection()); });
+            commands.read("Get Selection Start", {}, +[](const FormTextEdit& view) { return view.indexOf(view.selection().from); });
+            commands.read("Get Selection Length", {}, +[](const FormTextEdit& view) {
+                const auto range = view.selection();
+                return view.indexOf(range.to) - view.indexOf(range.from);
+            });
+            commands.add("Replace Selection", {"Text"}, +[](FormTextEdit& view, std::string text) { view.replaceSelection(text); });
+            commands.add("Set Line Numbers", {"Visible"}, +[](FormTextEdit& view, bool visible) { view.setLineNumbers(visible); });
             commands.add("Clear", {}, +[](FormTextEdit& view) { view.setText({}); });
             commands.add("Set Read Only", {"Read Only"}, +[](FormTextEdit& view, bool value) { view.setReadOnly(value); });
             commands.read("Get Text", {}, +[](const FormTextEdit& view) { return view.text(); });
             addFieldCommands(commands);
         },
         .properties = {{"text", "Initial text", ""}, {"readOnly", "Read only", false}, {"lineNumbers", "Line numbers", false},
+                       {"wrap", "Wrap text", false},
                        {"enabled", "Enabled", true}, {"tooltip", "Tooltip", ""}},
         .targetType = "FormTextEdit", .targetLabel = "Text Edit", .target = makeTarget<TypedControlReference<FormTextEdit>>};
 }

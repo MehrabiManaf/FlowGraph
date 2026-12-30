@@ -85,8 +85,12 @@ std::string typeName(const fg::TypeDesc* t) {
 
 NodeView::NodeView(GraphView& graph, fg::NodeId id) : graph_(graph), id_(id) {}
 
-void NodeView::setNode(const fg::CompiledNode& node, bool error, bool warning, std::string diagnostics) {
+void NodeView::setNode(const fg::CompiledNode& node, const fg::Node& source, bool error, bool warning, std::string diagnostics) {
     node_ = node;
+    // Keep explicit literals visible even after reopening the graph.
+    for (auto& pin : node_.pins)
+        if (pin.advanced && pin.dir == fg::PinDir::In && source.defaults.contains(pin.name))
+            pin.advanced = false;
     error_ = error;
     warning_ = warning;
     diagnostics_ = std::move(diagnostics);
@@ -190,18 +194,24 @@ void NodeView::layout() {
         }
         return v;
     };
-    for (int i : node_.execIn)
-        if (!node_.pins[std::size_t(i)].hidden)
-            inputs_.push_back(make(node_.pins[std::size_t(i)]));
-    for (int i : node_.dataIn)
-        if (!node_.pins[std::size_t(i)].hidden)
-            inputs_.push_back(make(node_.pins[std::size_t(i)]));
-    for (int i : node_.execOut)
-        if (!node_.pins[std::size_t(i)].hidden)
-            outputs_.push_back(make(node_.pins[std::size_t(i)]));
-    for (int i : node_.dataOut)
-        if (!node_.pins[std::size_t(i)].hidden)
-            outputs_.push_back(make(node_.pins[std::size_t(i)]));
+    advancedText_.reset();
+    advancedRect_ = {};
+    bool hasAdvanced = false;
+    const auto append = [&](const auto& indices, std::vector<Pin>& pins) {
+        for (int i : indices) {
+            const auto& pin = node_.pins[std::size_t(i)];
+            if (pin.hidden) continue;
+            if (pin.advanced && !pin.connected) {
+                hasAdvanced = true;
+                if (!advancedOpen_) continue;
+            }
+            pins.push_back(make(pin));
+        }
+    };
+    append(node_.execIn, inputs_);
+    append(node_.dataIn, inputs_);
+    append(node_.execOut, outputs_);
+    append(node_.dataOut, outputs_);
 
     if (reroute_) {
         layoutReroute();
@@ -266,6 +276,10 @@ void NodeView::layout() {
     const float outputsBottom = top;
 
     width_ = std::max({titleRect_.width, inputsWidth + sideSpacing + outputsWidth, 60.0f});
+    if (hasAdvanced) {
+        advancedText_.emplace(translate(glw::tr("Advanced")), textStyle);
+        width_ = std::max(width_, advancedText_->size().width + 34);
+    }
     for (Pin& v : outputs_) {
         v.connector.x += width_;
         v.labelRect.x += width_;
@@ -274,6 +288,10 @@ void NodeView::layout() {
     titleRect_.width = width_;
     // a little room under the last row (its value's box not on the edge)
     height_ = std::max({inputsBottom, outputsBottom, titleRect_.bottom() + 4}) + bottomMargin;
+    if (advancedText_) {
+        advancedRect_ = {0, height_, width_, advancedText_->size().height + 8};
+        height_ = advancedRect_.bottom();
+    }
 }
 
 void NodeView::layoutReroute() {
@@ -474,6 +492,17 @@ void NodeView::paint(glw::PaintContext& context) {
     p.popClip();
     p.strokeRoundedRect(body, radius, borderWidth, border);
     selectionRing(radius);
+    if (advancedText_) {
+        const auto& r = advancedRect_;
+        p.drawLine({7, r.y}, {r.right() - 7, r.y}, 1, colors.fieldBorder);
+        if (advancedHover_) p.fillRoundedRect({3, r.y + 1, r.width - 6, r.height - 4}, 4, colors.field);
+        const auto ink = advancedHover_ ? colors.highlight : colors.mutedText;
+        const float x = (width_ - advancedText_->size().width - 15) / 2;
+        const float y = r.center().y, dy = advancedOpen_ ? -2.0f : 2.0f;
+        const glw::Point arrow[] = {{x, y - dy}, {x + 4, y + dy}, {x + 8, y - dy}};
+        p.drawPolyline(arrow, 1.5f, ink);
+        context.drawText(*advancedText_, {x + 15, r.y + 4 + advancedText_->opticalOffset()}, ink);
+    }
     if (titleText_)
         context.drawText(*titleText_, {(width_ - titleText_->size().width) / 2, titleMargins.top + titleText_->opticalOffset()}, {1, 1, 1, 1});
 
@@ -544,6 +573,17 @@ void NodeView::paint(glw::PaintContext& context) {
 
 // ---- the mouse over it ----
 
+bool NodeView::toggleAdvanced(glw::Point point) {
+    if (!advancedText_ || !advancedRect_.contains(point)) return false;
+    advancedOpen_ = !advancedOpen_;
+    advancedHover_ = false;
+    laidOut_ = false;
+    invalidateLayout();
+    invalidatePaint();
+    graph_.invalidatePaint();
+    return true;
+}
+
 void NodeView::onMouse(glw::MouseEvent& event) {
     // pressed, dragged, let go: the graph's (selecting, moving, linking)
     graph_.nodeMouse(*this, event);
@@ -553,14 +593,17 @@ void NodeView::onMouse(glw::MouseEvent& event) {
     const bool changed = pin.has_value() != hovered_.has_value() || (pin && (pin->name != hovered_->name || pin->dir != hovered_->dir)) || !hoveredBody_;
     hovered_ = std::move(pin);
     hoveredBody_ = true;
-    if (changed)
+    const bool over = advancedText_ && advancedRect_.contains(event.position);
+    if (changed || advancedHover_ != over)
         invalidatePaint();
+    advancedHover_ = over;
 }
 
 void NodeView::onHoverChanged(bool hovered) {
     if (!hovered) {
         hovered_.reset();
         hoveredBody_ = false;
+        advancedHover_ = false;
         invalidatePaint();
     }
 }

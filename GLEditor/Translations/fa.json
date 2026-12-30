@@ -1712,6 +1712,7 @@
     "Text color": ["Text color", "رنگ متن"],
     "Font size": ["Font size", "اندازهٔ قلم"],
     "Text alignment": ["Text alignment", "تراز متن"],
+    "Elide text": ["Elide text", "کوتاه‌سازی متن با سه‌نقطه"],
     "Wrap text": ["Wrap text", "شکستن خطوط متن"],
     "Tooltip": ["Tooltip", "راهنمای شناور"],
     "Enabled": ["Enabled", "فعال"],
