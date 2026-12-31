@@ -10,6 +10,8 @@
 #include <mutex>
 
 namespace graphics {
+void textOutline(tvg::Shape& shape, const Drawing::Text& command);
+
 namespace {
 void check(tvg::Result result) {
     if (result != tvg::Result::Success) throw ScriptError("Could not render the drawing or SVG.");
@@ -48,6 +50,12 @@ public:
     void submit(tvg::Paint* paint) {
         check(canvas_->add(paint));
         pending_ = true;
+    }
+    void draw(const Drawing::Text& text) {
+        auto shape = makePaint<tvg::Shape>();
+        textOutline(*shape, text);
+        check(shape->fill(text.color.red, text.color.green, text.color.blue, text.color.alpha));
+        submit(shape.get());
     }
     void draw(const Drawing::Picture& v) {
         auto pic = makePaint<tvg::Picture>();
@@ -194,6 +202,30 @@ std::string exportSvg(const Drawing& drawing, std::int64_t width, std::int64_t h
                 xml << "'";
                 paint("fill", v.fill.color);
                 stroke(v.pen);
+            } else if constexpr (std::is_same_v<T, Drawing::Text>) {
+                // Export the actual shaped outlines so zoom and font availability do not affect the result.
+                std::lock_guard lock(engine().mutex);
+                auto shape = makePaint<tvg::Shape>();
+                textOutline(*shape, v);
+                const tvg::PathCommand* commands = nullptr;
+                const tvg::Point* points = nullptr;
+                std::uint32_t count = 0, pointCount = 0, index = 0;
+                check(shape->path(&commands, &count, &points, &pointCount));
+                if (!count) return;
+                xml << "<path d='";
+                for (std::uint32_t i = 0; i < count; ++i) {
+                    const auto command = commands[i];
+                    if (command == tvg::PathCommand::Close) { xml << "Z"; continue; }
+                    xml << (command == tvg::PathCommand::MoveTo ? "M" : command == tvg::PathCommand::LineTo ? "L" : "C");
+                    const int n = command == tvg::PathCommand::CubicTo ? 3 : 1;
+                    for (int j = 0; j < n; ++j) {
+                        if (index >= pointCount) throw ScriptError("Invalid text outline.");
+                        const auto point = points[index++];
+                        xml << point.x << ',' << point.y << ' ';
+                    }
+                }
+                xml << "'";
+                paint("fill", v.color);
             } else if constexpr (std::is_same_v<T, Drawing::Picture>) {
                 xml << "<image x='" << v.x << "' y='" << v.y << "' width='" << v.width << "' height='" << v.height
                     << "' preserveAspectRatio='none' xlink:href='data:image/png;base64,"

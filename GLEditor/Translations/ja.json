@@ -1,6 +1,16 @@
 {
   "language": "ja",
   "texts": {
+    "Font": ["Font", "フォント"],
+    "Bold": ["Bold", "太字"],
+    "Italic": ["Italic", "斜体"],
+    "Underline": ["Underline", "下線"],
+    "Strikeout": ["Strikeout", "取り消し線"],
+    "Font file": ["Font file", "フォントファイル"],
+    "Face": ["Face", "フォント番号"],
+    "Set Font": ["Set Font", "フォントを設定"],
+    "Draw Pie": ["Draw Pie", "扇形を描画"],
+    "Draw Arc": ["Draw Arc", "円弧を描画"],
     "Reset to Default": ["Reset to Default", "既定値に戻す"],
     "Add Input": ["Add Input", "入力を追加"],
     "Compare layouts and share one Calculate action between a toolbar and a context menu.": ["Compare layouts and share one Calculate action between a toolbar and a context menu.", "レイアウトを比較し、ツールバーとコンテキストメニューで同じ Calculate アクションを使います。"],

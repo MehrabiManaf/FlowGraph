@@ -2357,7 +2357,7 @@ private:
                 }
             }));
         } else {
-            const bool color = std::string_view(field.key) == "color";
+            const bool color = std::string_view(field.key) == "color" || std::string_view(field.key) == "textColor";
             const bool values = std::string_view(field.key) == "values";
             const bool categories = std::string_view(field.key) == "categories";
             auto text = current.asString();
@@ -2519,7 +2519,9 @@ private:
             if ((key == "yMin" || key == "yMax") && control.properties["yMode"].asInt() != 1) continue;
             if ((key == "y2Min" || key == "y2Max") && control.properties["y2Mode"].asInt() != 1) continue;
             if (type.type == "Button" && key == "color" && control.properties["appearance"].asInt() != 3) continue;
-            const bool decoration = key.starts_with("title") || key.starts_with("legend");
+            const bool decoration = key.starts_with("title") || key.starts_with("legend") || key == "fontSize" || key == "textColor" ||
+                                    key == "bold" || key == "italic" || key == "underline" || key == "strikeout" ||
+                                    key == "fontFile" || key == "fontFace";
             auto& group = field.advanced ? *advanced : axes && !decoration ? *axes : appearance;
             auto property = field;
             if (type.type == "DateEdit" && key == "day") property.maximum = controls::dateEditDayLimit(item);

@@ -1,6 +1,16 @@
 {
   "language": "ru",
   "texts": {
+    "Font": ["Font", "Шрифт"],
+    "Bold": ["Bold", "Полужирный"],
+    "Italic": ["Italic", "Курсив"],
+    "Underline": ["Underline", "Подчёркивание"],
+    "Strikeout": ["Strikeout", "Зачёркивание"],
+    "Font file": ["Font file", "Файл шрифта"],
+    "Face": ["Face", "Индекс шрифта"],
+    "Set Font": ["Set Font", "Задать шрифт"],
+    "Draw Pie": ["Draw Pie", "Нарисовать сектор"],
+    "Draw Arc": ["Draw Arc", "Нарисовать дугу"],
     "Reset to Default": ["Reset to Default", "Вернуть значение по умолчанию"],
     "Add Input": ["Add Input", "Добавить вход"],
     "Compare layouts and share one Calculate action between a toolbar and a context menu.": ["Compare layouts and share one Calculate action between a toolbar and a context menu.", "Сравните варианты компоновки и используйте одно действие Calculate на панели инструментов и в контекстном меню."],

@@ -35,6 +35,8 @@ Runtime children belong to the live form instance. Closing the form discards the
 
 ### Editing text in Logic
 
+Select a button or another text-bearing control in Designer to change **Font size**, **Bold**, **Italic**, **Underline** and **Text color** in Details. Advanced includes **Strikeout**, **Font file** and **Face**. A size of zero inherits the theme. In Logic, connect the control to **Set Font**, **Set Font Size** or **Set Text Color**. Changing just the size preserves the other font settings. These also work on controls returned by **Add Button** and similar operations. A button's accent controls the surface separately from its text. Use **Draw Text** on a Canvas for positioned captions.
+
 Label supports font size, text alignment, wrapping, ellipsis and color. A font size of zero follows the theme. Wrapping takes priority over ellipsis.
 
 Line Edit, search mode and Text Edit share **Set Selection**, **Select All**, **Get Selected Text**, **Get Selection Start**, **Get Selection Length** and **Replace Selection**. Use the same indices as **Substring**. A newline counts as one position. A negative Length selects to the end. A zero Length moves the caret.
@@ -46,7 +48,7 @@ Text Edit offers **Append Line** with an optional **Tone** under **Advanced** (N
 Open [Inline Text](../FlowGUI/examples/InlineText.flowui) and resize the window. The colored blocks share one logical line even when they wrap onto several rows. Select some words, click **Highlight selection**, then try **Clear formatting** and Undo.
 
 1. Enable **Wrap text** in Details or call **Set Wrap Text** in Logic. The default is off so existing logs keep horizontal scrolling.
-2. Use **Make Text Style** for each distinct appearance. Foreground and Background accept Color values including alpha. Leave them disconnected for inherited text and a transparent background. Size is in device-independent pixels, with zero following the theme. Underline and Strikeout can be combined.
+2. Use **Make Text Style** for each distinct appearance. Foreground and Background accept Color values including alpha. Leave them disconnected for inherited text and a transparent background. Connect a **Make Font** result, click the **T** beside the Font pin, or enter a literal such as `18, Bold, Italic, Underline`. Size is in device-independent pixels, with zero following the control. **Break Font** and **Split Pin** expose individual properties.
 3. Pass the style to **Append Text Block**. Each call continues the last line. Include a newline in Text when you want a new logical line. Leaving Style disconnected appends plain text.
 4. Use **Set Selection Style** to format existing text, optionally following **Set Selection**. Leaving Style disconnected clears explicit formatting. Undo and Redo include formatting changes.
 

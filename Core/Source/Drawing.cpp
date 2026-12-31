@@ -77,7 +77,10 @@ bool Drawing::set(std::string key, Shape shape) {
                        (value.closed || value.pen.width > 0) && std::ranges::all_of(value.points, [](Point2D p) {
                            return std::isfinite(p.x) && std::isfinite(p.y) && std::abs(p.x) <= 1e8 && std::abs(p.y) <= 1e8;
                        });
-            else if constexpr (std::is_same_v<T, Ellipse>)
+            else if constexpr (std::is_same_v<T, Text>) {
+                value.font.validate();
+                return coord(value.x) && coord(value.y) && !value.color.themeIndex;
+            } else if constexpr (std::is_same_v<T, Ellipse>)
                 return coord(value.x) && coord(value.y) && size(value.rx) && size(value.ry) && size(value.border.width);
             else {
                 if (!coord(value.x) || !coord(value.y) || !size(value.width) || !size(value.height)) return false;
@@ -209,9 +212,51 @@ Pen makePen(Color c, double width) {
 }
 }
 
+void Font::validate() const {
+    if (!std::isfinite(size) || size < 0 || size > 4096) throw ScriptError("Font size must be between 0 and 4096.");
+    if (face < 0 || face > 65535) throw ScriptError("Invalid font face index.");
+    if (file.find(char(0)) != std::string::npos) throw ScriptError("Invalid font file name.");
+}
+
+std::string Font::text() const {
+    std::string value = decimal(size);
+    if (bold) value += ", Bold";
+    if (italic) value += ", Italic";
+    if (underline) value += ", Underline";
+    if (strikeout) value += ", Strikeout";
+    if (face) value += ", Face=" + std::to_string(face);
+    if (!file.empty()) value += ", File=" + file;
+    return value;
+}
+
+Font Font::parse(std::string_view text) {
+    Font font;
+    if (text.empty()) return font;
+    font.size = coordinate(text);
+    while (!text.empty()) {
+        while (text.starts_with(' ')) text.remove_prefix(1);
+        if (text.starts_with("File=")) {
+            font.file = text.substr(5); // paths can contain commas
+            break;
+        }
+        const auto flag = part(text);
+        if (flag == "Bold") font.bold = true;
+        else if (flag == "Italic") font.italic = true;
+        else if (flag == "Underline") font.underline = true;
+        else if (flag == "Strikeout") font.strikeout = true;
+        else if (flag.starts_with("Face=")) {
+            const auto last = flag.data() + flag.size();
+            const auto result = std::from_chars(flag.data() + 5, last, font.face);
+            if (result.ec != std::errc{} || result.ptr != last) throw ScriptError("Invalid font face index.");
+        } else throw ScriptError("Expected Bold, Italic, Underline, Strikeout, Face= or File= after the font size.");
+    }
+    font.validate();
+    return font;
+}
+
 std::string pointText(Point2D p) { return decimal(p.x) + ", " + decimal(p.y); }
 bool hasGeometryLiteral(const TypeDesc* t) {
-    return t && (t->cpp == typeid(Color) || t->cpp == typeid(Point2D) || t->cpp == typeid(Size2D) ||
+    return t && (t->cpp == typeid(Font) || t->cpp == typeid(Color) || t->cpp == typeid(Point2D) || t->cpp == typeid(Size2D) ||
                  t->cpp == typeid(Rect2D) || t->cpp == typeid(Pen) || t->cpp == typeid(Brush));
 }
 
@@ -221,6 +266,7 @@ Value geometryLiteral(const Registry& reg, const TypeDesc* t, std::string_view t
         if (!text.empty()) throw ScriptError("Unexpected extra components.");
         return reg.wrap(std::make_shared<decltype(v)>(v));
     };
+    if (t->cpp == typeid(Font)) return reg.wrap(std::make_shared<Font>(Font::parse(text)));
     if (t->cpp == typeid(Point2D)) return wrap(Point2D{coordinate(text), coordinate(text)});
     if (t->cpp == typeid(Size2D)) return wrap(Size2D{coordinate(text), coordinate(text)});
     if (t->cpp == typeid(Rect2D)) return wrap(Rect2D{{coordinate(text), coordinate(text)}, {coordinate(text), coordinate(text)}});
@@ -260,6 +306,11 @@ Value combinePinFields(const Registry& reg, const TypeDesc* type, const Value* v
         return out;
     }
     const auto wrap = [&](auto value) { return reg.wrap(std::make_shared<decltype(value)>(value)); };
+    if (type->cpp == typeid(Font)) {
+        Font font{v[0].toFloat(), v[1].toBool(), v[2].toBool(), v[3].toBool(), v[4].toBool(), v[5].str(), v[6].toInt()};
+        font.validate();
+        return wrap(std::move(font));
+    }
     if (type->cpp == typeid(Point2D)) return wrap(Point2D{v[0].toFloat(), v[1].toFloat()});
     if (type->cpp == typeid(Size2D)) return wrap(Size2D{v[0].toFloat(), v[1].toFloat()});
     if (type->cpp == typeid(Rect2D)) {
@@ -294,6 +345,17 @@ void registerGraphicsTypes(Registry& r) {
         if (!std::isfinite(x) || !std::isfinite(y)) throw ScriptError("Point coordinates must be finite.");
         return Point2D{x, y};
     }, {"X", "Y"}).makePure().withCategory("Graphics|Point2D").withResultName("Point");
+    r.registerClass<Font>("Font", "Graphics").toString([](const Font& f) { return f.text(); })
+        .readonly("Size", &Font::size).readonly("Bold", &Font::bold).readonly("Italic", &Font::italic)
+        .readonly("Underline", &Font::underline).readonly("Strikeout", &Font::strikeout)
+        .readonly("Font File", [](const Font& font) { return font.file; }).readonly("Face", &Font::face);
+    r.addFunction("Graphics.Make Font", [](double size, bool bold, bool italic, bool underline, bool strikeout,
+                                          std::string file, std::int64_t face) {
+        Font font{size, bold, italic, underline, strikeout, std::move(file), face};
+        font.validate();
+        return font;
+    }, {"Size", "Bold", "Italic", "Underline", "Strikeout", "Font File", "Face"})
+        .makePure().withCategory("Graphics|Font").withResultName("Font").withKeywords("typeface text style");
     r.registerClass<Color>("Color", "Graphics")
         .toString([](const Color& c) { return c.text(); })
         .readonly("Red", &Color::red).readonly("Green", &Color::green)

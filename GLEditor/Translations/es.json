@@ -1,6 +1,16 @@
 {
   "language": "es",
   "texts": {
+    "Font": ["Font", "Fuente"],
+    "Bold": ["Bold", "Negrita"],
+    "Italic": ["Italic", "Cursiva"],
+    "Underline": ["Underline", "Subrayado"],
+    "Strikeout": ["Strikeout", "Tachado"],
+    "Font file": ["Font file", "Archivo de fuente"],
+    "Face": ["Face", "Índice de fuente"],
+    "Set Font": ["Set Font", "Establecer fuente"],
+    "Draw Pie": ["Draw Pie", "Dibujar sector"],
+    "Draw Arc": ["Draw Arc", "Dibujar arco"],
     "Reset to Default": ["Reset to Default", "Restablecer valor predeterminado"],
     "Add Input": ["Add Input", "Añadir entrada"],
     "Compare layouts and share one Calculate action between a toolbar and a context menu.": ["Compare layouts and share one Calculate action between a toolbar and a context menu.", "Compara diseños y comparte la acción Calculate entre una barra de herramientas y un menú contextual."],

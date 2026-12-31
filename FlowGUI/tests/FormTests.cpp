@@ -27,6 +27,7 @@
 #include <GLWidgets/Charts/PieChart.hpp>
 #include <GLWidgets/Charts/TreeMap.hpp>
 #include <GLWidgets/Text/Font.hpp>
+#include <GLWidgets/Widgets/Canvas.hpp>
 #include <GLWidgets/Text/GlyphAtlas.hpp>
 #include <GLWidgets/Widgets/Button.hpp>
 #include <GLWidgets/Widgets/CheckBox.hpp>
@@ -209,7 +210,7 @@ public:
 
 private:
     glw::text::FontLibrary fonts_;
-    glw::text::GlyphAtlas atlas_{0};
+    glw::text::GlyphAtlas atlas_{0, 2048, 1};
     glw::Translator translator_;
     glw::UiContext context_{.fonts = fonts_, .atlas = atlas_, .translator = translator_,
                            .theme = glw::Theme::dark()};
@@ -1635,6 +1636,9 @@ void checkCanvasDrawing(const std::string& plugins) {
     g.nodes.back().defaults["Bytes"] = fg::Bytes("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><circle cx='4' cy='4' r='3' fill='red'/></svg>");
     auto add = g.addNode("m:Graphics.Painter.Draw Image").id;
     g.nodes.back().defaults = {{"Key", "stamp"}, {"Destination", "0, 0, 8, 8"}};
+    auto caption = g.addNode("m:Graphics.Painter.Draw Text").id;
+    g.nodes.back().props["split.in.Font"] = "1";
+    g.nodes.back().defaults = {{"Text", "Hi"}, {"Position", "48, 0"}, {"Font.Size", 14.}, {"Font.Italic", true}};
     auto toImage = g.addNode("m:Graphics.Painter.Snapshot").id;
     g.nodes.back().defaults = {{"Size", "75, 50"}};
     auto display = g.addNode("m:FormImage.Set Image").id;
@@ -1646,7 +1650,8 @@ void checkCanvasDrawing(const std::string& plugins) {
     g.connections = {
         {ev, "Then", line, "In"}, {board, "Value", line, "Target"}, {line, "Then", stamp, "In"},
         {stamp, "Then", add, "In"}, {stamp, "Image", add, "Image"}, {board, "Value", add, "Target"},
-        {add, "Then", toImage, "In"}, {board, "Value", toImage, "Target"},
+        {add, "Then", caption, "In"}, {board, "Value", caption, "Target"},
+        {caption, "Then", toImage, "In"}, {board, "Value", toImage, "Target"},
         {toImage, "Then", display, "In"}, {preview, "Value", display, "Target"}, {toImage, "Image", display, "Image"},
         {press, "Then", move, "In"}, {board, "Value", move, "Target"},
         {press, "Position.X", move, "Start.X"}, {press, "Position.Y", move, "Start.Y"},
@@ -1657,6 +1662,7 @@ void checkCanvasDrawing(const std::string& plugins) {
     std::weak_ptr<fg::AsyncExecutor> worker;
     auto view = makeFormView(form, {}, plugins, queue.dispatcher(), &worker);
     auto& output = dynamic_cast<glw::ImageView&>(*view->children()[1]);
+    auto& canvas = dynamic_cast<glw::Canvas&>(*view->children()[0]);
     worker.lock()->postEvent("Form.Opened");
     check(worker.lock()->waitIdle(3000), "drawing on Canvas must not wait for the UI");
     queue.applyNext();
@@ -1675,6 +1681,12 @@ void checkCanvasDrawing(const std::string& plugins) {
     ui.mount(std::move(view));
     glw::paint::DrawList list;
     ui.root().paint(list);
+    canvas.setZoom(4, glw::Point{});
+    list.clear();
+    ui.root().paint(list);
+    check(std::ranges::any_of(list.vertices, [](const auto& v) {
+        return v.kind == static_cast<float>(glw::paint::VertexKind::Field);
+    }), "zoomed Canvas should draw text with distance fields");
 }
 
 void checkApplicationLogic() {
@@ -2553,6 +2565,60 @@ void checkControlLifetime() {
     check(rejected && stack.valid(), "Logic removed a Designer control");
 }
 
+void checkControlTypography() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {{.id = "Apply", .title = "Sample", .content = Control{"Button"}},
+                       {.id = "Other", .title = "Sample", .content = Control{"Button"}}};
+    auto& props = form.root.items[0].control()->properties;
+    props.set("fontSize", 24.);
+    props.set("bold", true);
+    props.set("italic", true);
+    props.set("textColor", "#FF0000");
+    props.set("appearance", 1);
+    auto& g = form.logic.addEventGraph();
+    const auto pressed = g.addNode("event:Apply.Clicked").id;
+    const auto target = g.addNode("hostvar:Apply").id;
+    const auto font = g.addNode("m:FormControl.Set Font").id;
+    g.nodes.back().defaults["Font"] = "20, Underline";
+    const auto size = g.addNode("m:FormControl.Set Font Size").id;
+    g.nodes.back().defaults["Size"] = 36.;
+    const auto color = g.addNode("m:FormControl.Set Text Color").id;
+    g.nodes.back().defaults["Color"] = "#00FF00";
+    g.connections = {{pressed, "Then", font, "In"}, {target, "Value", font, "Target"},
+                     {font, "Then", size, "In"}, {target, "Value", size, "Target"},
+                     {size, "Then", color, "In"}, {target, "Value", color, "Target"}};
+    form.save("Typography.flowui");
+    auto restored = Form::load("Typography.flowui", standardControls());
+    UiQueue queue;
+    FormTestRoot ui;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher());
+    auto& apply = dynamic_cast<glw::Button&>(*view->children()[0]);
+    auto& other = dynamic_cast<glw::Button&>(*view->children()[1]);
+    ui.root().setSize({900, 500});
+    ui.mount(std::move(view));
+    ui.root().layout();
+    const auto measure = [](glw::Button& b) { return b.measure({900, 500}).width; };
+    const float initial = measure(apply);
+    check(apply.fontSizeOverride() == 24 && initial > measure(other), "Button font size did not affect measurement");
+    check(apply.style().text.normal == glw::Color{1, 0, 0, 1}, "Button text color lost on accent");
+    check(apply.fontOverride().bold && apply.fontOverride().italic, "Designer lost font flags");
+    apply.click();
+    queue.applyNext();
+    queue.applyNext();
+    queue.applyNext();
+    ui.root().styleChanged();
+    ui.root().layout();
+    check(!apply.fontOverride().bold && apply.fontOverride().underline, "Set Font Size must keep Set Font flags");
+    check(apply.fontSizeOverride() == 36 && measure(apply) > initial, "Set Font Size failed after style change");
+    check(apply.style().text.normal == glw::Color{0, 1, 0, 1}, "Set Text Color failed after style change");
+    check(!other.textColorOverride() && other.fontSizeOverride() == 0, "Button typography affected siblings");
+    apply.setFontOverride({});
+    apply.setTextColorOverride({});
+    ui.root().layout();
+    check(measure(apply) == measure(other), "Reset font size did not inherit the theme");
+}
+
 void checkDynamicControls() {
     using namespace flowgui;
     auto form = Form::blank();
@@ -2818,6 +2884,7 @@ int main(int argc, char** argv) {
         checkTextSelection();
         checkTextBlocks();
         checkControlLifetime();
+        checkControlTypography();
         checkDynamicControls();
         checkMenusAndDocks();
         checkDockableToolbar();

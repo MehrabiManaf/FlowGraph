@@ -1,6 +1,16 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Font": ["Font", "字体"],
+    "Bold": ["Bold", "粗体"],
+    "Italic": ["Italic", "斜体"],
+    "Underline": ["Underline", "下划线"],
+    "Strikeout": ["Strikeout", "删除线"],
+    "Font file": ["Font file", "字体文件"],
+    "Face": ["Face", "字体索引"],
+    "Set Font": ["Set Font", "设置字体"],
+    "Draw Pie": ["Draw Pie", "绘制扇形"],
+    "Draw Arc": ["Draw Arc", "绘制圆弧"],
     "Reset to Default": ["Reset to Default", "恢复默认值"],
     "Add Input": ["Add Input", "添加输入"],
     "Compare layouts and share one Calculate action between a toolbar and a context menu.": ["Compare layouts and share one Calculate action between a toolbar and a context menu.", "比较布局，在工具栏和上下文菜单中共用一个 Calculate 操作。"],

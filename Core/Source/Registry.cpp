@@ -4,6 +4,7 @@
 #include "BuiltinNodes.hpp"
 #include <FlowGraph/Vm.hpp>
 #include <FlowGraph/SharedTypes/Geometry.hpp>
+#include <FlowGraph/SharedTypes/Font.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -263,6 +264,7 @@ Value Registry::defaultValue(const TypeDesc* t) const {
         if (t->cpp == typeid(Size2D)) return wrap(std::make_shared<Size2D>());
         if (t->cpp == typeid(Rect2D)) return wrap(std::make_shared<Rect2D>());
         if (t->cpp == typeid(Pen)) return wrap(std::make_shared<Pen>());
+        if (t->cpp == typeid(Font)) return wrap(std::make_shared<Font>());
         if (t->cpp == typeid(Brush)) return wrap(std::make_shared<Brush>());
         return {};
     case TypeKind::Struct: {                                    // each field with its default
@@ -669,7 +671,8 @@ void Registry::rebuildGenerated() const {
                 node.pins.push_back(reads(dataIn("Target", td->name)));
                 for (const auto& field : td->properties) {
                     auto output = dataOut(field.name, field.type->name);
-                    output.advanced = field.name == "Alpha";
+                    output.advanced = field.name == "Alpha" || (td->cpp == typeid(Font) &&
+                        (field.name == "Font File" || field.name == "Face" || field.name == "Strikeout"));
                     node.pins.push_back(std::move(output));
                     node.keywords += " Get " + field.name;
                 }

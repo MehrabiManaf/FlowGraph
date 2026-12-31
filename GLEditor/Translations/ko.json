@@ -1,6 +1,16 @@
 {
   "language": "ko",
   "texts": {
+    "Font": ["Font", "글꼴"],
+    "Bold": ["Bold", "굵게"],
+    "Italic": ["Italic", "기울임꼴"],
+    "Underline": ["Underline", "밑줄"],
+    "Strikeout": ["Strikeout", "취소선"],
+    "Font file": ["Font file", "글꼴 파일"],
+    "Face": ["Face", "글꼴 인덱스"],
+    "Set Font": ["Set Font", "글꼴 설정"],
+    "Draw Pie": ["Draw Pie", "부채꼴 그리기"],
+    "Draw Arc": ["Draw Arc", "호 그리기"],
     "Reset to Default": ["Reset to Default", "기본값으로 재설정"],
     "Add Input": ["Add Input", "입력 추가"],
     "Compare layouts and share one Calculate action between a toolbar and a context menu.": ["Compare layouts and share one Calculate action between a toolbar and a context menu.", "레이아웃을 비교하고 도구 모음과 상황에 맞는 메뉴에서 Calculate 작업을 공유합니다."],

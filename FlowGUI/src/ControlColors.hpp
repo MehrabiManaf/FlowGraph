@@ -26,6 +26,9 @@ inline ChartColor parseChartColor(std::string_view text) {
     return {.themeIndex = index};
 }
 
+void setControlTextColor(glw::Widget& widget, ChartColor color);
+void setControlFontSize(glw::Widget& widget, double size);
+
 inline const FormBindings::ChartPalette& defaultChartPalette() {
     static const auto palette = glw::Theme::dark().chart.series;
     return palette;

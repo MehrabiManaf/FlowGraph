@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "Graphics.hpp"
 #include <FlowGraph/Plugin.hpp>
+#include <FlowGraph/AdvancedPins.hpp>
+#include <algorithm>
+#include <numbers>
 #include <cmath>
 
 namespace graphics {
@@ -153,11 +156,53 @@ void registerDrawing(Registry& reg) {
             number(r.size.height), number(radius), brush, outline(pen)});
     }, {"Bounds", "Pen", "Brush", "Radius", "Key"}).withDefault(0, Value("0, 0, 100, 60"))
         .withDefault(1, Value("#000000, 0")).withDefault(2, Value("#2385D9"));
-    reg.addExtension("Draw Ellipse", [outline](Painter& p, Rect2D r, Pen pen, Brush brush, std::string key) {
+    reg.addExtension("Draw Ellipse", [outline](Painter& p, Rect2D r, Pen pen, Brush brush, std::string key,
+                                              double start, double sweep, bool open) {
         const float rx = number(r.size.width) / 2, ry = number(r.size.height) / 2;
-        p.draw(std::move(key), Drawing::Ellipse{number(r.position.x) + rx, number(r.position.y) + ry, rx, ry, brush, outline(pen)});
-    }, {"Bounds", "Pen", "Brush", "Key"}).withDefault(0, Value("0, 0, 60, 60"))
-        .withDefault(1, Value("#000000, 0")).withDefault(2, Value("#2385D9"));
+        const float cx = number(r.position.x) + rx, cy = number(r.position.y) + ry;
+        if (rx < 0 || ry < 0 || !std::isfinite(start) || !std::isfinite(sweep))
+            throw ScriptError("Invalid ellipse bounds or angles.");
+        pen = outline(pen);
+        if (open) {
+            // The regular ellipse defaults to fill only. Give an open arc the brush color in that case.
+            if (pen.width == 0) pen = {brush.color, 2};
+            brush = {transparent};
+        }
+        if (std::abs(sweep) >= 360) {
+            p.draw(std::move(key), Drawing::Ellipse{cx, cy, rx, ry, brush, pen});
+            return;
+        }
+        if (sweep == 0 || rx == 0 || ry == 0) {
+            if (!key.empty()) p.remove(key);
+            return;
+        }
+        // Start at the center for a sector. Its triangle fan then covers even reflex angles without overlaps.
+        constexpr double radians = std::numbers::pi / 180;
+        start = std::remainder(start, 360.) * radians;
+        sweep *= radians;
+        const double radius = std::max(rx, ry);
+        const int segments = std::clamp(int(std::ceil(std::abs(sweep) * std::sqrt(radius))), 2, 4096);
+        std::vector<Point2D> points;
+        points.reserve(segments + 2);
+        if (!open) points.push_back({cx, cy});
+        for (int i = 0; i <= segments; ++i) {
+            const double angle = start + sweep * i / segments;
+            points.push_back({cx + rx * std::cos(angle), cy + ry * std::sin(angle)});
+        }
+        p.draw(std::move(key), Drawing::Path{std::move(points), pen, brush, !open});
+    }, {"Bounds", "Pen", "Brush", "Key", "Start Angle", "Sweep Angle", "Open Arc"}).withDefault(0, Value("0, 0, 60, 60"))
+        .withDefault(1, Value("#000000, 0")).withDefault(2, Value("#2385D9")).withDefault(5, Value(360.))
+        .withKeywords("circle arc pie sector wedge");
+    reg.addExtension("Draw Text", [](Painter& p, std::string text, Point2D position, Font font, ColorInput ink, std::string key) {
+        if (text.empty()) {
+            if (!key.empty()) p.remove(key);
+            return;
+        }
+        font.validate();
+        p.draw(std::move(key), Drawing::Text{number(position.x), number(position.y), std::move(text),
+                                            std::move(font), color(ink, {0, 0, 0})});
+    }, {"Text", "Position", "Font", "Color", "Key"})
+        .withDefault(1, Value("0, 0")).withDefault(2, Value("16")).withKeywords("draw string label caption");
     reg.addExtension("Draw Image", [](Painter& p, Picture image, Rect2D r, std::string key) {
         if (!image) throw ScriptError("Draw Image needs an image.");
         const auto w = r.size.width == 0 ? float(image->width()) : number(r.size.width);
@@ -185,4 +230,9 @@ void registerDrawing(Registry& reg) {
 FG_PLUGIN(reg) {
     graphics::registerImages(reg);
     graphics::registerDrawing(reg);
+    for (const char* id : {"graphics.save", "graphics.encode"}) fg::advancedInputs(reg, id, {"Quality"});
+    for (const char* shape : {"Line", "Polyline", "Polygon", "Rectangle", "Ellipse", "Text", "Image"})
+        fg::advancedInputs(reg, std::string("m:Graphics.Painter.Draw ") + shape, {"Key"});
+    fg::advancedInputs(reg, "m:Graphics.Painter.Draw Rectangle", {"Radius"});
+    fg::advancedInputs(reg, "m:Graphics.Painter.Draw Ellipse", {"Start Angle", "Sweep Angle", "Open Arc"});
 }

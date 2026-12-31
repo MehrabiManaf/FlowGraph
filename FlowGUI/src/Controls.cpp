@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlColors.hpp"
+#include "ControlFont.hpp"
 #include <FlowGraph/AdvancedPins.hpp>
 #include "DynamicControls.hpp"
 #include "EmbeddedEvents.hpp"
@@ -1178,12 +1179,49 @@ void registerChartBatches(fg::Registry& registry) {
 }
 
 const ControlCatalog& standardControls() {
-    static const ControlCatalog types{buttonType(), labelType(), lineEditType(), checkBoxType(), radioButtonType(), comboBoxType(), spinBoxType(), progressBarType(), sliderType(),
+    static const ControlCatalog types = [] {
+        ControlCatalog catalog{buttonType(), labelType(), lineEditType(), checkBoxType(), radioButtonType(), comboBoxType(), spinBoxType(), progressBarType(), sliderType(),
                                       tableViewType(), textEditType(), listViewType(), treeViewType(), imageType(), menuBarType(), toolBarType(), statusBarType(),
                                       spacerType(), separatorType(),
                                       dateEditType(), timeEditType(), colorPickerType(), componentType(), canvasType(),
                                       lineType(), barType(), pieType(), treeMapType(), gaugeType(), sparklineType(),
                                       scatterType(), heatMapType(), histogramType()};
+        for (auto& control : catalog) {
+            // Label already has its own properties and supports a palette reference for ink.
+            if (control.type == "Canvas" || control.type == "UserControl" ||
+                control.type == "Image" || control.type == "Spacer" || control.type == "Separator" ||
+                control.type == "Slider" || control.type == "ColorPicker" || control.type == "Sparkline") continue;
+            if (control.type != "Label") {
+                control.properties.push_back({"fontSize", "Font size", 0.0, {}, 0, 96});
+                control.properties.push_back({"textColor", "Text color", ""});
+            }
+            control.properties.insert(control.properties.end(), {
+                {"bold", "Bold", false}, {"italic", "Italic", false}, {"underline", "Underline", false},
+                {"strikeout", "Strikeout", false, {}, 0, 0, true},
+                {"fontFile", "Font file", "", {}, 0, 0, true}, {"fontFace", "Face", 0, {}, 0, 65535, true}});
+            const auto apply = [](const FormItem& item, std::unique_ptr<glw::Widget> view) {
+                const auto& properties = item.control()->properties;
+                if (view) {
+                    view->setFontOverride(fontSpec({std::clamp(properties["fontSize"].asFloat(), 0., 96.),
+                        properties["bold"].asBool(), properties["italic"].asBool(), properties["underline"].asBool(),
+                        properties["strikeout"].asBool(), properties["fontFile"].asString(),
+                        std::clamp<std::int64_t>(properties["fontFace"].asInt(), 0, 65535)}));
+                    if (auto color = properties["textColor"].asString(); !color.empty())
+                        setControlTextColor(*view, parseChartColor(color));
+                }
+                return view;
+            };
+            if (control.create)
+                control.create = [make = control.create, apply](const FormItem& item, FormEvent fire) {
+                    return apply(item, make(item, std::move(fire)));
+                };
+            if (control.createWithActions)
+                control.createWithActions = [make = control.createWithActions, apply](const FormItem& item, FormEvent fire, const FormActions& actions) {
+                    return apply(item, make(item, std::move(fire), actions));
+                };
+        }
+        return catalog;
+    }();
     return types;
 }
 
@@ -1417,6 +1455,18 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
                 else widget.setVisible(visible);
             });
         }, {"Visible"})
+        .method("Set Font", [](ControlReference& target, fg::Font font) {
+            font.validate();
+            target.update<glw::Widget>([spec = fontSpec(font)](glw::Widget& widget) { widget.setFontOverride(spec); });
+        }, {"Font"}).describe("Apply a shared Font. A zero size inherits the theme size.")
+        .method("Set Font Size", [](ControlReference& target, double size) {
+            target.update<glw::Widget>([size](glw::Widget& widget) { setControlFontSize(widget, size); });
+        }, {"Size"}).describe("Set the font size in device-independent pixels. Zero follows the theme.")
+        .method("Set Text Color", [](ControlReference& target, ColorInput color) {
+            target.update<glw::Widget>([ink = parseChartColor(colorText(color))](glw::Widget& widget) {
+                setControlTextColor(widget, ink);
+            });
+        }, {"Color"})
         .method("Set Tooltip", [](ControlReference& target, std::string text) {
             target.update<glw::Widget>([text = std::move(text)](glw::Widget& widget) { widget.setToolTip(glw::LocalizedText(text)); });
         }, {"Text"});
@@ -1517,6 +1567,9 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
             legacy("set:" + type + "." + field, "set:ChartItem." + field, "Set " + field, "ChartItem > Set " + field);
         }
     }
+    // Keep the original label IDs executable while offering a single shared command in the palette.
+    reg.mutableFunction("FormLabel.Set Font Size")->userCreatable = false;
+    reg.mutableFunction("FormLabel.Set Text Color (Color)")->userCreatable = false;
     fg::advancedInputs(reg, "m:FormTextEdit.Append Line", {"Tone"});
     fg::advancedInputs(reg, "std.exit", {"Exit Code"});
     fg::advancedInputs(reg, "form.exit", {"Exit Code"});

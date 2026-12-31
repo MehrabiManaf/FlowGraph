@@ -2,6 +2,7 @@
 #pragma once
 #include <FlowGraph/SharedTypes/Image.hpp>
 #include <FlowGraph/SharedTypes/Geometry.hpp>
+#include <FlowGraph/SharedTypes/Font.hpp>
 #include <variant>
 #include <mutex>
 
@@ -11,7 +12,7 @@ namespace fg {
 // current contents until the copy or the original is edited.
 class FG_CORE_EXPORT Drawing {
 public:
-    static constexpr std::uint32_t contractVersion = 1;
+    static constexpr std::uint32_t contractVersion = 2;
     struct Line {
         float x1, y1, x2, y2;
         Pen pen;
@@ -41,7 +42,14 @@ public:
         bool closed;
         friend bool operator==(const Path&, const Path&) = default;
     };
-    using Shape = std::variant<Line, Box, Ellipse, Picture, Path>;
+    struct Text {
+        float x, y;
+        std::string content;
+        Font font;
+        Color color;
+        friend bool operator==(const Text&, const Text&) = default;
+    };
+    using Shape = std::variant<Line, Box, Ellipse, Picture, Path, Text>;
     struct Entry {
         std::string key;
         Shape shape;

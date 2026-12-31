@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlSupport.hpp"
+#include "ControlFont.hpp"
+#include <GLWidgets/Core/Error.hpp>
+#include <GLWidgets/Text/TextLayout.hpp>
 #include <FlowGraph/SharedTypes/Drawing.hpp>
 #include <array>
 #include <atomic>
@@ -60,6 +63,7 @@ private:
         } else Canvas::onMouse(event);
     }
     void onRootChanged() override {
+        captions_.clear();
         Canvas::onRootChanged();
         for (auto& [image, cached] : pictures_) cached.picture.releaseTexture();
     }
@@ -81,10 +85,24 @@ private:
         auto& p = context.painter;
         if (const auto& base = drawing_.background())
             paintImage(context, base, {0, 0, float(base->width()), float(base->height())});
+        std::size_t caption = 0;
         for (const auto& entry : drawing_.entries()) {
             std::visit([&](const auto& s) {
                 using T = std::decay_t<decltype(s)>;
-                if constexpr (std::is_same_v<T, Drawing::Picture>)
+                if constexpr (std::is_same_v<T, Drawing::Text>) {
+                    // Keep shaping independent of pan/zoom. GLWidgets selects glyphs at the current view scale.
+                    if (caption == captions_.size()) captions_.emplace_back();
+                    auto& cached = captions_[caption++];
+                    if (!cached.layout || cached.font != s.font || cached.layout->text() != s.content) {
+                        const glw::text::Font* face;
+                        try { face = &context.ui.fonts.resolve(fontSpec(s.font)); }
+                        catch (const glw::Error&) { face = &context.ui.fonts.defaultFont(); }
+                        glw::text::TextStyle style{{face}, s.font.size > 0 ? float(s.font.size) : 16.f};
+                        cached.layout = std::make_unique<glw::text::TextLayout>(s.content, style);
+                        cached.font = s.font;
+                    }
+                    context.drawText(*cached.layout, {s.x, s.y}, ink(s.color));
+                } else if constexpr (std::is_same_v<T, Drawing::Picture>)
                     paintImage(context, s.image, {s.x, s.y, s.width, s.height});
                 else if constexpr (std::is_same_v<T, Drawing::Line>)
                     p.drawLine({s.x1, s.y1}, {s.x2, s.y2}, s.pen.width, ink(s.pen.color));
@@ -114,11 +132,17 @@ private:
                 }
             }, entry.shape);
         }
+        captions_.resize(caption);
         for (auto it = pictures_.begin(); it != pictures_.end();) {
             if (!it->second.used) it = pictures_.erase(it);
             else { it->second.used = false; ++it; }
         }
     }
+    struct Caption {
+        fg::Font font;
+        std::unique_ptr<glw::text::TextLayout> layout;
+    };
+    std::vector<Caption> captions_;
     struct CachedPicture {
         glw::Picture picture;
         bool used = false;

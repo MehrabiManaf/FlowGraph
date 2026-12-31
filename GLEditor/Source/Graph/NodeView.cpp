@@ -269,7 +269,7 @@ void NodeView::layout() {
             v.editorRect = {right + pinSpacing, top + (pinHeight - h) / 2, w, h};
             right = v.editorRect.right();
             // Keep the picker for older plugins with a string pin named Color.
-            if (v.editor == Editor::Line && (v.type->name == "Color" || v.type->name == "Brush" || v.type->name == "Pen" ||
+            if (v.editor == Editor::Line && (v.type->name == "Font" || v.type->name == "Color" || v.type->name == "Brush" || v.type->name == "Pen" ||
                 (v.name == "Color" && v.type->kind == fg::TypeKind::String))) {
                 v.swatchRect = {right + 4, v.editorRect.y, h, h};
                 right = v.swatchRect.right();
@@ -381,7 +381,7 @@ std::optional<NodeView::ValueHit> NodeView::valueAt(glw::Point point) const {
         ValueHit hit;
         hit.kind = v.editor == Editor::Check ? ValueHit::Kind::Check : v.editor == Editor::Choice ? ValueHit::Kind::Choice : ValueHit::Kind::Line;
         hit.pin = v.name;
-        if (swatch) hit.kind = ValueHit::Kind::Color;
+        if (swatch) hit.kind = v.type->name == "Font" ? ValueHit::Kind::Font : ValueHit::Kind::Color;
         hit.rect = swatch ? v.swatchRect : v.editorRect;
         hit.text = v.value;
         hit.type = v.type;
@@ -599,6 +599,15 @@ void NodeView::paint(glw::PaintContext& context) {
                 p.popClip();
             }
             if (const auto box = v.swatchRect; box.width > 0) {
+                if (v.type->name == "Font") {
+                    p.fillRoundedRect(box, 4, colors.field);
+                    p.strokeRoundedRect(box, 4, 1, colors.fieldBorder);
+                    const float x = box.x + box.width / 2, y = box.y + box.height * .27f, r0 = box.width * .23f;
+                    p.drawLine({x - r0, y}, {x + r0, y}, 2, colors.fieldText);
+                    p.drawLine({x, y}, {x, y + 2 * r0}, 2, colors.fieldText);
+                    p.drawLine({x - r0 * .5f, y + 2 * r0}, {x + r0 * .5f, y + 2 * r0}, 1, colors.fieldText);
+                    continue;
+                }
                 const auto color = pinSwatch(v.value, theme);
                 p.fillRoundedRect(box, 4, color.value_or(colors.field));
                 p.strokeRoundedRect(box, 4, 1, colors.fieldBorder);

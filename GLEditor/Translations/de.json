@@ -1,6 +1,16 @@
 {
   "language": "de",
   "texts": {
+    "Font": ["Font", "Schriftart"],
+    "Bold": ["Bold", "Fett"],
+    "Italic": ["Italic", "Kursiv"],
+    "Underline": ["Underline", "Unterstrichen"],
+    "Strikeout": ["Strikeout", "Durchgestrichen"],
+    "Font file": ["Font file", "Schriftdatei"],
+    "Face": ["Face", "Schriftschnitt"],
+    "Set Font": ["Set Font", "Schriftart festlegen"],
+    "Draw Pie": ["Draw Pie", "Kreissektor zeichnen"],
+    "Draw Arc": ["Draw Arc", "Bogen zeichnen"],
     "Reset to Default": ["Reset to Default", "Auf Standardwert zurücksetzen"],
     "Add Input": ["Add Input", "Eingang hinzufügen"],
     "Compare layouts and share one Calculate action between a toolbar and a context menu.": ["Compare layouts and share one Calculate action between a toolbar and a context menu.", "Vergleiche Layouts und verwende die Aktion Calculate in der Werkzeugleiste und im Kontextmenü."],

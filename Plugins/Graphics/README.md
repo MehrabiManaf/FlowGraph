@@ -37,6 +37,20 @@ Use **Get Pixels** for packed, top-down rows in the requested format, **Convert 
 
 A Painter stores shapes in paint order. Empty keys append. A named key updates the shape at its existing position, including a complete polyline or polygon. **Remove Shape** deletes a keyed item. **Clear** removes the recorded marks and keeps the background. **Draw Ellipse** takes a bounding rectangle. For a circle, use equal radii with **Make Rect From Center**. **Draw Rectangle** supports rounded corners via Radius. **Draw Image** uses the source dimensions for zero destination dimensions.
 
+### Arcs and sectors
+
+Expand **Advanced** on **Draw Ellipse**. The start angle is measured in degrees from the rightmost point. Positive sweeps go clockwise in screen coordinates. The default sweep of 360 draws the whole ellipse. A sweep of zero clears a named mark. To draw a sector, set a smaller sweep. Turn on **Open Arc** for the curved edge alone. An arc without a pen width uses a two-pixel stroke in the brush color.
+
+Search for **Draw Arc** or **Draw Pie** to insert the same node with a 90-degree sweep. **Key** on the drawing commands, **Radius** on rectangles and **Quality** on image encoding and saving are also under **Advanced**.
+
+### Drawing text
+
+**Draw Text** takes a Painter, Text, Position (the top left of the line box), Font and Color. Newlines start a new line. Reuse a Key to replace a caption, or pass an empty string to clear it.
+
+Use **Make Font**, **Split Pin** or the **T** button beside a Font input. Size zero uses 16 pixels in drawings and the theme size on controls. Bold, Italic, Underline and Strikeout can be combined. For an exact typeface set **Font File** to a TTF or OTF file available at runtime. **Face** is the zero-based index in a collection. Leave Bold and Italic off if the file already contains those styles. The default for image export is Vazirmatn with the GLWidgets submodule or a system font otherwise.
+
+Canvas keeps the text and shapes it at display time. Zooming uses the GLWidgets glyph atlas. **Snapshot** and **End Drawing** render the glyph outlines into pixels using HarfBuzz, SheenBidi and ThorVG. SVG export writes outlines so the viewer does not need the font. For consistent results across targets choose a file covering every character in the text.
+
 ### Edit values in FlowStudio
 
 | Pin | Example | Components |

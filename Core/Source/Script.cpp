@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <set>
 #include <sstream>
 
@@ -555,6 +556,30 @@ Graph graphFromJson(const Json& j) {
         cn.toPin = c["to"][1].asString();
         g.connections.push_back(std::move(cn));
     }
+    // Early Draw Text graphs had separate font inputs. Keep linked values as split fields.
+    std::map<NodeId, Node*> captions;
+    const auto fontField = [](const std::string& name) { return "Font." + (name == "Font Size" ? "Size" : name); };
+    for (auto& node : g.nodes) {
+        if (node.def != "m:Graphics.Painter.Draw Text" || node.defaults.contains("Font") ||
+            node.props.contains("split.in.Font")) continue;
+        captions.emplace(node.id, &node);
+        for (const auto* name : {"Font Size", "Font File", "Face"}) {
+            if (auto value = node.defaults.extract(name); !value.empty()) {
+                value.key() = fontField(name);
+                node.defaults.insert(std::move(value));
+                node.props["split.in.Font"] = "1";
+            }
+        }
+    }
+    if (!captions.empty()) {
+        for (auto& link : g.connections) {
+            if (link.toPin != "Font Size" && link.toPin != "Font File" && link.toPin != "Face") continue;
+            if (auto it = captions.find(link.toNode); it != captions.end()) {
+                link.toPin = fontField(link.toPin);
+                it->second->props["split.in.Font"] = "1";
+            }
+        }
+    }
     for (auto& c : j["comments"].items()) {
         CommentBox cb;
         cb.id = static_cast<int>(c["id"].asInt());
@@ -632,7 +657,7 @@ Script Script::fromJson(const Json& j) {
     for (auto& g : j["graphs"].items()) s.graphs.push_back(graphFromJson(g));
     // A 0.7 script could declare structs with names now used by shared
     // graphics types. Move the declaration and its references together.
-    for (const auto* name : {"Point2D", "Size2D", "Rect2D", "Color", "Pen", "Brush", "Image", "Painter", "PixelFormat", "AlphaMode"})
+    for (const auto* name : {"Point2D", "Size2D", "Rect2D", "Color", "Font", "Pen", "Brush", "Image", "Painter", "PixelFormat", "AlphaMode"})
         if (s.findStruct(name)) s.renameStruct(name, s.uniqueStructName(name));
     return s;
 }

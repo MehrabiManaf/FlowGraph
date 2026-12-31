@@ -69,6 +69,8 @@ private:
         style.text.hovered = ink(*style.background.hovered);
         style.text.pressed = ink(*style.background.pressed);
         style.text.focused = style.text.normal;
+        if (const auto inkOverride = textColorOverride())
+            style.text = {*inkOverride, *inkOverride, *inkOverride, *inkOverride, style.text.disabled};
         setStyle(std::move(style));
     }
     void onMouse(glw::MouseEvent& event) override {
@@ -160,7 +162,6 @@ private:
         constexpr glw::text::TextAlignment alignments[]{glw::text::TextAlignment::Start, glw::text::TextAlignment::Center,
                                                         glw::text::TextAlignment::End};
         return {.text = glw::LocalizedText(item.title),
-                .fontSize = static_cast<float>(std::clamp(settings["fontSize"].asFloat(), 0.0, 96.0)),
                 .alignment = alignments[std::clamp<std::int64_t>(settings["textAlignment"].asInt(), 0, 2)],
                 .wrap = settings["wrap"].asBool(), .elide = settings["elide"].asBool()};
     }
@@ -236,6 +237,17 @@ private:
 
 } // namespace
 
+void setControlFontSize(glw::Widget& widget, double size) {
+    if (!std::isfinite(size)) return;
+    const float value = static_cast<float>(std::clamp(size, 0., 96.));
+    widget.setFontSizeOverride(value);
+}
+
+void setControlTextColor(glw::Widget& widget, ChartColor color) {
+    if (auto* label = dynamic_cast<FormLabel*>(&widget)) label->setTextColor(color);
+    else widget.setTextColorOverride(resolveColor(color, widget.root() ? &widget.root()->context() : nullptr));
+}
+
 ControlType buttonType() {
     return {.type = "Button", .events = {{"Clicked"}, {"Pressed", {}, true}, {"Released", {}, true}},
         .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<FormButton>(item, std::move(fire)); },
@@ -272,7 +284,7 @@ ControlType labelType() {
             reg.registerEnum<Alignment>("TextAlignment", "UI").value("Start", Alignment::Start)
                 .value("Center", Alignment::Center).value("End", Alignment::End);
             commands.add("Set Font Size", {"Size"}, +[](FormLabel& label, double size) {
-                if (std::isfinite(size)) label.setFontSize(static_cast<float>(std::clamp(size, 0., 96.)));
+                setControlFontSize(label, size);
             });
             commands.methods->describe("Set the font size in device-independent pixels. Zero follows the theme.");
             commands.add("Set Text Alignment", {"Alignment"}, +[](FormLabel& label, Alignment alignment) {

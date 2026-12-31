@@ -13,6 +13,12 @@
 #include <FlowGraph/Compiler.hpp>
 #include <FlowGraph/SharedTypes/Geometry.hpp>
 #include <FlowGraph/Vm.hpp>
+#include <FlowGraph/SharedTypes/Font.hpp>
+#include <GLWidgets/Text/Font.hpp>
+#include <GLWidgets/Widgets/CheckBox.hpp>
+#include <GLWidgets/Widgets/Layout.hpp>
+#include <GLWidgets/Widgets/Label.hpp>
+#include <GLWidgets/Widgets/SpinBox.hpp>
 #include <GLWidgets/Widgets/ColorPicker.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
 #include <GLWidgets/Widgets/LineEdit.hpp>
@@ -148,18 +154,23 @@ void GraphView::openPalette(glw::Point at, const core::PinEnd* from) {
         const bool branch = entry.defId == "flow.switch.enum" && entry.props.contains("enum") && option(entry.props.at("enum"));
         searchOnly.push_back(!from && (literal || branch));
     }
-    const auto preset = [&](const char* id, const char* old, const char* pin, int value) {
+    const auto addPreset = [&](const char* id, std::string title, std::string keywords, std::map<std::string, fg::Value> defaults) {
         auto it = std::ranges::find(*entries, id, &fg::NodeTemplate::defId);
-        const auto* previous = registry().findNode(old);
-        if (it == entries->end() || !previous) return;
+        if (it == entries->end()) return;
         const auto index = std::size_t(it - entries->begin());
         auto& item = searched->emplace_back();
-        item.title = nodeTexts().nodeTitle(previous, {}, previous->title);
+        item.title = std::move(title);
         item.category = searched->at(index).category;
-        item.keywords = previous->title;
-        presets->push_back({index, {{pin, value}}});
+        item.keywords = std::move(keywords);
+        presets->push_back({index, std::move(defaults)});
         items.push_back({glw::LocalizedText(item.title), glw::LocalizedText(categoryShown(it->category)), {}});
     };
+    const auto preset = [&](const char* id, const char* old, const char* pin, int value) {
+        if (const auto* previous = registry().findNode(old))
+            addPreset(id, nodeTexts().nodeTitle(previous, {}, previous->title), previous->title, {{pin, value}});
+    };
+    addPreset("m:Graphics.Painter.Draw Ellipse", words(tr("Draw Arc")), "Draw Arc DrawArc", {{"Sweep Angle", 90.}, {"Open Arc", true}});
+    addPreset("m:Graphics.Painter.Draw Ellipse", words(tr("Draw Pie")), "Draw Pie DrawPie sector", {{"Sweep Angle", 90.}});
     preset("util.print", "util.warn", "Level", 1);
     preset("util.print", "util.error", "Level", 2);
     preset("fn:String.Trim Whitespace", "fn:String.Trim Start", "Side", 1);
@@ -595,6 +606,44 @@ void GraphView::askText(glw::LocalizedText title, std::string text, std::functio
 
 // ---- values ----
 
+static void editFont(glw::Widget& owner, fg::Font initial, std::function<void(const fg::Font&)> done) {
+    auto font = std::make_shared<fg::Font>(std::move(initial));
+    auto form = std::make_unique<glw::Widget>();
+    form->setMinimumSize({350, 0});
+    form->setLayout(std::make_unique<glw::GridLayout>(std::vector<glw::GridColumn>{{}, {.stretch = 1}}, 10.f, 6.f));
+    auto example = std::make_unique<glw::Label>(glw::Label::Props{.text = "Aa Bb 123", .elide = true});
+    example->setMinimumSize({180, 52});
+    const auto update = [font, sample = example.get()] {
+        sample->setFontOverride({static_cast<float>(std::min(font->size, 32.)), font->bold, font->italic,
+                                 font->underline, font->strikeout, font->file, static_cast<int>(font->face)});
+    };
+    update();
+    const auto label = [&](glw::LocalizedText text) { form->add(std::make_unique<glw::Label>(std::move(text))); };
+    label(tr("Preview"));
+    form->add(std::move(example));
+    label(tr("Font size"));
+    form->add(std::make_unique<glw::SpinBox>(glw::SpinBox::Props{.value = font->size, .minimum = 0,
+        .maximum = 4096, .decimals = -1, .onChanged = [font, update](double v) { font->size = v; update(); }}));
+    const auto toggle = [&](glw::LocalizedText title, bool fg::Font::*flag) {
+        form->add(std::make_unique<glw::CheckBox>(glw::CheckBox::Props{.text = std::move(title), .checked = (*font).*flag,
+            .onToggled = [font, flag, update](bool on) { (*font).*flag = on; update(); }}));
+    };
+    toggle(tr("Bold"), &fg::Font::bold);
+    toggle(tr("Italic"), &fg::Font::italic);
+    toggle(tr("Underline"), &fg::Font::underline);
+    toggle(tr("Strikeout"), &fg::Font::strikeout);
+    label(tr("Font file"));
+    form->add(std::make_unique<glw::LineEdit>(glw::LineEdit::Props{.text = font->file,
+        .onChanged = [font, update](const std::string& path) { font->file = path; update(); }}));
+    label(tr("Face"));
+    form->add(std::make_unique<glw::SpinBox>(glw::SpinBox::Props{.value = double(font->face), .minimum = 0,
+        .maximum = 65535, .onChanged = [font, update](double v) { font->face = static_cast<std::int64_t>(v); update(); }}));
+    glw::showDialog(owner, {.title = tr("Font"), .content = std::move(form), .buttons = {tr("OK"), tr("Cancel")},
+        .onClosed = [font, done = std::move(done)](std::optional<std::size_t> button) {
+            if (button == 0u) done(*font);
+        }});
+}
+
 void GraphView::editValue(NodeView& node, const NodeView::ValueHit& hit) {
     switch (hit.kind) {
     case NodeView::ValueHit::Kind::Check:
@@ -622,6 +671,15 @@ void GraphView::editValue(NodeView& node, const NodeView::ValueHit& hit) {
         const glw::Point a = fromCanvas(itemPosition(node) + glw::Point{hit.rect.x, hit.rect.y});
         const glw::Point b = fromCanvas(itemPosition(node) + glw::Point{hit.rect.right(), hit.rect.bottom()});
         glw::showMenu(*this, {a.x, a.y, b.x - a.x, b.y - a.y}, std::move(items));
+        return;
+    }
+    case NodeView::ValueHit::Kind::Font: {
+        fg::Font initial;
+        try { initial = fg::Font::parse(hit.text); }
+        catch (const fg::ScriptError&) {} // Let the user replace a malformed literal.
+        editFont(*this, initial, [this, weak = std::weak_ptr(pickerLifetime_), id = node.id(), pin = hit.pin](const fg::Font& font) {
+            if (!weak.expired()) edits_.setPinValue(id, pin, fg::Value(font.text()), words(tr("Edit value")));
+        });
         return;
     }
     case NodeView::ValueHit::Kind::Color: {

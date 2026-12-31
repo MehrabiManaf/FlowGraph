@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlSupport.hpp"
 #include "ControlColors.hpp"
-#include <GLWidgets/Text/Font.hpp>
+#include "ControlFont.hpp"
 #include <cmath>
 #include "Utf8.hpp"
 #include "FormLayoutView.hpp"
@@ -118,10 +118,7 @@ public:
 
 struct BlockFormat {
     ColorInput foreground, background;
-    float size;
-    std::string fontFile;
-    int face;
-    bool underline, strikeout;
+    fg::Font font;
 };
 using FormatInput = std::shared_ptr<const BlockFormat>;
 
@@ -153,12 +150,15 @@ public:
             if (input->themeIndex) return resolveColor({.themeIndex = input->themeIndex}, context());
             return glw::Color{input->red / 255.f, input->green / 255.f, input->blue / 255.f, input->alpha / 255.f};
         };
+        const auto& font = format->font;
         glw::TextBlockStyle style{color(format->foreground), color(format->background), nullptr,
-                                  format->size, format->underline, format->strikeout};
-        if (!format->fontFile.empty()) {
-            if (!context()) throw fg::ScriptError("A font file needs a mounted Text Edit.");
-            try { style.font = &context()->fonts.fileFont(format->fontFile, format->face); }
-            catch (const std::exception& e) { throw fg::ScriptError("Could not load font " + format->fontFile + ". " + e.what()); }
+                                  static_cast<float>(font.size), font.underline, font.strikeout};
+        if (!font.file.empty() || font.bold || font.italic) {
+            if (!context()) throw fg::ScriptError("A custom font needs a mounted Text Edit.");
+            auto spec = fontSpec(font);
+            spec.underline = spec.strikeout = false; // TextEdit paints these per span.
+            try { style.font = &context()->fonts.resolve(spec); }
+            catch (const std::exception& e) { throw fg::ScriptError("Could not load font " + font.file + ". " + e.what()); }
         }
         return style;
     }
@@ -678,10 +678,17 @@ ControlType textEditType() {
                 if (!std::isfinite(size) || size < 0 || size > 512) throw fg::ScriptError("Font size must be between 0 and 512.");
                 if (face < 0 || face > 65535) throw fg::ScriptError("Invalid font face index.");
                 return std::make_shared<BlockFormat>(BlockFormat{std::move(foreground), std::move(background),
-                    static_cast<float>(size), std::move(file), static_cast<int>(face), underline, strikeout});
+                    {size, false, false, underline, strikeout, std::move(file), face}});
             }, {"Foreground", "Background", "Size", "Font File", "Face", "Underline", "Strikeout"})
                 .makePure().withCategory("UI|Text").withResultName("Style").withKeywords("font highlight color format rich text")
                 .withDoc("Leave colors and Font File unset and Size at zero to inherit. Use a TTF or OTF file for a specific face, including bold or italic. Face is the zero-based index in a font collection.");
+            reg.mutableFunction("UI.Make Text Style")->userCreatable = false;
+            reg.addFunction("UI.Text Style", [](ColorInput foreground, ColorInput background, fg::Font font) {
+                font.validate();
+                return std::make_shared<BlockFormat>(BlockFormat{std::move(foreground), std::move(background), std::move(font)});
+            }, {"Foreground", "Background", "Font"}).makePure().withCategory("UI|Text").withResultName("Style")
+                .withTitle("Make Text Style").withKeywords("font highlight color format rich text")
+                .withDoc("Combine text and background colors with a Font. Unset colors and size zero inherit from Text Edit.");
             commands.change("Append Text Block", {"Text", "Style"}, +[](FormTextEdit& view, std::string text, FormatInput style) {
                 view.appendFormatted(text, style);
             }, "Continue the current line with an optional Make Text Style result. Only explicit newlines start a new logical line.");

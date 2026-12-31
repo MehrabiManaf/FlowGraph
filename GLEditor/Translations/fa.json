@@ -1,6 +1,16 @@
 {
   "language": "fa",
   "texts": {
+    "Font": ["Font", "قلم"],
+    "Bold": ["Bold", "ضخیم"],
+    "Italic": ["Italic", "مورب"],
+    "Underline": ["Underline", "زیرخط"],
+    "Strikeout": ["Strikeout", "خط‌خورده"],
+    "Font file": ["Font file", "فایل قلم"],
+    "Face": ["Face", "نمایهٔ قلم"],
+    "Set Font": ["Set Font", "تنظیم قلم"],
+    "Draw Pie": ["Draw Pie", "رسم قطاع"],
+    "Draw Arc": ["Draw Arc", "رسم کمان"],
     "Reset to Default": ["Reset to Default", "بازنشانی به مقدار پیش‌فرض"],
     "Add Input": ["Add Input", "افزودن ورودی"],
     "Included with FlowGraph. Always available and updated with the application.": ["Included with FlowGraph. Always available and updated with the application.", "همراه FlowGraph نصب شده است، همیشه در دسترس است و با خود برنامه به‌روز می‌شود."],

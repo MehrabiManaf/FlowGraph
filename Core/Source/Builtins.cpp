@@ -1049,6 +1049,7 @@ void registerBuiltins(Registry& reg) {
         advancedInputs(reg, id, {"Length"});
     advancedInputs(reg, "fn:Bytes.Find", {"Start"});
     advancedInputs(reg, "fn:Bytes.To Hex", {"Spaced"});
+    advancedInputs(reg, "fn:Graphics.Make Font", {"Font File", "Face", "Strikeout"});
     advancedInputs(reg, "fn:Graphics.Make Color", {"Alpha"});
     advancedInputs(reg, "time.make", {"Millisecond", "Local"});
     advancedInputs(reg, "time.break", {"Local"});

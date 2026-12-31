@@ -6068,6 +6068,57 @@ TEST(graphics_file_roundtrip_and_failed_decode) {
     }
 }
 
+TEST(graphics_painter_draws_text_arcs_and_sectors) {
+    TestRuntime rt;
+    CHECK(rt.loadPlugin(g_exeDir + "/plugins/flowgraph.graphics/runtime/Graphics" + kLibExt));
+    auto& reg = rt.registry();
+    const auto input = reg.wrap(Image::create(200, 100, PixelFormat::RGBA8, {Bytes(std::string(80000, 0))}));
+    const auto painter = fnCall(rt, "Graphics.Image.Begin Drawing", {input});
+    const auto ink = fnCall(rt, "Graphics.Make Color", {255, 0, 0, 255});
+    const auto pen = fnCall(rt, "Graphics.Make Pen", {ink, 0.});
+    const auto brush = fnCall(rt, "Graphics.Make Brush", {ink});
+    const auto rect = reg.wrap(std::make_shared<Rect2D>(Point2D{10, 10}, Size2D{80, 80}));
+    const auto position = reg.wrap(std::make_shared<Point2D>(100, 5));
+    const auto size = reg.wrap(std::make_shared<Size2D>(200, 100));
+    auto draw = [&](double sweep, bool open) {
+        fnCall(rt, "Graphics.Painter.Draw Ellipse", {painter, rect, pen, brush, "curve", 0., sweep, open});
+    };
+    const auto snapshot = [&] { return reg.unwrap<Image>(fnCall(rt, "Graphics.Painter.Snapshot", {painter, size})); };
+    draw(270, false);
+    auto pie = snapshot();
+    CHECK(pie->row(70)[70 * 4 + 3] == 255 && pie->row(30)[70 * 4 + 3] == 0);
+    draw(-90, false);
+    pie = snapshot();
+    CHECK(pie->row(70)[70 * 4 + 3] == 0 && pie->row(30)[70 * 4 + 3] == 255);
+    draw(90, true);
+    auto arc = snapshot();
+    CHECK(arc->row(70)[70 * 4 + 3] == 0 && arc->row(78)[78 * 4 + 3] > 0);
+    draw(0, true);
+    CHECK(reg.unwrap<Painter>(painter)->count() == 0);
+    const auto font = fnCall(rt, "Graphics.Make Font", {22., true, true, true, false, "", 0});
+    const auto style = reg.unwrap<Font>(font);
+    CHECK(style->bold && style->italic && style->underline && Font::parse(style->text()) == *style);
+    CHECK(Font::parse("18, Face=1, File=a,b.ttc").file == "a,b.ttc");
+    fnCall(rt, "Graphics.Painter.Draw Text", {painter, "Flow\nسلام", position, font, ink, "caption"});
+    CHECK(reg.unwrap<Painter>(painter)->count() == 1);
+    const auto scene = reg.unwrap<Painter>(painter)->snapshot();
+    CHECK(std::get<Drawing::Text>(scene.entries().front().shape).font == *style);
+    auto text = snapshot();
+    int first = 0, second = 0;
+    for (int y = 0; y < 100; ++y)
+        for (int x = 100; x < 200; ++x)
+            if (text->row(y)[4*x+3] > 0) ++(y < 35 ? first : second);
+    CHECK(first > 0 && second > 0);
+    CHECK(has(fnCall(rt, "Graphics.Painter.Export SVG", {painter, size}).str(), "<path d="));
+    fnCall(rt, "Graphics.Painter.Draw Text", {painter, "", position, font, ink, "caption"});
+    CHECK(reg.unwrap<Painter>(painter)->count() == 0);
+    fnCall(rt, "Graphics.Painter.Draw Text", {painter, "Flow\nسلام", position, font, ink, "caption"});
+    auto result = reg.unwrap<Image>(fnCall(rt, "Graphics.ImagePainter.End Drawing", {painter}));
+    for (int y = 0; y < 100; ++y) CHECK(std::ranges::equal(result->row(y), text->row(y)));
+    const auto* def = reg.findNode("m:Graphics.Painter.Draw Ellipse");
+    CHECK(def && std::ranges::count_if(def->pins, [](const auto& p) { return p.advanced; }) == 4);
+}
+
 TEST(graphics_draws_on_decoded_images_and_shares_them_in_both_plugin_orders) {
     const auto graphics = g_exeDir + "/plugins/flowgraph.graphics/runtime/Graphics" + kLibExt;
     const auto probe = g_exeDir + "/imageplugins/ImageProbe" + kLibExt;
