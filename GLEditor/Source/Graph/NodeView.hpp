@@ -29,6 +29,7 @@ public:
     // What it shows now: the compiled node, and what the compiler says of it (errors, warnings, their text).
     void setNode(const fg::CompiledNode& node, const fg::Node& source, bool error, bool warning, std::string diagnostics);
     bool toggleAdvanced(glw::Point point);
+    int addedOperandCount(glw::Point point) const;
     bool selected() const { return selected_; }
     // A run came to it: its border lit for a moment.
     void flash();
@@ -110,7 +111,9 @@ private:
     std::optional<glw::text::TextLayout> titleText_;
     glw::Rect titleRect_;
     std::optional<glw::text::TextLayout> advancedText_;
-    glw::Rect advancedRect_;
+    glw::Rect advancedRect_, operandRect_;
+    std::optional<glw::text::TextLayout> operandText_;
+    int operands_ = 0, maximumOperands_ = 0;
     bool advancedOpen_ = false, advancedHover_ = false;
     float width_ = 0, height_ = 0;
     std::vector<Pin> inputs_, outputs_;     // execution pins first, each

@@ -1,6 +1,8 @@
 {
   "language": "pt_BR",
   "texts": {
+    "Reset to Default": ["Reset to Default", "Restaurar valor padrão"],
+    "Add Input": ["Add Input", "Adicionar entrada"],
     "Compare layouts and share one Calculate action between a toolbar and a context menu.": ["Compare layouts and share one Calculate action between a toolbar and a context menu.", "Compare layouts e use a mesma ação Calculate na barra de ferramentas e no menu de contexto."],
     "Select Calculate in Project. In Details, click Edit Logic next to Triggered.": ["Select Calculate in Project. In Details, click Edit Logic next to Triggered.", "Selecione Calculate em Projeto. Em Detalhes, clique em Editar lógica ao lado de Acionada."],
     "Set Tickets to 3 in Preview. Click Calculate on the toolbar to see a total of $15.": ["Set Tickets to 3 in Preview. Click Calculate on the toolbar to see a total of $15.", "Na janela Visualizar, defina Tickets como 3. Clique em Calculate na barra de ferramentas para ver o total de $15."],

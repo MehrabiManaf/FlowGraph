@@ -396,6 +396,14 @@ void GraphView::nodeMouse(NodeView& node, glw::MouseEvent& event) {
             return;
         event.handled = true;
         focus();
+        if (const int count = node.addedOperandCount(event.position)) {
+            const auto id = node.id();
+            doc_.edit(words(glw::tr("Add Input")), [&](fg::Script& script) {
+                if (auto* g = script.findGraph(graph_))
+                    if (auto* n = g->findNode(id)) n->props["operands"] = std::to_string(count);
+            });
+            return;
+        }
         if (node.toggleAdvanced(event.position))
             return;
         // the box of a value: changed there

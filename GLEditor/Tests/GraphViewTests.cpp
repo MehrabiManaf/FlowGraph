@@ -496,6 +496,59 @@ TEST(theSearchAcceptsCompactNamesAndCategories) {
     }
 }
 
+TEST(searchPresetsSetAnEditableDefaultInOneUndoStep) {
+    Edited e;
+    e.click({500, 480});
+    e.key(Key::Space);
+    CHECK(!e.host.open().empty());
+    if (e.host.open().empty()) return;
+    auto& search = e.host.open().front()->root;
+    e.type("Print Warning", &search);
+    Edited::key(search, Key::Enter);
+    e.root.layout();
+    CHECK(e.view->selectedNodes().size() == 1);
+    if (e.view->selectedNodes().empty()) return;
+    const auto id = *e.view->selectedNodes().begin();
+    CHECK(e.node(id).def == "util.print" && e.node(id).defaults.contains("Level"));
+    if (!e.node(id).defaults.contains("Level")) return;
+    CHECK(e.node(id).defaults.at("Level").toInt() == 1);
+    auto* view = e.view->nodeView(id);
+    CHECK(view && view->pinCenter("Level", fg::PinDir::In));
+    if (!view || !view->pinCenter("Level", fg::PinDir::In)) return;
+    const Point at = e.shown(e.pin(id, "Level", fg::PinDir::In));
+    e.root.dispatch(glw::platform::MouseButtonChanged{1, MouseButton::Right, true, 1, at});
+    e.root.dispatch(glw::platform::MouseButtonChanged{1, MouseButton::Right, false, 1, at});
+    CHECK(!e.host.open().empty());
+    if (e.host.open().empty()) return;
+    auto& menu = e.host.open().front()->root;
+    Edited::key(menu, Key::Down);
+    Edited::key(menu, Key::Enter);
+    e.root.layout();
+    CHECK(!e.node(id).defaults.contains("Level"));
+    e.doc->undo();
+    CHECK(e.node(id).defaults.contains("Level"));
+    e.doc->undo();
+    CHECK(!e.graph().findNode(id));
+}
+
+TEST(variadicNodesAddInputsWithoutChangingExistingValues) {
+    Edited e;
+    fg::Script s;
+    auto& graph = s.addEventGraph();
+    const auto id = graph.addNode("math.add", 400, 100).id;
+    graph.findNode(id)->defaults["B"] = fg::Value(4);
+    e.doc->setScript(s, "Variadic");
+    e.root.layout();
+    auto* v = e.view->nodeView(id);
+    CHECK(v);
+    if (!v) return;
+    e.click(e.view->itemPosition(*v) + Point{v->size().width / 2, v->size().height - 10});
+    CHECK(v->pinCenter("C", fg::PinDir::In) && e.node(id).defaults.at("B").toInt() == 4);
+    e.doc->undo();
+    e.root.layout();
+    CHECK(!e.view->nodeView(id)->pinCenter("C", fg::PinDir::In));
+}
+
 TEST(theSearchFindsNodesByTheirKeywords) {
     Edited e;
     e.move({500, 500});

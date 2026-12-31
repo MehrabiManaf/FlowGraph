@@ -3678,6 +3678,165 @@ static std::vector<Value> nodeOutputs(Runtime& rt, const std::string& def, std::
     return out;
 }
 
+TEST(advanced_builtin_signatures_and_presets) {
+    TestRuntime rt;
+    // Host registration refreshes generated nodes. Their advanced flags survive.
+    rt.registry().addEvent("ExtraEvent");
+    auto optional = [&](const char* id, const char* name, PinDir dir = PinDir::In) {
+        auto* def = rt.registry().findNode(id);
+        return def && std::any_of(def->pins.begin(), def->pins.end(), [&](const PinDef& pin) {
+            return pin.name == name && pin.dir == dir && pin.advanced && !pin.hidden;
+        });
+    };
+    CHECK(optional("fn:Graphics.Make Color", "Alpha"));
+    CHECK(optional("time.break", "Weekday", PinDir::Out));
+    CHECK(optional("fn:String.Find", "Direction"));
+    CHECK(optional("array.add", "Added", PinDir::Out));
+    CHECK(optional("fn:String.Concat", "Separator"));
+    CHECK(optional("fn:Bytes.To Hex", "Spaced"));
+    CHECK(optional("fn:Time.Format Date Time", "Local"));
+    CHECK(!rt.registry().findNode("util.warn")->userCreatable);
+    CHECK(!rt.registry().findNode("fn:String.Find Last")->userCreatable);
+    CHECK(!rt.registry().findNode("fn:String.Trim Start")->userCreatable);
+    CHECK(!rt.registry().findNode("fn:String.Pad Right")->userCreatable);
+    CHECK_EQ(nodeOutputs(rt, "fn:String.Trim Whitespace", {{"String", " x "}, {"Side", 1}}, {"Result"}).at(0).toString(), std::string("x "));
+    CHECK_EQ(nodeOutputs(rt, "fn:String.Pad Left", {{"String", "x"}, {"Width", 3}, {"Side", 1}}, {"Result"}).at(0).toString(), std::string("x  "));
+    CHECK_EQ(nodeOutputs(rt, "fn:String.Find", {{"String", "aaa"}, {"Substring", "aa"}, {"Direction", 1}}, {"Index"}).at(0).toInt(), int64_t(1));
+    CHECK_EQ(nodeOutputs(rt, "fn:Math.Lerp", {{"A", 0.0}, {"B", 3.0}, {"Alpha", 2.0}, {"Clamp Alpha", true}}, {"Result"}).at(0).toFloat(), 3.0);
+    GoGraph t;
+    NodeId muted = t.node("util.print", {{"Enabled", false}}), warning = t.node("util.print", {{"Category", "IO"}, {"String", "test"}, {"Level", 1}});
+    t.link(t.ev, "Then", muted, "In");
+    t.link(muted, "Then", warning, "In");
+    GoRun run(rt, t.s);
+    LogLevel received = LogLevel::Info;
+    run.inst->setLogHandler([&](LogLevel level, const std::string& message) { received = level; run.log.push_back(message); });
+    CHECK_EQ(run.go(), std::string("[IO] test,"));
+    CHECK(received == LogLevel::Warning);
+}
+
+TEST(advanced_string_options) {
+    TestRuntime rt;
+    auto output = [&](const std::string& name, std::map<std::string, Value> defaults, const std::string& pin = "Result") {
+        return nodeOutputs(rt, "fn:String." + name, std::move(defaults), {pin}).at(0);
+    };
+    CHECK_EQ(output("Format Int", {{"Value", -255}, {"Base", 16}, {"Minimum Digits", 4}, {"Uppercase", true}}).toString(), std::string("-00FF"));
+    CHECK_EQ(output("Format Float", {{"Value", 40.0}, {"Trim Trailing Zeros", true}}).toString(), std::string("40"));
+    CHECK_EQ(output("Count Occurrences", {{"String", "aaa"}, {"Substring", "aa"}, {"Allow Overlap", true}}, "Count").toInt(), int64_t(2));
+    auto hits = output("Find All", {{"String", "Aaaa"}, {"Substring", "AA"}, {"Ignore Case", true},
+                       {"Allow Overlap", true}, {"Start", 1}, {"Limit", 2}}, "Indices");
+    CHECK_EQ(hits.arrayPtr()->items.size(), size_t(2));
+    CHECK_EQ(hits.arrayPtr()->items.at(1).toInt(), int64_t(2));
+    auto parts = output("Split", {{"String", " a, , b,c "}, {"Separator", ","}, {"Max Splits", 2},
+                                  {"Trim Items", true}, {"Remove Empty", true}});
+    CHECK_EQ(parts.arrayPtr()->items.size(), size_t(2));
+    CHECK_EQ(parts.arrayPtr()->items.at(1).toString(), std::string("b,c"));
+}
+
+TEST(variable_operands_and_loop_options) {
+    TestRuntime rt;
+    for (const auto& [op, expected] : std::map<std::string, std::string>{{"math.add", "14,"}, {"math.mul", "48,"}, {"math.min", "1,"}, {"math.max", "8,"}}) {
+        GoGraph t;
+        auto calc = t.node(op, {{"A", 2}, {"B", 3}, {"C", 1}, {"D", 8}}, {{"operands", "4"}});
+        auto print = t.say("");
+        t.link(t.ev, "Then", print, "In");
+        t.link(calc, "Result", print, "String");
+        GoRun r(rt, t.s);
+        CHECK_EQ(r.go(), expected);
+    }
+    {
+        GoGraph t;
+        auto cat = t.node("fn:String.Concat", {{"A", "a"}, {"B", ""}, {"C", "c"}, {"Separator", "-"}, {"Skip Empty", true}}, {{"operands", "3"}});
+        auto print = t.say("");
+        t.link(t.ev, "Then", print, "In");
+        t.link(cat, "Result", print, "String");
+        GoRun r(rt, t.s);
+        CHECK_EQ(r.go(), std::string("a-c,"));
+    }
+    {
+        GoGraph t;
+        auto loop = t.node("flow.for", {{"First", 6}, {"Last", 0}, {"Step", -2}, {"Include Last", true}});
+        auto print = t.say("");
+        t.link(t.ev, "Then", loop, "In");
+        t.link(loop, "Loop Body", print, "In");
+        t.link(loop, "Index", print, "String");
+        GoRun r(rt, t.s);
+        CHECK_EQ(r.go(), std::string("6,4,2,0,"));
+        t.g->findNode(loop)->defaults["Step"] = Value(0);
+        GoRun bad(rt, t.s);
+        CHECK(bad.go().starts_with("error:"));
+    }
+}
+
+TEST(advanced_iteration_and_mutable_numbers) {
+    TestRuntime rt;
+    for (bool text : {true, false}) {
+        GoGraph t;
+        auto loop = t.node(text ? "string.foreachchar" : "flow.foreach", {{"Descending", true}, {"Start", 1}, {"Count", 2}});
+        if (text) t.g->findNode(loop)->defaults["String"] = Value("a\u03b2\U0001f600z");
+        else {
+            auto values = t.node("array.make", {{"[0]", 0}, {"[1]", 10}, {"[2]", 20}, {"[3]", 30}}, {{"count", "4"}});
+            t.link(values, "Array", loop, "Array");
+        }
+        auto print = t.say("");
+        t.link(t.ev, "Then", loop, "In");
+        t.link(loop, "Loop Body", print, "In");
+        t.link(loop, text ? "Character" : "Element", print, "String");
+        GoRun r(rt, t.s);
+        CHECK_EQ(r.go(), text ? std::string("\U0001f600,\u03b2,") : std::string("20,10,"));
+    }
+    {
+        GoGraph t;
+        t.s.variables.push_back({"N", "int", Value(8), "", ""});
+        auto step = t.node("math.decrement", {{"Step", 3}, {"Return Previous Value", true}});
+        auto print = t.say("");
+        t.link(t.ev, "Then", step, "In");
+        t.link(t.var("var.get", "N"), "Value", step, "Value");
+        t.link(step, "Then", print, "In");
+        t.link(step, "Result", print, "String");
+        GoRun r(rt, t.s);
+        CHECK_EQ(r.go(), std::string("8,"));
+        CHECK_EQ(r.inst->getVariable("N").toInt(), int64_t(5));
+    }
+}
+
+TEST(advanced_container_operations) {
+    TestRuntime rt;
+    GoGraph t;
+    t.s.variables.push_back({"A", "array<int>", Value(), "", ""});
+    t.s.variables.push_back({"M", "map<string,int>", Value(), "", ""});
+    auto a = t.var("var.get", "A"), m = t.var("var.get", "M");
+    auto previous = t.ev;
+    auto mutate = [&](const char* def, std::map<std::string, Value> defaults, const char* out) {
+        auto node = t.node(def, std::move(defaults));
+        const bool array = std::string_view(def).starts_with("array.");
+        t.link(array ? a : m, "Value", node, array ? "Array" : "Map");
+        t.link(previous, "Then", node, "In");
+        previous = node;
+        if (out) {
+            auto print = t.say("");
+            t.link(node, "Then", print, "In");
+            t.link(node, out, print, "String");
+            previous = print;
+        }
+    };
+    mutate("array.add", {{"Item", 3}}, "Index");
+    mutate("array.add", {{"Item", 3}, {"Unique", true}}, "Index");
+    mutate("array.set", {{"Item", 3}, {"Index", 3}, {"Resize If Needed", true}}, nullptr);
+    mutate("array.removeitem", {{"Item", 3}, {"Remove All", true}}, "Removed Count");
+    mutate("map.set", {{"Key", "x"}, {"Value", 1}}, "Inserted");
+    mutate("map.set", {{"Key", "x"}, {"Value", 2}, {"Mode", 1}}, "Success");
+    mutate("map.set", {{"Key", "y"}, {"Value", 2}, {"Mode", 2}}, "Success");
+    mutate("map.set", {{"Key", "x"}, {"Value", 3}, {"Mode", 2}}, "Success");
+    GoRun r(rt, t.s);
+    CHECK_EQ(r.go(), std::string("0,0,2,true,false,false,true,"));
+    auto array = r.inst->getVariable("A");
+    CHECK_EQ(array.arrayPtr()->items.size(), size_t(2));
+    CHECK_EQ(array.arrayPtr()->items.front().toInt(), int64_t(0));
+    auto map = r.inst->getVariable("M");
+    CHECK_EQ(map.mapPtr()->items.size(), size_t(1));
+    CHECK_EQ(map.mapPtr()->items.at(Value("x")).toInt(), int64_t(3));
+}
+
 TEST(for_each_runs_in_descending_order) {
     TestRuntime rt;
     {   // a copy without the intrinsic: the run function must do exactly what the interpreter does inline
@@ -6013,11 +6172,11 @@ TEST(bytes_and_byte_from_cpp_and_in_limits) {
 }
 
 // Add of a map adds the key or changes its value (titled like the array nodes; the ids stay those of Set Entry / Get Entry).
-TEST(map_add_adds_a_key_or_changes_its_value) {
+TEST(map_set_entry_adds_a_key_or_changes_its_value) {
     TestRuntime rt;
     const NodeDef* add = rt.registry().findNode("map.set");
     const NodeDef* get = rt.registry().findNode("map.get");
-    CHECK(add && add->title == "Add" && add->keywords.find("insert") != std::string::npos && add->keywords.find("set entry") != std::string::npos);
+    CHECK(add && add->title == "Set Entry" && add->keywords.find("add") != std::string::npos && add->keywords.find("insert") != std::string::npos && add->keywords.find("set entry") != std::string::npos);
     CHECK(get && get->title == "Get Item" && get->keywords.find("get entry") != std::string::npos);
     GoGraph t;
     t.s.variables.push_back({"M", "map<string,int>", Value(), "", ""});

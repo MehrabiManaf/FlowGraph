@@ -1068,6 +1068,8 @@ bool Task::execFast(Frame& f, const CompiledNode& n, bool resumed) {
         if (!a) throwArrayNull();
         inst_->checkContainerSize(a->items.size() + 1);
         a->items.push_back(item->deepCopy());
+        f.slotValues[static_cast<size_t>(n.outBase)].setBool(true);
+        f.slotValues[static_cast<size_t>(n.outBase) + 1].setInt(static_cast<int64_t>(a->items.size() - 1));
         follow(f, n, 0);
         return true;
     }
@@ -1093,7 +1095,9 @@ bool Task::execFast(Frame& f, const CompiledNode& n, bool resumed) {
         if (!m) throwMapNull();
         if (inst_->limits_.maxContainerSize && m->items.size() >= inst_->limits_.maxContainerSize && !m->items.count(*kv))
             inst_->containerTooBig(m->items.size() + 1);
-        m->items[*kv] = vv->deepCopy();
+        const bool inserted = m->items.insert_or_assign(*kv, vv->deepCopy()).second;
+        f.slotValues[static_cast<size_t>(n.outBase)].setBool(inserted);
+        f.slotValues[static_cast<size_t>(n.outBase) + 1].setBool(true);
         follow(f, n, 0);
         return true;
     }

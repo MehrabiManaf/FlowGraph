@@ -49,21 +49,63 @@ flow [options] script.flow [arguments...]
 * Exit code: the code given to the **Exit** node, `0` when the script ends normally, `1` when it fails at run time,
   `2` when it cannot be loaded or has compile errors. Ctrl+C aborts the script.
 
+## Optional pins and extra inputs
+
+Click **Advanced** at the bottom of a node to see optional inputs and outputs.
+Connected pins and explicitly edited values stay visible when you collapse it.
+Right-click an unconnected input and choose **Reset to Default** to clear the override.
+Opening the section is local to the view. Editing a value changes the script and supports Undo.
+
+Use **+ Add Input** on **Concat** (String or Bytes), **Add**, **Multiply**, **Min**, **Max**,
+**And**, **Or** and **Xor**. Inputs run from A through Z in order. To reduce the count,
+use **Inputs** in Details. Disconnect or reset the trailing inputs first.
+On String Concat, set **Separator** to a space and turn on **Skip Empty** to join optional
+parts of a name without stray spaces.
+
+Some search results insert the same operation with different settings. For example, searching
+for **Print Warning** creates **Print String** with **Level** set to **Warning**.
+Existing graphs keep the old operations for the deprecation period.
+
+| Old node | Replacement | Setting |
+| --- | --- | --- |
+| Print Warning / Print Error | Print String | Level = Warning / Error |
+| Trim Start / Trim End | Trim | Side = Start / End |
+| Find Last | Find | Direction = Backward |
+| Pad Right | Pad | Side = Right |
+
+All matching pins retain their names. **Pad Left** now appears as **Pad** with the left side
+selected by default. **Set Entry** is the new name of Map **Add** and retains its original ID.
+
 ## How the nodes behave
 
 * **Events** belong to the application: a script handles them (`Main` in `flow` and `flowstudio`), it cannot add its own.
   Functions, variables and their types are the script's own. Function parameters can be passed by value, by reference or as
   const (checked when the script is compiled).
-* **For Loop** visits `First <= Index < Last` (Last is excluded).
+* **For Loop** visits `First <= Index < Last` by default. A negative **Step** counts down.
+  **Include Last** includes the endpoint when the step lands on it. A zero step raises an error.
+  For example, First = 6, Last = 0, Step = −2 with Include Last visits 6, 4, 2 and 0.
 * **Flow nodes:** Branch, Sequence, For Loop, For Each, For Each Entry (maps, in key order), While, Break, Delay, Select,
   Switch on Int / String / any enum, Do Once, Gate (Enter / Open / Close / Toggle) and Flip Flop. Do Once, Gate and Flip Flop
   remember their state for as long as the script runs. For Each and For Each Entry have a *Descending* input: last element
-  (greatest key) first.
+  (greatest key) first. On arrays and **For Each Character**, **Start** skips that many items
+  in traversal order, **Count** limits the number visited, and **Index** retains the original position.
+  **Flip Flop** can be reset to A. **Sequence** can run its outputs in reverse order.
 * **Delay** waits at the node: the next node runs when the time is up. A loop through a Delay (repeat every second) or a Branch
   (a way out) is fine; the editor refuses a link that would make a value depend on itself, or an execution loop with no way out.
 * **Generic nodes** (`T` in Add / Select / For Each / array and map nodes) take their type from what is connected to them.
-* **Print String, Print Warning and Print Error** write to the log at their level (the Output Log colours them; `flow` writes
-  warnings and errors to stderr). Print Error does not stop the script.
+* **Print String** supports Info, Warning and Error. The Output Log colors the messages.
+  `flow` writes warnings and errors to stderr. Errors printed this way do not stop the script.
+  **Category** adds a bracketed prefix and **Enabled** controls whether a message is written.
+* **Set Entry** adds or updates a map entry. **Add Only** rejects existing keys and **Update Only**
+  rejects absent keys. **Success** reports whether a write took place and **Inserted** reports a new key.
+* **Array Add** with **Unique** returns the existing index on a duplicate and leaves **Added** false.
+  **Set Item** with **Resize If Needed** fills intervening elements with their type defaults.
+  **Slice** selects a range using Start and Length, then traverses it with Step. A negative step starts
+  at the end of that range. **Remove At** requires the entire requested range to be valid.
+* **Find** searches from Start through the end of the text, even when looking for the last match.
+  **Allow Overlap** on **Find All** or **Count Occurrences** lets `aa` match twice in `aaa`.
+  **Split** limits the number of separators consumed with **Max Splits**. It trims items before
+  removing empty items when both options are enabled.
 * **Strings** are UTF-8 and there is no char type: a character is a string of length 1, in every language. Length, Substring,
   Find and Character At count characters, not bytes (`Length("سلام")` is 4); Byte Length gives the size in bytes. For Each
   Character goes through a text once: faster than Character At in a loop. **Format** (`"{Name} is {Age}"`) gets an input per

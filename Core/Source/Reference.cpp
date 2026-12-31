@@ -108,7 +108,7 @@ void writeNode(std::ostringstream& o, const NodeDef& d) {
     o << "| | Pin | Type | Default | |\n|-|-|-|-|-|\n";
     for (auto* p : pins)
         o << "| " << (p->dir == PinDir::In ? "in" : "out") << " | " << cell(p->name) << " | " << cell(pinType(*p)) << " | "
-          << cell(p->dir == PinDir::In ? literal(p->def) : std::string()) << " | " << cell(p->doc) << " |\n";
+          << cell(p->dir == PinDir::In ? literal(p->def) : std::string()) << " | " << (p->advanced ? "**Advanced** " : "") << cell(p->doc) << " |\n";
     o << "\n";
 }
 

@@ -4,6 +4,7 @@
 // registers them when its scripts may run programs.
 #include <FlowGraph/System.hpp>
 #include <FlowGraph/Vm.hpp>
+#include <FlowGraph/AdvancedPins.hpp>
 
 #include "Process.hpp"
 
@@ -34,8 +35,8 @@ ProcessOptions optionsOf(NodeCtx& c) {
 void addProgramPins(NodeDef& d) {
     d.pins.push_back(dataIn("Program", "string", Value("")));
     d.pins.push_back(reads(dataIn("Arguments", "array<string>")));
-    d.pins.push_back(dataIn("Working Directory", "string", Value("")));
-    d.pins.push_back(dataIn("Use Shell", "bool", Value(false)));
+    d.pins.push_back(advanced(dataIn("Working Directory", "string", Value(""))));
+    d.pins.push_back(advanced(dataIn("Use Shell", "bool", Value(false))));
     d.pins[1].doc = "A program (searched for in PATH), or a command line of the system shell when Use Shell is on";
     d.pins[2].doc = "Each one reaches the program as it is: spaces and quotes need no quoting (with Use Shell they are added to the command line, quoted)";
     d.pins[3].doc = "Where the program runs; empty: the current directory";
@@ -92,13 +93,13 @@ void registerSystemNodes(Registry& reg) {
         d.waits = true;
         d.pins.push_back(execIn());
         addProgramPins(d);
-        d.pins.push_back(dataIn("Timeout", "float", Value(0.0)));
+        d.pins.push_back(advanced(dataIn("Timeout", "float", Value(0.0))));
         d.pins.back().doc = "Seconds the program may run; then it is killed and Timed Out is on. 0: no limit";
         d.pins.push_back(execOut());
         d.pins.push_back(dataOut("Exit Code", "int"));
         d.pins.push_back(dataOut("Output", "string"));
         d.pins.push_back(dataOut("Error Output", "string"));
-        d.pins.push_back(dataOut("Timed Out", "bool"));
+        d.pins.push_back(advanced(dataOut("Timed Out", "bool")));
         d.pins[7].doc = "-1 when the program was killed because of the timeout";
         d.run = [](NodeCtx& c) {
             std::shared_ptr<RunState> s;
@@ -149,7 +150,7 @@ void registerSystemNodes(Registry& reg) {
         d.pins.push_back(execOut("Completed"));
         d.pins.push_back(execOut("Loop Body"));
         d.pins.push_back(dataOut("Line", "string"));
-        d.pins.push_back(dataOut("From Error Output", "bool"));
+        d.pins.push_back(advanced(dataOut("From Error Output", "bool")));
         d.pins.push_back(dataOut("Exit Code", "int"));
         d.pins[7].doc = "A line, without its line break";
         d.pins[8].doc = "The line came from the standard error";

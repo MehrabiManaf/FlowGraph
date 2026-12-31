@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Abdolmanaf Mehrabi Sisakht
 // SPDX-License-Identifier: MIT
 #include <FlowGraph/Registry.hpp>
+#include "BuiltinNodes.hpp"
 #include <FlowGraph/Vm.hpp>
 #include <FlowGraph/SharedTypes/Geometry.hpp>
 
@@ -642,6 +643,9 @@ void Registry::rebuildGenerated() const {
                 if (hasRet) c.out(0, std::move(r));
             };
         }
+        // Keep the binary reflected functions available to native callers.
+        if (nd.source == "core" && (id == "String.Concat" || id == "Bytes.Concat"))
+            builtins::configureConcat(nd);
         put(std::move(nd));
     }
 

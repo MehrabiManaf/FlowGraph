@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlColors.hpp"
-#include "AdvancedPins.hpp"
+#include <FlowGraph/AdvancedPins.hpp>
 #include "DynamicControls.hpp"
 #include "EmbeddedEvents.hpp"
 #include "FormLayoutView.hpp"
@@ -1518,6 +1518,8 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
         }
     }
     fg::advancedInputs(reg, "m:FormTextEdit.Append Line", {"Tone"});
+    fg::advancedInputs(reg, "std.exit", {"Exit Code"});
+    fg::advancedInputs(reg, "form.exit", {"Exit Code"});
     fg::advancedInputs(reg, "fn:UI.Make Text Style", {"Font File", "Face", "Underline", "Strikeout"});
 }
 

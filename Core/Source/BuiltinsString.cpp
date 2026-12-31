@@ -65,31 +65,39 @@ std::string replace(Text text, Text from, Text to, bool ignoreCase, int64_t limi
     return out;
 }
 
-std::vector<int64_t> findAll(Text text, Text part, bool ignoreCase) {
+std::vector<int64_t> findAll(Text text, Text part, bool ignoreCase, int64_t start, int64_t limit, bool overlap) {
     std::vector<int64_t> indices;
-    if (part.empty()) return indices;
-    Search search(text, part, ignoreCase);
-    size_t previous = 0, index = 0;
-    while (auto match = search.next()) {
-        index += utf8::length(View(text).substr(previous, match.start - previous));
+    if (part.empty() || limit == 0) return indices;
+    start = std::max<int64_t>(0, start);
+    const auto rest = View(text).substr(utf8::offset(text, static_cast<size_t>(start)));
+    Search search(rest, part, ignoreCase);
+    size_t previous = 0, index = static_cast<size_t>(start);
+    while (auto match = search.next(overlap)) {
+        index += utf8::length(rest.substr(previous, match.start - previous));
         indices.push_back(static_cast<int64_t>(index));
         previous = match.start;
+        if (limit > 0 && --limit == 0) break;
     }
     return indices;
 }
 
-std::vector<std::string> splitLines(Text text) {
+void appendPart(std::vector<std::string>& out, View part, bool trim, bool removeEmpty) {
+    if (trim) part = unicode::trim(part);
+    if (!removeEmpty || !part.empty()) out.emplace_back(part);
+}
+
+std::vector<std::string> splitLines(Text text, bool trim, bool removeEmpty) {
     std::vector<std::string> lines;
     size_t start = 0;
     for (size_t i = 0; i < text.size();) {
         const size_t pos = i;
         const auto cp = utf8::decode(text, i);
         if (cp != '\n' && cp != '\r' && cp != 0x85 && cp != 0x2028 && cp != 0x2029) continue;
-        lines.emplace_back(text, start, pos - start);
+        appendPart(lines, View(text).substr(start, pos - start), trim, removeEmpty);
         if (cp == '\r' && i < text.size() && text[i] == '\n') ++i;
         start = i;
     }
-    lines.emplace_back(text, start);
+    appendPart(lines, View(text).substr(start), trim, removeEmpty);
     return lines;
 }
 
@@ -149,6 +157,12 @@ void parser(Registry& r, const char* id, const char* title, const char* type, bo
 
 // ------------------------------------------------------------------ strings
 void registerStrings(Registry& r) {
+    enum class TrimSide { Both, Start, End };
+    enum class PadSide { Left, Right };
+    enum class Direction { Forward, Backward };
+    r.registerEnum<TrimSide>("TrimSide").value("Both", TrimSide::Both).value("Start", TrimSide::Start).value("End", TrimSide::End);
+    r.registerEnum<PadSide>("PadSide").value("Left", PadSide::Left).value("Right", PadSide::Right);
+    r.registerEnum<Direction>("SearchDirection").value("Forward", Direction::Forward).value("Backward", Direction::Backward);
     r.addFunction("String.Concat", [](const std::string& a, const std::string& b) { return a + b; }, {"A", "B"}).makePure().withKeywords("append join +");
     // Positions and lengths count characters (Unicode code points), not bytes: a character is a string of length 1 in every language.
     r.addFunction("String.Length", [](const std::string& s) { return static_cast<int64_t>(utf8::length(s)); }, {"String"}).makePure()
@@ -188,23 +202,32 @@ void registerStrings(Registry& r) {
         .withDoc("Length characters from character Start (from 0); Length -1: to the end.");
     r.addFunction("String.Replace", &replace, {"String", "From", "To", "Ignore Case", "Limit"})
         .makePure().withDefault(4, -1);
-    r.addFunction("String.Split", [](Text s, Text sep, bool ignoreCase) {
+    r.addFunction("String.Split", [](Text s, Text sep, bool ignoreCase, bool trim, bool removeEmpty, int64_t limit) {
         std::vector<std::string> out;
-        if (sep.empty()) { out.push_back(s); return out; }
-        Search search(s, sep, ignoreCase);
         size_t p = 0;
-        while (const auto match = search.next()) {
-            out.emplace_back(s, p, match.start - p);
-            p = match.end;
+        if (!sep.empty() && limit != 0) {
+            Search search(s, sep, ignoreCase);
+            while (const auto match = search.next()) {
+                appendPart(out, View(s).substr(p, match.start - p), trim, removeEmpty);
+                p = match.end;
+                if (limit > 0 && --limit == 0) break;
+            }
         }
-        out.emplace_back(s, p);
+        appendPart(out, View(s).substr(p), trim, removeEmpty);
         return out;
-    }, {"String", "Separator", "Ignore Case"}).makePure();
-    r.addFunction("String.Join", [](const std::vector<std::string>& v, const std::string& sep) {
-        std::string out;
-        for (size_t i = 0; i < v.size(); ++i) { if (i) out += sep; out += v[i]; }
+    }, {"String", "Separator", "Ignore Case", "Trim Items", "Remove Empty", "Max Splits"}).makePure().withDefault(5, -1);
+    r.addFunction("String.Join", [](const std::vector<std::string>& v, Text sep, bool skip, Text prefix, Text suffix) {
+        std::string out = prefix;
+        bool first = true;
+        for (const auto& part : v) {
+            if (skip && part.empty()) continue;
+            if (!first) out += sep;
+            out += part;
+            first = false;
+        }
+        out += suffix;
         return out;
-    }, {"Strings", "Separator"}).makePure();
+    }, {"Strings", "Separator", "Skip Empty", "Prefix", "Suffix"}).makePure();
     r.addFunction("String.To String", [](const Value& v) { return v.toString(); }, {"Value"}).makePure().withKeywords("convert format");
     r.addFunction("String.Parse Int", [](const std::string& s) { try { return static_cast<int64_t>(std::stoll(s)); } catch (...) { return int64_t(0); } }, {"String"}).makePure();
     r.addFunction("String.Parse Float", [](const std::string& s) { try { return std::stod(s); } catch (...) { return 0.0; } }, {"String"}).makePure();
@@ -221,26 +244,28 @@ void registerStrings(Registry& r) {
     r.addFunction("String.Ends With", [](Text s, Text suffix, bool ignoreCase) {
         return ignoreCase ? Search(s, suffix, true).last().end == s.size() : s.ends_with(suffix);
     }, {"String", "Suffix", "Ignore Case"}).makePure().withKeywords("suffix");
-    r.addFunction("String.Find", [](Text s, Text sub, int64_t start, bool ignoreCase) {
+    r.addFunction("String.Find", [](Text s, Text sub, int64_t start, bool ignoreCase, Direction direction) {
         if (start < 0) start = 0;
         // Start and the result are character positions; the search itself runs on the bytes (a UTF-8 match always starts a character)
         const size_t from = utf8::offset(s, static_cast<size_t>(start));
         if (from == s.size() && static_cast<size_t>(start) > utf8::length(s)) return int64_t(-1);
-        if (ignoreCase) {
+        if (ignoreCase || direction == Direction::Backward) {
             const auto rest = View(s).substr(from);
-            const auto m = Search(rest, sub, true).next();
+            Search search(rest, sub, ignoreCase);
+            const auto m = direction == Direction::Backward ? search.last() : search.next();
             return m ? start + static_cast<int64_t>(utf8::index(rest, m.start)) : int64_t(-1);
         }
         const size_t p = s.find(sub, from);
         return p == std::string::npos ? int64_t(-1) : static_cast<int64_t>(static_cast<size_t>(start) + utf8::index(std::string_view(s).substr(from), p - from));
-    }, {"String", "Substring", "Start", "Ignore Case"}).makePure().withKeywords("index of search position").withResultName("Index")
-        .withDoc("Position (in characters) of the first Substring at or after character Start, -1 when there is none.");
+    }, {"String", "Substring", "Start", "Ignore Case", "Direction"}).makePure().withKeywords("index of search position find last rfind").withResultName("Index")
+        .withDoc("First or last match at or after Start, in characters. Returns -1 if absent.");
     r.addFunction("String.Uppercase", [](Text text) { return unicode::convert(text, unicode::Case::Upper); }, {"String"})
         .makePure().withTitle("To Upper");
     r.addFunction("String.Lowercase", [](Text text) { return unicode::convert(text, unicode::Case::Lower); }, {"String"})
         .makePure().withTitle("To Lower");
-    r.addFunction("String.Trim Whitespace", [](Text text) { return std::string(unicode::trim(text)); }, {"String"})
-        .makePure().withTitle("Trim").withKeywords("strip whitespace");
+    r.addFunction("String.Trim Whitespace", [](Text text, TrimSide side) {
+        return std::string(unicode::trim(text, side != TrimSide::End, side != TrimSide::Start));
+    }, {"String", "Side"}).makePure().withTitle("Trim").withKeywords("strip whitespace trim start end");
     r.addFunction("String.Trim Start", [](Text text) { return std::string(unicode::trim(text, true, false)); }, {"String"}).makePure();
     r.addFunction("String.Trim End", [](Text text) { return std::string(unicode::trim(text, false, true)); }, {"String"}).makePure();
     r.addFunction("String.Is Blank", [](Text text) { return unicode::trim(text).empty(); }, {"String"}).makePure();
@@ -285,23 +310,39 @@ void registerStrings(Registry& r) {
         }
         return out;
     }, {"String"}).makePure();
-    r.addFunction("String.Pad Left", [](Text s, int64_t width, Text fill) { return pad(s, width, fill, true); },
-                  {"String", "Width", "Character"}).makePure().withDefault(2, " ");
+    r.addFunction("String.Pad Left", [](Text s, int64_t width, Text fill, PadSide side) {
+        return pad(s, width, fill, side == PadSide::Left);
+    }, {"String", "Width", "Character", "Side"}).makePure().withTitle("Pad").withDefault(2, " ").withKeywords("pad left right");
     r.addFunction("String.Pad Right", [](Text s, int64_t width, Text fill) { return pad(s, width, fill, false); },
                   {"String", "Width", "Character"}).makePure().withDefault(2, " ");
-    r.addFunction("String.Format Int", [](int64_t value, int64_t base) {
+    r.addFunction("String.Format Int", [](int64_t value, int64_t base, int64_t digits, bool upper) {
         if (base < 2 || base > 36) throw ScriptError("Base must be between 2 and 36.");
+        if (digits < 0 || digits > 4096) throw ScriptError("Minimum Digits must be between 0 and 4096.");
         char buffer[66];
         auto result = std::to_chars(buffer, buffer + sizeof buffer, value, static_cast<int>(base));
-        return std::string(buffer, result.ptr);
-    }, {"Value", "Base"}).makePure().withDefault(1, 10);
-    r.addFunction("String.Format Float", [](double value, int64_t decimals) {
+        std::string text(buffer, result.ptr);
+        if (upper) for (auto& ch : text) if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
+        const size_t sign = value < 0 ? 1 : 0;
+        if (static_cast<size_t>(digits) > text.size() - sign)
+            text.insert(sign, static_cast<size_t>(digits) - (text.size() - sign), '0');
+        return text;
+    }, {"Value", "Base", "Minimum Digits", "Uppercase"}).makePure().withDefault(1, 10);
+    r.addFunction("String.Format Float", [](double value, int64_t decimals, bool trim, bool scientific) {
         if (!std::isfinite(value) || decimals < 0 || decimals > 1074)
             throw ScriptError("Expected a finite number and 0 to 1074 decimal places.");
-        char buffer[1400]; // Largest finite double, sign, point and all significant fractional digits.
-        auto result = std::to_chars(buffer, buffer + sizeof buffer, value, std::chars_format::fixed, static_cast<int>(decimals));
-        return std::string(buffer, result.ptr);
-    }, {"Value", "Decimals"}).makePure().withDefault(1, 2);
+        char buffer[1400];
+        const auto mode = scientific ? std::chars_format::scientific : std::chars_format::fixed;
+        const auto result = std::to_chars(buffer, buffer + sizeof buffer, value, mode, static_cast<int>(decimals));
+        std::string text(buffer, result.ptr);
+        if (trim && decimals) {
+            const auto end = scientific ? text.find('e') : text.size();
+            auto pos = end;
+            while (pos && text[pos - 1] == '0') --pos;
+            if (pos && text[pos - 1] == '.') --pos;
+            text.erase(pos, end - pos);
+        }
+        return text;
+    }, {"Value", "Decimals", "Trim Trailing Zeros", "Scientific"}).makePure().withDefault(1, 2);
     parser<int64_t>(r, "string.tryparseint", "Try Parse Int", "int", parseNumber<int64_t>);
     parser<double>(r, "string.tryparsefloat", "Try Parse Float", "float", parseNumber<double>);
     parser<bool>(r, "string.tryparsebool", "Try Parse Bool", "bool", parseBool);
@@ -314,14 +355,15 @@ void registerStrings(Registry& r) {
         const auto match = Search(s, sub, ignoreCase).last();
         return match ? static_cast<int64_t>(utf8::index(s, match.start)) : int64_t(-1);
     }, {"String", "Substring", "Ignore Case"}).makePure().withResultName("Index").withKeywords("last index of rfind");
-    r.addFunction("String.Find All", &findAll, {"String", "Substring", "Ignore Case"}).makePure().withResultName("Indices");
-    r.addFunction("String.Count Occurrences", [](Text s, Text sub, bool ignoreCase) {
+    r.addFunction("String.Find All", &findAll, {"String", "Substring", "Ignore Case", "Start", "Limit", "Allow Overlap"})
+        .makePure().withDefault(4, -1).withResultName("Indices");
+    r.addFunction("String.Count Occurrences", [](Text s, Text sub, bool ignoreCase, bool overlap) {
         if (sub.empty()) return int64_t(0);
         Search search(s, sub, ignoreCase);
         int64_t count = 0;
-        while (search.next()) ++count;
+        while (search.next(overlap)) ++count;
         return count;
-    }, {"String", "Substring", "Ignore Case"}).makePure().withResultName("Count");
+    }, {"String", "Substring", "Ignore Case", "Allow Overlap"}).makePure().withResultName("Count");
     r.addFunction("String.Remove Prefix", [](Text s, Text prefix, bool ignoreCase) {
         const auto m = Search(s, prefix, ignoreCase).next();
         return m.start == 0 ? s.substr(m.end) : s;
@@ -330,14 +372,15 @@ void registerStrings(Registry& r) {
         const auto m = Search(s, suffix, ignoreCase).last();
         return m.end == s.size() ? s.substr(0, m.start) : s;
     }, {"String", "Suffix", "Ignore Case"}).makePure();
-    r.addFunction("String.Split Lines", &splitLines, {"String"}).makePure().withResultName("Lines");
+    r.addFunction("String.Split Lines", &splitLines, {"String", "Trim Items", "Remove Empty"}).makePure().withResultName("Lines");
     {
         auto d = pureNode("string.splitonce", "Split Once", "String");
         d.pins = {dataIn("String", "string"), dataIn("Separator", "string", Value("=")), dataIn("Ignore Case", "bool", Value(false)),
-                  dataOut("Before", "string"), dataOut("After", "string"), dataOut("Found", "bool")};
+                  dataIn("Direction", "SearchDirection", 0), dataOut("Before", "string"), dataOut("After", "string"), dataOut("Found", "bool")};
         d.run = [](NodeCtx& c) {
             const auto text = c.inString(0), sep = c.inString(1);
-            const auto m = Search(text, sep, c.inBool(2)).next();
+            Search search(text, sep, c.inBool(2));
+            const auto m = c.inInt(3) ? search.last() : search.next();
             const bool found = !sep.empty() && bool(m);
             c.out(0, found ? text.substr(0, m.start) : text);
             c.out(1, found ? text.substr(m.end) : std::string{});
@@ -345,6 +388,11 @@ void registerStrings(Registry& r) {
         };
         r.addNode(std::move(d));
     }
+    for (const auto& [name, instruction] : {std::pair{"String.Trim Start", "Use Trim with Side set to Start."},
+                                          {"String.Trim End", "Use Trim with Side set to End."},
+                                          {"String.Find Last", "Use Find with Direction set to Backward."},
+                                          {"String.Pad Right", "Use Pad with Side set to Right."}})
+        r.mutableFunction(name)->deprecation = {"0.9.0", instruction};
     r.addFunction("String.Is Empty", [](const std::string& s) { return s.empty(); }, {"String"}).makePure();
     {
         NodeDef d = flowNode("string.foreachchar", "For Each Character", "String");
@@ -352,13 +400,15 @@ void registerStrings(Registry& r) {
         d.doc = "Runs the loop body for every character of the string, from the first to the last; Index is its position (from 0). The "
                 "string is read when the loop starts. Goes through the text once: faster than Character At in a loop.";
         d.breakPin = 0;                                    // Break continues with "Completed"
-        d.pins = {execIn(), dataIn("String", "string", Value("")), execOut("Completed"), execOut("Loop Body"),
+        d.pins = {execIn(), dataIn("String", "string", Value("")), dataIn("Descending", "bool", false),
+                  dataIn("Start", "int", 0), dataIn("Count", "int", -1), execOut("Completed"), execOut("Loop Body"),
                   dataOut("Character", "string"), dataOut("Index", "int")};
         // native(): the string and where the loop is in it (a byte offset, so each step costs one character, not a count from the start)
         struct Walk {
             Value text;
             size_t offset = 0;
-            int64_t index = 0;
+            int64_t index = 0, remaining = -1;
+            bool reverse = false;
         };
         d.run = [](NodeCtx& c) {
             std::shared_ptr<Walk> w;
@@ -366,14 +416,31 @@ void registerStrings(Registry& r) {
             else {
                 w = std::make_shared<Walk>();
                 w->text = c.in(0).isString() ? c.in(0) : Value(c.inString(0));
+                const auto& text = w->text.str();
+                w->reverse = c.inBool(1);
+                w->remaining = c.inInt(3);
+                const auto skip = std::max<int64_t>(0, c.inInt(2));
+                if (w->reverse) {
+                    w->index = std::max<int64_t>(0, static_cast<int64_t>(utf8::length(text)) - skip);
+                    w->offset = skip ? utf8::offset(text, static_cast<size_t>(w->index)) : text.size();
+                } else {
+                    w->index = skip;
+                    w->offset = utf8::offset(text, static_cast<size_t>(skip));
+                }
             }
-            const std::string& s = w->text.str();
-            if (w->offset >= s.size()) { c.next(0); return; }
-            const size_t end = utf8::next(s, w->offset);
-            c.out(0, Value(s.substr(w->offset, end - w->offset)));
-            c.out(1, Value(w->index));
-            w->offset = end;
-            ++w->index;
+            const auto& s = w->text.str();
+            if (w->remaining == 0 || (w->reverse ? !w->offset : w->offset >= s.size())) { c.next(0); return; }
+            if (w->remaining > 0) --w->remaining;
+            const auto pos = w->offset;
+            if (w->reverse) {
+                do { --w->offset; } while (w->offset && utf8::isContinuation(s[w->offset]));
+                c.out(0, Value(s.substr(w->offset, pos - w->offset)));
+                c.out(1, Value(--w->index));
+            } else {
+                w->offset = utf8::next(s, pos);
+                c.out(0, Value(s.substr(pos, w->offset - pos)));
+                c.out(1, Value(w->index++));
+            }
             c.native() = w;
             c.call(1);
         };

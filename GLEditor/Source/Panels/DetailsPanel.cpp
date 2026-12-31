@@ -1345,8 +1345,17 @@ void DetailsPanel::buildNodes() {
             const std::string value = node->prop(key, setting.def);
             const glw::LocalizedText what = tr("Change {setting}").arg("setting", lowered(label));
             if (setting.kind == fg::NodeSetting::Kind::Count) {
+                int minimum = setting.min;
+                if (key == "operands") {
+                    // Keep wired and edited operands until disconnected or reset.
+                    for (int index : cn->dataIn) {
+                        const auto& pin = cn->pins[index];
+                        if (pin.name.size() == 1 && (pin.connected || node->defaults.contains(pin.name)))
+                            minimum = std::max(minimum, pin.name.front() - 'A' + 1);
+                    }
+                }
                 auto spin = std::make_unique<glw::SpinBox>(glw::SpinBox::Props{.value = std::atof(value.c_str()),
-                                                                               .minimum = double(setting.min),
+                                                                               .minimum = double(minimum),
                                                                                .maximum = double(setting.max)});
                 spin->setOnChanged([this, gen = generation_, graph, id, key, what](double v) {
                     if (gen != generation_)

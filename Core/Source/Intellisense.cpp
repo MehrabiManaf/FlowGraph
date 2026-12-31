@@ -105,11 +105,14 @@ static bool pinAccepts(const Registry& reg, const NodeDef* def, const NodeTempla
 
 bool templateAccepts(const Registry& reg, const NodeTemplate& t, const PinFilter& f, std::string* pinName, const TypeScope* types) {
     const NodeDef* def = reg.findNode(t.defId);
-    for (auto& p : t.pins) {
-        if (p.hidden) continue;
-        if (pinAccepts(reg, def, t, p, f, types)) {
-            if (pinName) *pinName = p.name;
-            return true;
+    // An optional input should never steal a wire from a primary pin.
+    for (bool advanced : {false, true}) {
+        for (const auto& p : t.pins) {
+            if (p.hidden || p.advanced != advanced) continue;
+            if (pinAccepts(reg, def, t, p, f, types)) {
+                if (pinName) *pinName = p.name;
+                return true;
+            }
         }
     }
     return false;

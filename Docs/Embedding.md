@@ -67,6 +67,18 @@ instance.callEvent("Tick", {0.016});                 // synchronous: runs until 
 * **Custom nodes:** `registry.addNode(fg::NodeDef{...})` with pins, optional dynamic pins and a `run` callback. Settings of a
   node (pin counts, the cases of a Switch on String) are described by `NodeDef::settings` and edited in *Details*. A node with
   several exec inputs asks `NodeCtx::entryPin()` which one fired; a node that waits sets `NodeDef::waits`.
+* **Optional pins in FlowStudio.** Include `<FlowGraph/AdvancedPins.hpp>`. Mark a pin while building
+  a custom node with `fg::advanced(fg::dataIn("Limit", "int", -1))` or
+  `fg::advanced(fg::dataOut("Count", "int"))`. For reflected functions, register the signatures first.
+  ```cpp
+  auto& reg = rt.registry();
+  reg.addFunction("Game.Score", [](int score, int bonus) { return score + bonus; },
+                  {"Score", "Bonus"}).makePure().withDefault(1, 0);
+  fg::advancedInputs(reg, "fn:Game.Score", {"Bonus"});
+  ```
+  Use `fg::advancedOutputs` for output names. A reflected method uses the `m:` prefix.
+  FlowStudio keeps connected pins and explicit literals visible. The VM always sees the full
+  signature, so provide a usable default and keep required references visible.
 * **Asynchronous functions.** A function that returns a `std::future<T>` (or `std::shared_future<T>`) becomes a node that waits:
   ```cpp
   rt.registry().addFunction("Net.Get", [](const std::string& url) {

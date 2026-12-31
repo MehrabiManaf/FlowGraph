@@ -128,13 +128,53 @@ void GraphView::openPalette(glw::Point at, const core::PinEnd* from) {
         }
         items.push_back({glw::LocalizedText(t.title), glw::LocalizedText(categoryShown(englishCategory)), std::move(path)});
     }
+    // Presets are search results only. Each uses the original template and
+    // initial values, so inserting, linking and undoing it is a single edit.
+    struct Preset {
+        std::size_t entry;
+        std::map<std::string, fg::Value> defaults;
+    };
+    const auto presets = std::make_shared<std::vector<Preset>>();
+    // Option enums already have a selector on the pin. Keep their literals
+    // and switches searchable without adding a folder per option to browsing.
+    std::vector<bool> searchOnly;
+    searchOnly.reserve(entries->size());
+    for (const auto& entry : *entries) {
+        const auto option = [](const std::string& name) {
+            return name == "TrimSide" || name == "PadSide" || name == "SearchDirection" ||
+                   name == "EntryMode" || name == "LogLevel" || name == "TimeUnit";
+        };
+        const bool literal = entry.defId.starts_with("enum:") && option(entry.defId.substr(5));
+        const bool branch = entry.defId == "flow.switch.enum" && entry.props.contains("enum") && option(entry.props.at("enum"));
+        searchOnly.push_back(!from && (literal || branch));
+    }
+    const auto preset = [&](const char* id, const char* old, const char* pin, int value) {
+        auto it = std::ranges::find(*entries, id, &fg::NodeTemplate::defId);
+        const auto* previous = registry().findNode(old);
+        if (it == entries->end() || !previous) return;
+        const auto index = std::size_t(it - entries->begin());
+        auto& item = searched->emplace_back();
+        item.title = nodeTexts().nodeTitle(previous, {}, previous->title);
+        item.category = searched->at(index).category;
+        item.keywords = previous->title;
+        presets->push_back({index, {{pin, value}}});
+        items.push_back({glw::LocalizedText(item.title), glw::LocalizedText(categoryShown(it->category)), {}});
+    };
+    preset("util.print", "util.warn", "Level", 1);
+    preset("util.print", "util.error", "Level", 2);
+    preset("fn:String.Trim Whitespace", "fn:String.Trim Start", "Side", 1);
+    preset("fn:String.Trim Whitespace", "fn:String.Trim End", "Side", 2);
+    preset("fn:String.Find", "fn:String.Find Last", "Direction", 1);
+    preset("fn:String.Pad Left", "fn:String.Pad Right", "Side", 1);
     const core::PinEnd pin = from ? *from : core::PinEnd{};
     const glw::Point shown = fromCanvas(at);
     glw::showSearchPopup(*this, {shown.x, shown.y, 0, 0},
                          {.items = std::move(items),
                           .placeholder = pin.valid() ? tr("Search the nodes that fit the pin") : tr("Search the nodes"),
                           .onChosen =
-                              [this, entries, pin, at](std::size_t i) {
+                              [this, entries, presets, pin, at](std::size_t i) {
+                                  const Preset* preset = i < entries->size() ? nullptr : &presets->at(i - entries->size());
+                                  if (preset) i = preset->entry;
                                   // from an output, it goes after the point; from an input, before it
                                   glw::Point place = pin.valid() && pin.dir == fg::PinDir::In ? glw::Point{at.x - 220, at.y - 20} : glw::Point{at.x, at.y - 20};
                                   if (snap_)
@@ -142,7 +182,8 @@ void GraphView::openPalette(glw::Point at, const core::PinEnd* from) {
                                   const std::string step = "add-node:" + graph_ + ":" + std::to_string(++addSerial_);
                                   std::string linked;
                                   const fg::NodeId made = edits_.addNode((*entries)[i], place.x, place.y, pin.valid() ? &pin : nullptr,
-                                                                         words(tr("Add node")), &linked, step);
+                                                                         words(tr("Add node")), &linked, step,
+                                                                         preset ? preset->defaults : std::map<std::string, fg::Value>{});
                                   if (!made)
                                       return;
                                   // snapping: level with the pin it was made from, its link straight (one step with it)
@@ -157,7 +198,11 @@ void GraphView::openPalette(glw::Point at, const core::PinEnd* from) {
                                   focus();
                               },
                           .size = {440, 430},
-                          .search = [searched](const std::string& query) { return fg::searchPaletteIndices(*searched, query); },
+                          .search = [searched, searchOnly = std::move(searchOnly)](const std::string& query) {
+                              auto matches = fg::searchPaletteIndices(*searched, query);
+                              if (query.empty()) std::erase_if(matches, [&](auto i) { return i >= searchOnly.size() || searchOnly[i]; });
+                              return matches;
+                          },
                           // the nodes in a tree of their categories (those that fit a pin: all of it open)
                           .tree = true,
                           .expanded = pin.valid(),
@@ -350,13 +395,28 @@ void GraphView::contextMenu(glw::Point at) {
     if (node) {
         const fg::NodeId id = node->id();
         // a pin there: its links broken (Alt and a click does it too)
-        if (const std::optional<NodeView::PinHit> pin = node->pinAt(at - itemPosition(*node))) {
+        const auto local = at - itemPosition(*node);
+        auto pin = node->pinAt(local);
+        if (!pin)
+            if (const auto value = node->valueAt(local))
+                pin = NodeView::PinHit{value->pin, fg::PinDir::In, fg::PinKind::Data};
+        if (pin) {
             const core::PinEnd end = core::PinEnd::of(node->compiled(), pin->name, pin->dir);
             const fg::CompiledNode& cn = node->compiled();
             const int index = cn.findPinIndex(pin->name, pin->dir);
             const bool linked = index >= 0 && cn.pins[std::size_t(index)].connected;
             if (end.kind == fg::PinKind::Data && index >= 0 && cn.def) {
                 const auto& p = cn.pins[index];
+                const auto* graph = doc_.graph(graph_);
+                const auto* source = graph ? graph->findNode(id) : nullptr;
+                if (p.dir == fg::PinDir::In && !linked && source && source->defaults.contains(p.name)) {
+                    items.push_back({.text = tr("Reset to Default"), .onTriggered = [this, id, name = p.name] {
+                        doc_.edit(words(tr("Reset to Default")), [&](fg::Script& script) {
+                            if (auto* g = script.findGraph(graph_))
+                                if (auto* n = g->findNode(id)) n->defaults.erase(name);
+                        });
+                    }});
+                }
                 const auto group = std::ranges::find_if(cn.splits, [&](const auto& split) {
                     return split.dir == p.dir && p.ordinal >= split.first && p.ordinal < split.first + split.count;
                 });

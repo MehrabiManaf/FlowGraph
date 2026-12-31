@@ -203,7 +203,8 @@ bool GraphEdits::insertIntoLink(const fg::Connection& c, fg::NodeId node, const 
 }
 
 fg::NodeId GraphEdits::addNode(const fg::NodeTemplate& t, double x, double y, const PinEnd* from, const std::string& label,
-                               std::string* linkedPin, const std::string& coalesceKey) {
+                               std::string* linkedPin, const std::string& coalesceKey,
+                               const std::map<std::string, fg::Value>& defaults) {
     std::string pinName;
     bool connect = false;
     if (from && from->valid()) {
@@ -218,7 +219,9 @@ fg::NodeId GraphEdits::addNode(const fg::NodeTemplate& t, double x, double y, co
         fg::Graph* g = graphOf(s);
         if (!g)
             return;
-        made = fg::instantiate(*g, t, x, y).id;
+        auto& node = fg::instantiate(*g, t, x, y);
+        made = node.id;
+        node.defaults.insert(defaults.begin(), defaults.end());
         if (connect) {
             const fg::Connection c = from->dir == fg::PinDir::Out ? fg::Connection{from->node, from->pin, made, pinName}
                                                                   : fg::Connection{made, pinName, from->node, from->pin};

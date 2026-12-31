@@ -487,6 +487,28 @@ struct GraphCompiler {
         for (auto& cn : cg.nodes)
             if (cn.op != NodeOp::Reroute) prepare(cn);
 
+        // Inline instructions implement the original signatures. Decide once,
+        // after wiring, whether the node needs its extended implementation.
+        for (auto& cn : cg.nodes) {
+            if (cn.fast == Intrinsic::None) continue;
+            const auto changed = [&](size_t i, int64_t normal) {
+                if (i >= cn.dataIn.size()) return false;
+                const auto& pin = cn.pins[cn.dataIn[i]];
+                return pin.connected || pin.def.toInt() != normal;
+            };
+            bool extended = false;
+            switch (cn.fast) {
+            case Intrinsic::Add: case Intrinsic::Mul: case Intrinsic::Min: case Intrinsic::Max:
+            case Intrinsic::And: case Intrinsic::Or: case Intrinsic::Xor: extended = cn.dataIn.size() > 2; break;
+            case Intrinsic::For: extended = changed(2, 1) || changed(3, 0); break;
+            case Intrinsic::ForEach: extended = changed(2, 0) || changed(3, -1); break;
+            case Intrinsic::ArrayAdd: extended = changed(2, 0); break;
+            case Intrinsic::ArraySet: case Intrinsic::MapSet: extended = changed(3, 0); break;
+            default: break;
+            }
+            if (extended) cn.fast = Intrinsic::None;
+        }
+
         // ---- how the interpreter reads every input
         for (auto& cn : cg.nodes) {
             for (size_t i = 0; i < cn.inputs.size(); ++i) {

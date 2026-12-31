@@ -68,7 +68,8 @@ public:
     // A node made from a palette's entry at (x, y), linked to `from` (a pin a link was dragged from, let go on the empty
     // canvas) when it has a pin that fits: its id, and that pin's name in `linkedPin`. `coalesceKey`: the step it is one of.
     fg::NodeId addNode(const fg::NodeTemplate& t, double x, double y, const PinEnd* from, const std::string& label,
-                       std::string* linkedPin = nullptr, const std::string& coalesceKey = {});
+                       std::string* linkedPin = nullptr, const std::string& coalesceKey = {},
+                       const std::map<std::string, fg::Value>& defaults = {});
     // A Get (or a Set) of a variable at (x, y): `scope` "global", or "local" (of the function the graph is); its id.
     fg::NodeId addVariableNode(const std::string& name, const std::string& scope, bool set, double x, double y, const std::string& label,
                                const std::string& coalesceKey = {});

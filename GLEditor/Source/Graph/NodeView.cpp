@@ -89,8 +89,15 @@ void NodeView::setNode(const fg::CompiledNode& node, const fg::Node& source, boo
     node_ = node;
     // Keep explicit literals visible even after reopening the graph.
     for (auto& pin : node_.pins)
-        if (pin.advanced && pin.dir == fg::PinDir::In && source.defaults.contains(pin.name))
+        if (pin.advanced && pin.dir == fg::PinDir::In &&
+            (source.defaults.contains(pin.name) || (pin.byRef && !pin.isConst)))
             pin.advanced = false;
+    if (node.defId == "system.run") {
+        const int i = node.findPinIndex("Timeout", fg::PinDir::In);
+        if (i >= 0 && (node.pins[i].connected || node.pins[i].def.toFloat() > 0))
+            for (auto& pin : node_.pins)
+                if (pin.name == "Timed Out") pin.advanced = false;
+    }
     error_ = error;
     warning_ = warning;
     diagnostics_ = std::move(diagnostics);
@@ -194,6 +201,20 @@ void NodeView::layout() {
         }
         return v;
     };
+    operandText_.reset();
+    operandRect_ = {};
+    if (node_.def) {
+        for (const auto& setting : node_.def->settings) {
+            if (setting.key != "operands" || setting.kind != fg::NodeSetting::Kind::Count) continue;
+            operands_ = 0;
+            for (int i : node_.dataIn) {
+                const auto& name = node_.pins[i].name;
+                if (name.size() == 1 && name[0] == 'A' + operands_) ++operands_;
+            }
+            maximumOperands_ = setting.max;
+            if (operands_ < maximumOperands_) operandText_.emplace(translate(glw::tr("Add Input")), textStyle);
+        }
+    }
     advancedText_.reset();
     advancedRect_ = {};
     bool hasAdvanced = false;
@@ -276,6 +297,7 @@ void NodeView::layout() {
     const float outputsBottom = top;
 
     width_ = std::max({titleRect_.width, inputsWidth + sideSpacing + outputsWidth, 60.0f});
+    if (operandText_) width_ = std::max(width_, operandText_->size().width + 34);
     if (hasAdvanced) {
         advancedText_.emplace(translate(glw::tr("Advanced")), textStyle);
         width_ = std::max(width_, advancedText_->size().width + 34);
@@ -288,6 +310,10 @@ void NodeView::layout() {
     titleRect_.width = width_;
     // a little room under the last row (its value's box not on the edge)
     height_ = std::max({inputsBottom, outputsBottom, titleRect_.bottom() + 4}) + bottomMargin;
+    if (operandText_) {
+        operandRect_ = {0, height_, width_, operandText_->size().height + 8};
+        height_ = operandRect_.bottom();
+    }
     if (advancedText_) {
         advancedRect_ = {0, height_, width_, advancedText_->size().height + 8};
         height_ = advancedRect_.bottom();
@@ -492,6 +518,14 @@ void NodeView::paint(glw::PaintContext& context) {
     p.popClip();
     p.strokeRoundedRect(body, radius, borderWidth, border);
     selectionRing(radius);
+    if (operandText_) {
+        const auto& r = operandRect_;
+        const float x = (width_ - operandText_->size().width - 15) / 2, y = r.center().y;
+        p.drawLine({7, r.y}, {r.right() - 7, r.y}, 1, colors.fieldBorder);
+        p.drawLine({x, y}, {x + 8, y}, 1.5f, colors.mutedText);
+        p.drawLine({x + 4, y - 4}, {x + 4, y + 4}, 1.5f, colors.mutedText);
+        context.drawText(*operandText_, {x + 15, r.y + 4 + operandText_->opticalOffset()}, colors.mutedText);
+    }
     if (advancedText_) {
         const auto& r = advancedRect_;
         p.drawLine({7, r.y}, {r.right() - 7, r.y}, 1, colors.fieldBorder);
@@ -506,6 +540,14 @@ void NodeView::paint(glw::PaintContext& context) {
     if (titleText_)
         context.drawText(*titleText_, {(width_ - titleText_->size().width) / 2, titleMargins.top + titleText_->opticalOffset()}, {1, 1, 1, 1});
 
+    if (node_.defId == "util.print") {
+        const auto level = node_.findPinIndex("Level", fg::PinDir::In);
+        if (level >= 0 && !node_.pins[level].connected) {
+            const auto value = node_.pins[level].def.toInt();
+            if (value == 1 || value == 2)
+                p.fillCircle({width_ - 9, titleRect_.center().y}, 3.5f, value == 1 ? colors.warning : colors.error);
+        }
+    }
     paintBreakpoint();
     if (error_ || warning_) {
         const glw::Point at{body.right() + 2, -4};
@@ -572,6 +614,10 @@ void NodeView::paint(glw::PaintContext& context) {
 }
 
 // ---- the mouse over it ----
+
+int NodeView::addedOperandCount(glw::Point point) const {
+    return operandText_ && operandRect_.contains(point) && operands_ < maximumOperands_ ? operands_ + 1 : 0;
+}
 
 bool NodeView::toggleAdvanced(glw::Point point) {
     if (!advancedText_ || !advancedRect_.contains(point)) return false;

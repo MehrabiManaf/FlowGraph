@@ -141,7 +141,12 @@ Search::Match Search::find(bool reverse, size_t& start) const {
     return {std::string_view::npos, std::string_view::npos};
 }
 
-Search::Match Search::next() { return find(false, cursor_); }
+Search::Match Search::next(bool overlap) {
+    const auto result = find(false, cursor_);
+    if (overlap && result && !needle_.empty())
+        cursor_ = utf8::next(text_, cursor_ - needle_.size());
+    return result;
+}
 
 Search::Match Search::last() const {
     size_t start = std::string_view::npos;

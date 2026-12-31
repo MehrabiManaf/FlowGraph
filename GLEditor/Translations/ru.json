@@ -1,6 +1,8 @@
 {
   "language": "ru",
   "texts": {
+    "Reset to Default": ["Reset to Default", "Вернуть значение по умолчанию"],
+    "Add Input": ["Add Input", "Добавить вход"],
     "Compare layouts and share one Calculate action between a toolbar and a context menu.": ["Compare layouts and share one Calculate action between a toolbar and a context menu.", "Сравните варианты компоновки и используйте одно действие Calculate на панели инструментов и в контекстном меню."],
     "Select Calculate in Project. In Details, click Edit Logic next to Triggered.": ["Select Calculate in Project. In Details, click Edit Logic next to Triggered.", "Выберите Calculate в панели «Проект». В разделе «Подробности» нажмите «Редактировать логику» рядом с «Выполнено»."],
     "Set Tickets to 3 in Preview. Click Calculate on the toolbar to see a total of $15.": ["Set Tickets to 3 in Preview. Click Calculate on the toolbar to see a total of $15.", "В окне предпросмотра задайте Tickets значение 3. Нажмите Calculate на панели инструментов, чтобы увидеть сумму $15."],

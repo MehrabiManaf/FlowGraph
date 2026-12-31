@@ -25,7 +25,7 @@ public:
     Search(std::string_view text, std::string_view needle, bool ignoreCase);
     Search(const Search&) = delete;
     Search& operator=(const Search&) = delete;
-    Match next();
+    Match next(bool overlap = false);
     Match last() const;
 private:
     struct Change { size_t begin, end, originalEnd; };

@@ -1,6 +1,8 @@
 {
   "language": "fa",
   "texts": {
+    "Reset to Default": ["Reset to Default", "بازنشانی به مقدار پیش‌فرض"],
+    "Add Input": ["Add Input", "افزودن ورودی"],
     "Included with FlowGraph. Always available and updated with the application.": ["Included with FlowGraph. Always available and updated with the application.", "همراه FlowGraph نصب شده است، همیشه در دسترس است و با خود برنامه به‌روز می‌شود."],
     "Extensions…": ["Extensions…", "افزونه‌ها…"],
     "Extensions": ["Extensions", "افزونه‌ها"],

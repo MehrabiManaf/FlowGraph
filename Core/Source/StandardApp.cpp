@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Abdolmanaf Mehrabi Sisakht
 // SPDX-License-Identifier: MIT
 #include <FlowGraph/StandardApp.hpp>
+#include <FlowGraph/AdvancedPins.hpp>
 
 #include <FlowGraph/Compatibility.hpp>
 #include <FlowGraph/System.hpp>
@@ -23,7 +24,7 @@ void registerExitNode(Registry& reg) {
     d.keywords = "quit terminate stop end program";
     d.doc = "Ends the script immediately and reports the exit code to the program that runs it.";
     d.style = NodeStyle::Flow;
-    d.pins = {execIn(), dataIn("Exit Code", "int", Value(0))};
+    d.pins = {execIn(), advanced(dataIn("Exit Code", "int", Value(0)))};
     d.run = [](NodeCtx& c) { c.exit(static_cast<int>(c.inInt(0))); };
     reg.addNode(std::move(d));
 }

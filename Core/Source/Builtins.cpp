@@ -5,13 +5,42 @@
 #include <FlowGraph/Vm.hpp>
 
 #include "BuiltinNodes.hpp"
-#include "AdvancedPins.hpp"
+#include "Unicode.hpp"
+#include <FlowGraph/AdvancedPins.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <random>
+#include <limits>
 
 namespace fg {
+
+void builtins::configureConcat(NodeDef& d) {
+    const bool bytes = d.id == "fn:Bytes.Concat";
+    variadic(d, bytes ? "bytes" : "string");
+    if (!bytes) {
+        d.pins.push_back(advanced(dataIn("Separator", "string", Value(""))));
+        d.pins.push_back(advanced(dataIn("Skip Empty", "bool", Value(false))));
+    }
+    d.run = [bytes](NodeCtx& c) {
+        const size_t count = c.inputCount() - (bytes ? 0 : 2);
+        const bool skip = !bytes && c.inBool(count + 1);
+        std::string out;
+        bool first = true;
+        for (size_t i = 0; i < count; ++i) {
+            if (bytes) {
+                out.append(c.in(i).bytes().view());
+            } else {
+                const auto& part = c.in(i).str();
+                if (skip && part.empty()) continue;
+                if (!first) out += c.in(count).str();
+                out += part;
+                first = false;
+            }
+        }
+        c.out(0, bytes ? Value(Bytes(std::move(out))) : Value(std::move(out)));
+    };
+}
 
 namespace {
 
@@ -252,17 +281,19 @@ void registerFlow(Registry& r) {
     {
         NodeDef d = flowNode("flow.sequence", "Sequence", "Flow");
         d.keywords = "then order";
-        d.pins = {execIn()};
+        d.pins = {execIn(), advanced(dataIn("Reverse Order", "bool", false))};
         d.settings = {countOption("count", "Output pins", 2, 1, 32)};
         d.dynamicPins = [s = d.settings[0]](const Node& n, const NodeBuildCtx&, std::vector<PinDef>& pins) {
             const int count = countSetting(n, s);
             for (int i = 0; i < count; ++i) pins.push_back(execOut("Then " + std::to_string(i)));
         };
         d.run = [](NodeCtx& c) {
-            int64_t i = c.resumed() ? c.state() + 1 : 0;
-            if (static_cast<size_t>(i) < c.node().execOut.size()) {
+            if (!c.resumed()) c.aux() = Value(c.inBool(0));
+            const int64_t i = c.resumed() ? c.state() + 1 : 0;
+            const auto outputs = c.node().execOut.size();
+            if (static_cast<size_t>(i) < outputs) {
                 c.state() = i;
-                c.call(static_cast<size_t>(i));
+                c.call(c.aux().toBool() ? outputs - 1 - static_cast<size_t>(i) : static_cast<size_t>(i));
             } else c.end();
         };
         r.addNode(std::move(d));
@@ -272,14 +303,22 @@ void registerFlow(Registry& r) {
         d.intrinsic = Intrinsic::For;
         d.keywords = "loop repeat for";
         d.breakPin = 0;                                    // Break continues with "Completed"
-        d.doc = "Runs the loop body for First <= Index < Last (Last itself is not visited).";
-        d.pins = {execIn(), dataIn("First", "int", Value(0)), dataIn("Last", "int", Value(10)), execOut("Completed"), execOut("Loop Body"),
+        d.doc = "Step can be negative. Last is excluded unless Include Last is enabled.";
+        d.pins = {execIn(), dataIn("First", "int", Value(0)), dataIn("Last", "int", Value(10)),
+                  advanced(dataIn("Step", "int", 1)), advanced(dataIn("Include Last", "bool", false)), execOut("Completed"), execOut("Loop Body"),
                   dataOut("Index", "int")};
         d.pins[1].doc = "First index (included)";
-        d.pins[2].doc = "Last index (excluded): the loop runs while Index < Last";
+        d.pins[2].doc = "Stop index (excluded by default)";
         d.run = [](NodeCtx& c) {
-            int64_t i = c.resumed() ? c.state() + 1 : c.inInt(0);
-            if (i < c.inInt(1)) {
+            const int64_t step = c.inInt(2), last = c.inInt(1);
+            if (!step) c.error("For Loop requires a nonzero Step.");
+            if (c.resumed() && ((step > 0 && c.state() > std::numeric_limits<int64_t>::max() - step) ||
+                                (step < 0 && c.state() < std::numeric_limits<int64_t>::min() - step))) {
+                c.next(0);
+                return;
+            }
+            const int64_t i = c.resumed() ? c.state() + step : c.inInt(0);
+            if ((step > 0 ? i < last : i > last) || (c.inBool(3) && i == last)) {
                 c.state() = i;
                 c.out(0, Value(i));
                 c.call(1);
@@ -295,20 +334,24 @@ void registerFlow(Registry& r) {
                 "Descending is set (read when the loop starts). Index is the position of the element in the array.";
         d.breakPin = 0;
         d.typeParams.push_back({"T", {}, "int"});
-        d.pins = {execIn(), reads(dataIn("Array", "array<T>")), dataIn("Descending", "bool", Value(false)), execOut("Completed"), execOut("Loop Body"),
-                  aliases(dataOut("Element", "T")), dataOut("Index", "int")};
+        d.pins = {execIn(), reads(dataIn("Array", "array<T>")), dataIn("Descending", "bool", Value(false)),
+                  advanced(dataIn("Start", "int", 0)), advanced(dataIn("Count", "int", -1)),
+                  execOut("Completed"), execOut("Loop Body"), aliases(dataOut("Element", "T")), dataOut("Index", "int")};
         d.pins[2].doc = "From the last element to the first";
-        // state(): the index of the current element; aux(): the direction, taken when the loop starts. Elements added or removed while
-        // the loop runs: an ascending loop ends at the (new) end, a descending one goes on from the last element that still exists.
-        // Mirrored exactly by Intrinsic::ForEach in Vm.cpp.
+        // Start skips elements in traversal order. Read the bounds once, even
+        // if the loop modifies the array. Keep the original indices.
+        struct Range { bool descending; int64_t remaining; };
         d.run = [](NodeCtx& c) {
             auto* a = c.in(0).arrayPtr();
-            const bool desc = c.resumed() ? c.aux().toBool() : c.inBool(1);
             const int64_t size = a ? static_cast<int64_t>(a->items.size()) : 0;
-            const int64_t i = !desc ? (c.resumed() ? c.state() + 1 : 0) : std::min(c.resumed() ? c.state() - 1 : size - 1, size - 1);
-            if (i >= 0 && i < size) {
+            if (!c.resumed()) c.native() = std::make_shared<Range>(Range{c.inBool(1), c.inInt(3)});
+            auto& range = *static_cast<Range*>(c.native().get());
+            const auto skip = std::clamp<int64_t>(c.inInt(2), 0, size);
+            const int64_t i = range.descending ? (c.resumed() ? std::min(c.state() - 1, size - 1) : size - 1 - skip)
+                                               : (c.resumed() ? c.state() + 1 : skip);
+            if (range.remaining != 0 && i >= 0 && i < size) {
+                if (range.remaining > 0) --range.remaining;
                 c.state() = i;
-                c.aux() = Value(desc);
                 c.out(0, a->items[static_cast<size_t>(i)]);
                 c.out(1, Value(i));
                 c.call(1);
@@ -341,7 +384,15 @@ void registerFlow(Registry& r) {
         d.keywords = "wait sleep latent";
         d.waits = true;
         d.pins.push_back(dataIn("Duration", "float", Value(1.0)));
-        d.run = [](NodeCtx& c) { c.wait(c.inFloat(0)); };
+        enum class TimeUnit { Seconds, Milliseconds, Minutes };
+        r.registerEnum<TimeUnit>("TimeUnit").value("Seconds", TimeUnit::Seconds)
+            .value("Milliseconds", TimeUnit::Milliseconds).value("Minutes", TimeUnit::Minutes);
+        d.pins.push_back(advanced(dataIn("Time Unit", "TimeUnit", 0)));
+        d.run = [](NodeCtx& c) {
+            const auto unit = static_cast<TimeUnit>(c.inInt(1));
+            const double duration = c.inFloat(0);
+            c.wait(unit == TimeUnit::Milliseconds ? duration / 1000 : unit == TimeUnit::Minutes ? duration * 60 : duration);
+        };
         r.addNode(std::move(d));
     }
     {
@@ -414,17 +465,21 @@ void registerFlow(Registry& r) {
         cases.def = "A\nB";
         cases.doc = "One case per line";
         d.settings = {cases};
-        d.pins = {execIn(), dataIn("Selection", "string", Value(""))};
+        d.pins = {execIn(), dataIn("Selection", "string", Value("")), advanced(dataIn("Ignore Case", "bool", false))};
         d.dynamicPins = [cases](const Node& n, const NodeBuildCtx&, std::vector<PinDef>& pins) {
             for (auto& line : linesSetting(n, cases, {"Default"})) pins.push_back(execOut(line));   // a case "Default" is the Default output
             pins.push_back(execOut("Default"));
         };
         d.run = [](NodeCtx& c) {
-            const std::string v = c.inString(0);
+            const bool fold = c.inBool(1);
+            const auto value = c.inString(0);
+            const auto key = fold ? unicode::convert(value, unicode::Case::Fold) : value;
             const CompiledNode& n = c.node();
             const size_t cases = n.execOut.size() - 1;
-            for (size_t i = 0; i < cases; ++i)
-                if (n.pins[static_cast<size_t>(n.execOut[i])].name == v) { c.next(i); return; }
+            for (size_t i = 0; i < cases; ++i) {
+                const auto& name = n.pins[static_cast<size_t>(n.execOut[i])].name;
+                if (fold ? unicode::convert(name, unicode::Case::Fold) == key : name == key) { c.next(i); return; }
+            }
             c.next(cases);
         };
         r.addNode(std::move(d));
@@ -506,9 +561,10 @@ void registerFlow(Registry& r) {
         NodeDef d = flowNode("flow.flipflop", "Flip Flop", "Flow");
         d.keywords = "flip flop toggle alternate";
         d.doc = "Goes on with A, then B, then A again... Remembered for the life of the script instance.";
-        d.pins = {execIn(), execOut("A"), execOut("B"), dataOut("Is A", "bool")};
+        d.pins = {execIn(), advanced(execIn("Reset")), execOut("A"), execOut("B"), dataOut("Is A", "bool")};
         d.run = [](NodeCtx& c) {
             Value& wasA = c.nodeState();
+            if (c.entryPin() == 1) { wasA = Value(); c.end(); return; }
             const bool isA = wasA.isNull() || !wasA.toBool();
             wasA = Value(isA);
             c.out(0, Value(isA));
@@ -517,21 +573,33 @@ void registerFlow(Registry& r) {
         r.addNode(std::move(d));
     }
     {
+        r.registerEnum<LogLevel>("LogLevel").value("Info", LogLevel::Info)
+            .value("Warning", LogLevel::Warning).value("Error", LogLevel::Error);
         NodeDef d = execNode("util.print", "Print String", "Utilities");
-        d.keywords = "log debug output";
+        d.keywords = "log debug output print error warning";
         d.printsAnything = true;
         d.pins.push_back(dataIn("String", "string", Value("Hello")));
-        d.run = [](NodeCtx& c) { c.log(LogLevel::Info, c.inString(0)); };
+        d.pins.push_back(advanced(dataIn("Level", "LogLevel", 0)));
+        d.pins.push_back(advanced(dataIn("Category", "string", "")));
+        d.pins.push_back(advanced(dataIn("Enabled", "bool", true)));
+        d.run = [](NodeCtx& c) {
+            if (!c.inBool(3)) return;
+            const auto level = static_cast<LogLevel>(c.inInt(1));
+            const auto category = c.inString(2);
+            c.log(level, category.empty() ? c.inString(0) : "[" + category + "] " + c.inString(0));
+        };
         r.addNode(std::move(d));
     }
     {
         NodeDef d = execNode("util.warn", "Print Warning", "Utilities");
+        d.deprecation = {"0.9.0", "Use Print String with Level set to Warning."};
         d.pins.push_back(dataIn("String", "string", Value("Warning")));
         d.run = [](NodeCtx& c) { c.log(LogLevel::Warning, c.inString(0)); };
         r.addNode(std::move(d));
     }
     {
         NodeDef d = execNode("util.error", "Print Error", "Utilities");
+        d.deprecation = {"0.9.0", "Use Print String with Level set to Error."};
         d.keywords = "log error output fail";
         d.doc = "Writes the text to the log as an error (red in the Output Log, on stderr in flow). The script goes on: it does not fail.";
         d.pins.push_back(dataIn("String", "string", Value("Error")));
@@ -555,10 +623,16 @@ void registerMath(Registry& r) {
         d.keywords = kw;
         numeric(d);
         d.pins = {dataIn("A", "T", Value(0)), dataIn("B", "T", Value(0)), dataOut("Result", "T")};
+        if (fast == Intrinsic::Add || fast == Intrinsic::Mul || fast == Intrinsic::Min || fast == Intrinsic::Max)
+            builtins::variadic(d, "T", Value(fast == Intrinsic::Mul ? 1 : 0));
         d.run = [opInt, opFloat](NodeCtx& c) {
-            const Value &a = c.in(0), &b = c.in(1);
-            if (a.isInt() && b.isInt()) c.out(0, Value(opInt(c, a.toInt(), b.toInt())));
-            else c.out(0, Value(opFloat(a.toFloat(), b.toFloat())));
+            Value result = c.in(0);
+            for (size_t i = 1; i < c.inputCount(); ++i) {
+                const auto& next = c.in(i);
+                result = result.isInt() && next.isInt() ? Value(opInt(c, result.toInt(), next.toInt()))
+                                                       : Value(opFloat(result.toFloat(), next.toFloat()));
+            }
+            c.out(0, std::move(result));
         };
         r.addNode(std::move(d));
     };
@@ -571,11 +645,16 @@ void registerMath(Registry& r) {
         auto variable = dataIn("Value", "T");
         variable.byRef = true;
         d.pins.push_back(variable);
+        d.pins.push_back(advanced(dataIn("Step", "T", 1)));
+        d.pins.push_back(advanced(dataIn("Return Previous Value", "bool", false)));
         d.pins.push_back(dataOut("Result", "T"));
-        d.run = [step = increment ? 1 : -1](NodeCtx& c) {
+        d.run = [increment](NodeCtx& c) {
             Value& v = c.variableInput(0);
-            v = v.isInt() ? Value(addInt(v.toInt(), step)) : Value(v.toFloat() + step);
-            c.out(0, v);
+            const auto before = v;
+            if (v.isInt()) {
+                v = Value(increment ? addInt(v.toInt(), c.inInt(1)) : subInt(v.toInt(), c.inInt(1)));
+            } else v = Value(increment ? v.toFloat() + c.inFloat(1) : v.toFloat() - c.inFloat(1));
+            c.out(0, c.inBool(2) ? before : v);
         };
         r.addNode(std::move(d));
     }
@@ -647,7 +726,12 @@ void registerMath(Registry& r) {
         d.intrinsic = fast;
         d.keywords = kw;
         d.pins = {dataIn("A", "bool", Value(false)), dataIn("B", "bool", Value(false)), dataOut("Result", "bool")};
-        d.run = [fn](NodeCtx& c) { c.out(0, Value(fn(c.inBool(0), c.inBool(1)))); };
+        builtins::variadic(d, "bool", Value(fast == Intrinsic::And));
+        d.run = [fn](NodeCtx& c) {
+            bool value = c.inBool(0);
+            for (size_t i = 1; i < c.inputCount(); ++i) value = fn(value, c.inBool(i));
+            c.out(0, Value(value));
+        };
         r.addNode(std::move(d));
     };
     logic("logic.and", Intrinsic::And, "And", "&&", [](bool a, bool b) { return a && b; });
@@ -678,11 +762,20 @@ void registerMath(Registry& r) {
     r.addFunction("Math.Exp", [](double x) { return std::exp(x); }, {"X"}).makePure();
     r.addFunction("Math.Log", [](double x) { return std::log(x); }, {"X"}).makePure().withKeywords("ln logarithm");
     r.addFunction("Math.Pi", []() { return 3.14159265358979323846; }).makePure().withKeywords("constant").withResultName("Pi");
-    r.addFunction("Math.Lerp", [](double a, double b, double t) { return a + (b - a) * t; }, {"A", "B", "Alpha"}).makePure().withDefault(1, Value(1.0));
+    r.addFunction("Math.Lerp", [](double a, double b, double t, bool clamp) {
+        if (clamp) t = std::clamp(t, 0.0, 1.0);
+        return a + (b - a) * t;
+    }, {"A", "B", "Alpha", "Clamp Alpha"}).makePure().withDefault(1, Value(1.0));
     // Random nodes are exec nodes: each time one runs it draws ONE number, and every pin connected to it reads that number. (A pure
     // node would draw again for every node that reads it: Print and Set of the same Random node would see different numbers.)
-    r.addFunction("Math.Random Float", []() { return std::uniform_real_distribution<double>(0.0, 1.0)(rng()); })
-        .withKeywords("rand").withDoc("A number from 0 (included) to 1 (excluded), drawn each time the node runs.");
+    r.addFunction("Math.Random Float", [](double lo, double hi) {
+        if (!std::isfinite(lo) || !std::isfinite(hi)) throw ScriptError("Expected a finite random range.");
+        if (hi < lo) std::swap(lo, hi);
+        if (lo == hi) return lo;
+        const double t = std::uniform_real_distribution<double>(0.0, 1.0)(rng());
+        return std::min(std::lerp(lo, hi, t), std::nextafter(hi, lo));
+    }, {"Min", "Max"}).withDefault(1, Value(1.0))
+        .withKeywords("rand").withDoc("A random number from Min (included) to Max (excluded).");
     r.addFunction("Math.Random Int", [](int64_t lo, int64_t hi) {
         if (hi < lo) std::swap(lo, hi);
         return std::uniform_int_distribution<int64_t>(lo, hi)(rng());
@@ -715,25 +808,54 @@ void registerContainers(Registry& r) {
         d.run = std::move(run);
         r.addNode(std::move(d));
     };
-    arrayNode("array.add", Intrinsic::ArrayAdd, "Add", false, true, {dataIn("Array", "array<T>"), dataIn("Item", "T")},
-              [](NodeCtx& c) {
+    arrayNode("array.add", Intrinsic::ArrayAdd, "Add", false, true,
+              {dataIn("Array", "array<T>"), dataIn("Item", "T"), advanced(dataIn("Unique", "bool", false)),
+               advanced(dataOut("Added", "bool")), advanced(dataOut("Index", "int"))}, [](NodeCtx& c) {
         auto& a = arrayArg(c, 0);
+        if (c.inBool(2)) {
+            auto found = std::find(a.items.begin(), a.items.end(), c.in(1));
+            if (found != a.items.end()) {
+                c.out(0, Value(false));
+                c.out(1, Value(static_cast<int64_t>(found - a.items.begin())));
+                return;
+            }
+        }
         c.instance().checkContainerSize(a.items.size() + 1);
         a.items.push_back(c.in(1).deepCopy());
+        c.out(0, Value(true));
+        c.out(1, Value(static_cast<int64_t>(a.items.size() - 1)));
     });
-    arrayNode("array.insert", Intrinsic::None, "Insert", false, true, {dataIn("Array", "array<T>"), dataIn("Index", "int", Value(0)), dataIn("Item", "T")}, [](NodeCtx& c) {
+    arrayNode("array.insert", Intrinsic::None, "Insert", false, true,
+              {dataIn("Array", "array<T>"), dataIn("Index", "int", Value(0)), dataIn("Item", "T"), advanced(dataIn("Allow Duplicate", "bool", true))}, [](NodeCtx& c) {
         auto& a = arrayArg(c, 0);
         int64_t i = checkIndex(c, c.inInt(1), a.items.size(), true);
+        if (!c.inBool(3) && std::find(a.items.begin(), a.items.end(), c.in(2)) != a.items.end()) return;
         c.instance().checkContainerSize(a.items.size() + 1);
         a.items.insert(a.items.begin() + i, c.in(2).deepCopy());
     });
-    arrayNode("array.set", Intrinsic::ArraySet, "Set Item", false, true, {dataIn("Array", "array<T>"), dataIn("Index", "int", Value(0)), dataIn("Item", "T")}, [](NodeCtx& c) {
+    arrayNode("array.set", Intrinsic::ArraySet, "Set Item", false, true,
+              {dataIn("Array", "array<T>"), dataIn("Index", "int", 0), dataIn("Item", "T"),
+               advanced(dataIn("Resize If Needed", "bool", false))}, [](NodeCtx& c) {
         auto& a = arrayArg(c, 0);
-        a.items[static_cast<size_t>(checkIndex(c, c.inInt(1), a.items.size()))] = c.in(2).deepCopy();
+        const auto index = c.inInt(1);
+        if (c.inBool(3) && index >= 0 && static_cast<uint64_t>(index) >= a.items.size()) {
+            if (static_cast<uint64_t>(index) >= a.items.max_size()) c.error("Array index is too large.");
+            c.instance().checkContainerSize(static_cast<size_t>(index) + 1);
+            auto item = c.in(2).deepCopy();
+            while (a.items.size() < static_cast<size_t>(index)) a.items.push_back(c.registry().defaultValue(a.elem));
+            a.items.push_back(std::move(item));
+            return;
+        }
+        a.items[static_cast<size_t>(checkIndex(c, index, a.items.size()))] = c.in(2).deepCopy();
     });
-    arrayNode("array.remove", Intrinsic::None, "Remove At", false, true, {dataIn("Array", "array<T>"), dataIn("Index", "int", Value(0))}, [](NodeCtx& c) {
+    arrayNode("array.remove", Intrinsic::None, "Remove At", false, true,
+              {dataIn("Array", "array<T>"), dataIn("Index", "int", 0), advanced(dataIn("Count", "int", 1))}, [](NodeCtx& c) {
         auto& a = arrayArg(c, 0);
-        a.items.erase(a.items.begin() + checkIndex(c, c.inInt(1), a.items.size()));
+        const auto count = c.inInt(2);
+        const auto index = checkIndex(c, c.inInt(1), a.items.size(), count == 0);
+        if (count < 0 || static_cast<uint64_t>(count) > a.items.size() - static_cast<size_t>(index))
+            c.error("Removal range is outside the array.");
+        a.items.erase(a.items.begin() + index, a.items.begin() + index + count);
     });
     arrayNode("array.clear", Intrinsic::None, "Clear", false, true, {dataIn("Array", "array<T>")}, [](NodeCtx& c) { arrayArg(c, 0).items.clear(); });
     arrayNode("array.get", Intrinsic::ArrayGet, "Get Item", true, false, {dataIn("Array", "array<T>"), dataIn("Index", "int", Value(0)), aliases(dataOut("Item", "T"))}, [](NodeCtx& c) {
@@ -746,25 +868,44 @@ void registerContainers(Registry& r) {
         auto& a = arrayArg(c, 0);
         c.out(0, Value(std::find(a.items.begin(), a.items.end(), c.in(1)) != a.items.end()));
     });
-    arrayNode("array.find", Intrinsic::None, "Find", true, false, {dataIn("Array", "array<T>"), reads(dataIn("Item", "T")), dataOut("Index", "int")}, [](NodeCtx& c) {
-        auto& a = arrayArg(c, 0);
-        auto it = std::find(a.items.begin(), a.items.end(), c.in(1));
-        c.out(0, Value(it == a.items.end() ? int64_t(-1) : static_cast<int64_t>(it - a.items.begin())));
+    arrayNode("array.find", Intrinsic::None, "Find", true, false,
+              {dataIn("Array", "array<T>"), reads(dataIn("Item", "T")), advanced(dataIn("Start", "int", 0)),
+               advanced(dataIn("Direction", "SearchDirection", 0)), dataOut("Index", "int"), advanced(dataOut("Found", "bool"))}, [](NodeCtx& c) {
+        const auto& items = arrayArg(c, 0).items;
+        const auto begin = items.begin() + std::clamp<int64_t>(c.inInt(2), 0, static_cast<int64_t>(items.size()));
+        int64_t index = -1;
+        if (c.inInt(3)) {
+            const auto end = std::make_reverse_iterator(begin);
+            auto found = std::find(items.rbegin(), end, c.in(1));
+            if (found != end) index = static_cast<int64_t>(found.base() - items.begin()) - 1;
+        } else {
+            auto found = std::find(begin, items.end(), c.in(1));
+            if (found != items.end()) index = static_cast<int64_t>(found - items.begin());
+        }
+        c.out(0, Value(index));
+        c.out(1, Value(index >= 0));
     });
-    arrayNode("array.removeitem", Intrinsic::None, "Remove Item", false, true, {dataIn("Array", "array<T>"), reads(dataIn("Item", "T")), dataOut("Removed", "bool")},
-              [](NodeCtx& c) {
+    arrayNode("array.removeitem", Intrinsic::None, "Remove Item", false, true,
+              {dataIn("Array", "array<T>"), reads(dataIn("Item", "T")), advanced(dataIn("Remove All", "bool", false)),
+               dataOut("Removed", "bool"), advanced(dataOut("Removed Count", "int"))}, [](NodeCtx& c) {
         auto& a = arrayArg(c, 0);
-        auto it = std::find(a.items.begin(), a.items.end(), c.in(1));
-        const bool found = it != a.items.end();
-        if (found) a.items.erase(it);
-        c.out(0, Value(found));
+        const size_t before = a.items.size();
+        if (c.inBool(2)) std::erase(a.items, c.in(1));
+        else if (auto it = std::find(a.items.begin(), a.items.end(), c.in(1)); it != a.items.end()) a.items.erase(it);
+        c.out(0, Value(before != a.items.size()));
+        c.out(1, Value(static_cast<int64_t>(before - a.items.size())));
     });
-    arrayNode("array.sort", Intrinsic::None, "Sort", false, true, {dataIn("Array", "array<T>")},
-              [](NodeCtx& c) { auto& a = arrayArg(c, 0); std::stable_sort(a.items.begin(), a.items.end(), ValueLess()); });
+    arrayNode("array.sort", Intrinsic::None, "Sort", false, true,
+              {dataIn("Array", "array<T>"), advanced(dataIn("Descending", "bool", false))}, [](NodeCtx& c) {
+        auto& a = arrayArg(c, 0);
+        if (c.inBool(1)) std::stable_sort(a.items.rbegin(), a.items.rend(), ValueLess());
+        else std::stable_sort(a.items.begin(), a.items.end(), ValueLess());
+    });
     arrayNode("array.reverse", Intrinsic::None, "Reverse", false, true, {dataIn("Array", "array<T>")},
               [](NodeCtx& c) { auto& a = arrayArg(c, 0); std::reverse(a.items.begin(), a.items.end()); });
     arrayNode("array.slice", Intrinsic::None, "Slice", true, false,
-              {dataIn("Array", "array<T>"), dataIn("Start", "int", Value(0)), dataIn("Length", "int", Value(-1)), dataOut("Result", "array<T>")}, [](NodeCtx& c) {
+              {dataIn("Array", "array<T>"), dataIn("Start", "int", Value(0)), dataIn("Length", "int", Value(-1)),
+               advanced(dataIn("Step", "int", 1)), dataOut("Result", "array<T>")}, [](NodeCtx& c) {
         auto& a = arrayArg(c, 0);
         const size_t size = a.items.size();
         const size_t start = static_cast<size_t>(std::clamp<int64_t>(c.inInt(1), 0, static_cast<int64_t>(size)));
@@ -772,8 +913,13 @@ void registerContainers(Registry& r) {
         const size_t end = len < 0 ? size : start + static_cast<size_t>(std::min<int64_t>(len, static_cast<int64_t>(size - start)));
         auto out = std::make_shared<ArrayData>();
         out->elem = a.elem;
-        out->items.reserve(end - start);
-        for (size_t i = start; i < end; ++i) out->items.push_back(a.items[i].deepCopy());
+        const int64_t step = c.inInt(3);
+        if (!step) c.error("Slice requires a nonzero Step.");
+        const auto stride = step < 0 ? uint64_t(0) - static_cast<uint64_t>(step) : static_cast<uint64_t>(step);
+        const auto length = end - start;
+        out->items.reserve(length ? static_cast<size_t>(1 + (length - 1) / stride) : 0);
+        for (uint64_t i = 0; i < length; i += stride)
+            out->items.push_back(a.items[step > 0 ? start + i : end - 1 - i].deepCopy());
         c.out(0, Value(std::move(out)));
     });
     arrayNode("array.isempty", Intrinsic::None, "Is Empty", true, false, {dataIn("Array", "array<T>"), dataOut("Empty", "bool")},
@@ -823,15 +969,29 @@ void registerContainers(Registry& r) {
         d.run = std::move(run);
         r.addNode(std::move(d));
     };
-    // titled like the array nodes; the ids are those of "Set Entry" / "Get Entry", the names they had
-    mapNode("map.set", Intrinsic::MapSet, "Add", false, true, {dataIn("Map", "map<K,V>"), dataIn("Key", "K"), dataIn("Value", "V")},
-            [](NodeCtx& c) {
+    enum class EntryMode { AddOrUpdate, AddOnly, UpdateOnly };
+    r.registerEnum<EntryMode>("EntryMode").value("Add or Update", EntryMode::AddOrUpdate)
+        .value("Add Only", EntryMode::AddOnly).value("Update Only", EntryMode::UpdateOnly);
+    mapNode("map.set", Intrinsic::MapSet, "Set Entry", false, true,
+            {dataIn("Map", "map<K,V>"), dataIn("Key", "K"), dataIn("Value", "V"), advanced(dataIn("Mode", "EntryMode", 0)),
+             advanced(dataOut("Inserted", "bool")), advanced(dataOut("Success", "bool"))}, [](NodeCtx& c) {
         auto& m = mapArg(c, 0);
-        const size_t limit = c.instance().limits().maxContainerSize;
-        if (limit && m.items.size() >= limit && !m.items.count(c.in(1))) c.instance().checkContainerSize(m.items.size() + 1);
-        m.items[c.in(1)] = c.in(2).deepCopy();
-    }, "set entry insert put update", "Adds the entry; when the map has the key already, its value is changed.");
-    mapNode("map.remove", Intrinsic::None, "Remove Entry", false, true, {dataIn("Map", "map<K,V>"), dataIn("Key", "K")}, [](NodeCtx& c) { mapArg(c, 0).items.erase(c.in(1)); });
+        auto it = m.items.find(c.in(1));
+        const bool insert = it == m.items.end();
+        const auto mode = static_cast<EntryMode>(c.inInt(3));
+        const bool allowed = insert ? mode != EntryMode::UpdateOnly : mode != EntryMode::AddOnly;
+        if (allowed) {
+            if (insert) {
+                c.instance().checkContainerSize(m.items.size() + 1);
+                m.items.emplace(c.in(1), c.in(2).deepCopy());
+            } else it->second = c.in(2).deepCopy();
+        }
+        c.out(0, Value(allowed && insert));
+        c.out(1, Value(allowed));
+    }, "add set entry insert put update", "Adds the entry; when the map has the key already, its value is changed.");
+    mapNode("map.remove", Intrinsic::None, "Remove Entry", false, true,
+            {dataIn("Map", "map<K,V>"), dataIn("Key", "K"), advanced(dataOut("Removed", "bool"))},
+            [](NodeCtx& c) { c.out(0, Value(mapArg(c, 0).items.erase(c.in(1)) != 0)); });
     mapNode("map.clear", Intrinsic::None, "Clear", false, true, {dataIn("Map", "map<K,V>")}, [](NodeCtx& c) { mapArg(c, 0).items.clear(); });
     mapNode("map.get", Intrinsic::MapGet, "Get Item", true, false, {dataIn("Map", "map<K,V>"), reads(dataIn("Key", "K")), aliases(dataOut("Value", "V")), dataOut("Found", "bool")}, [](NodeCtx& c) {
         auto& m = mapArg(c, 0);
@@ -843,18 +1003,20 @@ void registerContainers(Registry& r) {
             [](NodeCtx& c) { c.out(0, Value(mapArg(c, 0).items.count(c.in(1)) > 0)); });
     mapNode("map.length", Intrinsic::MapLength, "Length", true, false, {dataIn("Map", "map<K,V>"), dataOut("Length", "int")},
             [](NodeCtx& c) { c.out(0, Value(static_cast<int64_t>(mapArg(c, 0).items.size()))); });
-    mapNode("map.keys", Intrinsic::None, "Keys", true, false, {dataIn("Map", "map<K,V>"), dataOut("Keys", "array<K>")}, [](NodeCtx& c) {
+    mapNode("map.keys", Intrinsic::None, "Keys", true, false, {dataIn("Map", "map<K,V>"), advanced(dataIn("Descending", "bool", false)), dataOut("Keys", "array<K>")}, [](NodeCtx& c) {
         auto& m = mapArg(c, 0);
         auto a = std::make_shared<ArrayData>();
         a->elem = m.key;
         for (auto& [k, v] : m.items) a->items.push_back(k);
+        if (c.inBool(1)) std::reverse(a->items.begin(), a->items.end());
         c.out(0, Value(std::move(a)));
     });
-    mapNode("map.values", Intrinsic::None, "Values", true, false, {dataIn("Map", "map<K,V>"), dataOut("Values", "array<V>")}, [](NodeCtx& c) {
+    mapNode("map.values", Intrinsic::None, "Values", true, false, {dataIn("Map", "map<K,V>"), advanced(dataIn("Descending", "bool", false)), dataOut("Values", "array<V>")}, [](NodeCtx& c) {
         auto& m = mapArg(c, 0);
         auto a = std::make_shared<ArrayData>();
         a->elem = m.val;
         for (auto& [k, v] : m.items) a->items.push_back(v);
+        if (c.inBool(1)) std::reverse(a->items.begin(), a->items.end());
         c.out(0, Value(std::move(a)));
     });
 }
@@ -878,12 +1040,39 @@ void registerBuiltins(Registry& reg) {
     registerBytesNodes(reg);
     registerGraphicsTypes(reg);
     registerStructNodes(reg);
+    for (const auto* id : {"flow.foreach", "flow.foreachmap"})
+        advancedInputs(reg, id, {"Descending"});
+    for (const auto* id : {"flow.doonce", "flow.gate"})
+        advancedInputs(reg, id, {"Start Closed"});
+    advancedOutputs(reg, "flow.flipflop", {"Is A"});
+    for (const auto* id : {"fn:Bytes.Slice", "array.slice", "fn:String.Substring", "fn:String.Remove"})
+        advancedInputs(reg, id, {"Length"});
+    advancedInputs(reg, "fn:Bytes.Find", {"Start"});
+    advancedInputs(reg, "fn:Bytes.To Hex", {"Spaced"});
+    advancedInputs(reg, "fn:Graphics.Make Color", {"Alpha"});
+    advancedInputs(reg, "time.make", {"Millisecond", "Local"});
+    advancedInputs(reg, "time.break", {"Local"});
+    advancedOutputs(reg, "time.break", {"Millisecond", "Weekday", "Day Of Year"});
+    advancedInputs(reg, "time.parse", {"Local"});
+    advancedInputs(reg, "fn:Time.Format Date Time", {"Local"});
     for (const char* name : {"Contains", "Split", "Starts With", "Ends With", "Compare", "Find Last",
                              "Find All", "Count Occurrences", "Remove Prefix", "Remove Suffix"})
         advancedInputs(reg, std::string("fn:String.") + name, {"Ignore Case"});
-    advancedInputs(reg, "string.splitonce", {"Ignore Case"});
+    advancedInputs(reg, "string.foreachchar", {"Start", "Count", "Descending"});
+    advancedInputs(reg, "string.splitonce", {"Ignore Case", "Direction"});
+    advancedInputs(reg, "fn:String.Split", {"Trim Items", "Remove Empty", "Max Splits"});
+    advancedInputs(reg, "fn:String.Split Lines", {"Trim Items", "Remove Empty"});
+    advancedInputs(reg, "fn:String.Join", {"Skip Empty", "Prefix", "Suffix"});
+    advancedInputs(reg, "fn:String.Find All", {"Start", "Limit", "Allow Overlap"});
+    advancedInputs(reg, "fn:String.Count Occurrences", {"Allow Overlap"});
+    advancedInputs(reg, "fn:String.Format Int", {"Uppercase", "Minimum Digits"});
+    advancedInputs(reg, "fn:String.Format Float", {"Trim Trailing Zeros", "Scientific"});
     advancedInputs(reg, "fn:String.Replace", {"Ignore Case", "Limit"});
-    advancedInputs(reg, "fn:String.Find", {"Start", "Ignore Case"});
+    advancedInputs(reg, "fn:String.Find", {"Start", "Ignore Case", "Direction"});
+    advancedInputs(reg, "fn:String.Trim Whitespace", {"Side"});
+    advancedInputs(reg, "fn:String.Pad Left", {"Side"});
+    advancedInputs(reg, "fn:Math.Random Float", {"Min", "Max"});
+    advancedInputs(reg, "fn:Math.Lerp", {"Clamp Alpha"});
     advancedInputs(reg, "fn:String.Pad Left", {"Character"});
     advancedInputs(reg, "fn:String.Pad Right", {"Character"});
     advancedInputs(reg, "fn:String.Format Int", {"Base"});
