@@ -656,11 +656,40 @@ void Registry::rebuildGenerated() const {
         const bool groupByType = td->category == "Graphics";
         if (td->isClass()) {
             std::string cat = (td->category.empty() ? td->name : td->category + "|" + td->name);
+            // The shared graphics values have a fixed set of read-only fields.
+            // Derive the Break outputs from the same properties used by split pins.
+            const bool combined = hasGeometryLiteral(td) && td->properties.size() > 1;
+            std::string replacement;
+            if (combined) {
+                std::string label = td->name;
+                if (label.ends_with("2D")) label.resize(label.size() - 2);
+                replacement = "Break " + label;
+                auto node = builtins::pureNode("graphics.break." + td->name, replacement, cat);
+                node.source = td->source;
+                node.pins.push_back(reads(dataIn("Target", td->name)));
+                for (const auto& field : td->properties) {
+                    auto output = dataOut(field.name, field.type->name);
+                    output.advanced = field.name == "Alpha";
+                    node.pins.push_back(std::move(output));
+                    node.keywords += " Get " + field.name;
+                }
+                node.run = [td](NodeCtx& c) {
+                    const auto* object = c.in(0).objectPtr();
+                    if (!object) c.error("null object reference");
+                    for (std::size_t i = 0; i < td->properties.size(); ++i)
+                        c.out(i, td->properties[i].get(*object));
+                };
+                put(std::move(node));
+            }
             for (auto& p : td->properties) {
                 const PropertyDesc* pd = &p;
                 NodeDef g;
                 g.id = "get:" + td->name + "." + p.name;
                 g.title = "Get " + p.name;
+                if (combined) {
+                    g.userCreatable = false;
+                    g.deprecation = {"0.9.0", "Use " + replacement + " and its " + p.name + " output."};
+                }
                 g.category = cat;
                 g.doc = p.doc;
                 g.source = td->source;

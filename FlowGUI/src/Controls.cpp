@@ -1479,7 +1479,7 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
     legacy("fn:Charts.Make Point", "fn:Graphics.Make Point", "Make Point", "Graphics > Make Point");
     legacy("cast:ChartPoint", "cast:Point2D", "Cast To ChartPoint", "Cast To Point2D", "As ChartPoint");
     for (const std::string axis : {"X", "Y"})
-        legacy("get:ChartPoint." + axis, "get:Point2D." + axis, "Get " + axis, "Point2D > Get " + axis);
+        legacy("get:ChartPoint." + axis, "get:Point2D." + axis, "Get " + axis, "Break Point > " + axis);
     for (const std::string part : {"Slice", "Tile"}) {
         const std::string type = part == "Slice" ? "PieSlice" : "TreeMapTile";
         reg.addFunction("Charts.Make " + part, makeChartItem, {"Key", "Label", "Value", "Color", "Parent"})

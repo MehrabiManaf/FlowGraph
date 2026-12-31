@@ -2,6 +2,9 @@
 #include <FlowGraph/SharedTypes/Drawing.hpp>
 #include <FlowGraph/Registry.hpp>
 #include <FlowGraph/Compiler.hpp>
+#include <FlowGraph/AdvancedPins.hpp>
+#include <FlowGraph/Vm.hpp>
+#include "BuiltinNodes.hpp"
 #include <algorithm>
 #include <cmath>
 #include <charconv>
@@ -337,6 +340,25 @@ void registerGraphicsTypes(Registry& r) {
         .method("Get Pixel Format", &Image::format)
         .method("Get Alpha Mode", &Image::alphaMode)
         .method("Get Pixel Byte Count", &Image::byteCount);
+    auto info = builtins::pureNode("graphics.image.info", "Get Image Info", "Graphics|Image");
+    info.pins = {reads(dataIn("Target", "Image")), dataOut("Width", "int"), dataOut("Height", "int"),
+                 advanced(dataOut("Pixel Format", "PixelFormat")), advanced(dataOut("Alpha Mode", "AlphaMode")),
+                 advanced(dataOut("Pixel Byte Count", "int"))};
+    for (const auto& pin : info.pins) {
+        if (pin.dir != PinDir::Out) continue;
+        info.keywords += " Get " + pin.name;
+        r.mutableFunction("Image.Get " + pin.name)->deprecation = {"0.9.0", "Use Get Image Info and its " + pin.name + " output."};
+    }
+    info.run = [](NodeCtx& c) {
+        const auto image = c.registry().unwrap<Image>(c.in(0));
+        if (!image) c.error("null object reference");
+        c.out(0, image->width());
+        c.out(1, image->height());
+        c.out(2, std::int64_t(image->format()));
+        c.out(3, std::int64_t(image->alphaMode()));
+        c.out(4, image->byteCount());
+    };
+    r.addNode(std::move(info));
     r.registerClass<Painter>("Painter", "Graphics").abstract()
         .method("Get Shape Count", &Painter::count)
         .method("Clear", &Painter::clear)

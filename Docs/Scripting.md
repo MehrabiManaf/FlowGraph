@@ -56,6 +56,11 @@ Connected pins and explicitly edited values stay visible when you collapse it.
 Right-click an unconnected input and choose **Reset to Default** to clear the override.
 Opening the section is local to the view. Editing a value changes the script and supports Undo.
 
+For graphics values, **Break Point**, **Break Size**, **Break Rect**, **Break Pen**
+and **Break Color** expose the components together. Expand **Break Color** for Alpha.
+**Get Image Info** shows Width and Height, with Pixel Format, Alpha Mode and Pixel
+Byte Count under **Advanced**. Older individual getters still execute.
+
 Use **+ Add Input** on **Concat** (String or Bytes), **Add**, **Multiply**, **Min**, **Max**,
 **And**, **Or** and **Xor**. Inputs run from A through Z in order. To reduce the count,
 use **Inputs** in Details. Disconnect or reset the trailing inputs first.

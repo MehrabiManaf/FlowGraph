@@ -3678,6 +3678,58 @@ static std::vector<Value> nodeOutputs(Runtime& rt, const std::string& def, std::
     return out;
 }
 
+TEST(combined_graphics_getters_keep_legacy_nodes) {
+    TestRuntime rt;
+    auto& reg = rt.registry();
+    reg.addEvent("Rebuild");
+    for (const char* name : {"Point2D", "Color", "Size2D", "Rect2D", "Pen"}) {
+        const auto* type = reg.findType(name);
+        const auto* node = reg.findNode(std::string("graphics.break.") + name);
+        CHECK(type && node && node->pure && node->userCreatable);
+        if (!type || !node) return;
+        CHECK(node->pins.size() == type->properties.size() + 1);
+        for (std::size_t i = 0; i < type->properties.size(); ++i) {
+            const auto& field = type->properties[i];
+            const auto* old = reg.findNode("get:" + type->name + "." + field.name);
+            CHECK(old && old->deprecation && !old->userCreatable);
+            CHECK(node->pins[i + 1].name == field.name && node->pins[i + 1].type == field.type->name);
+            CHECK(node->pins[i + 1].advanced == (field.name == "Alpha"));
+        }
+    }
+    GoGraph t;
+    t.s.variables.push_back({"Picture", "Image", Value(), "", ""});
+    const auto picture = t.var("var.get", "Picture");
+    const auto info = t.node("graphics.image.info");
+    const auto width = t.node("m:Image.Get Width");
+    t.link(picture, "Value", info, "Target");
+    t.link(picture, "Value", width, "Target");
+    const auto color = t.node("fn:Graphics.Make Color", {{"Red", 21}, {"Alpha", 149}});
+    const auto parts = t.node("graphics.break.Color");
+    const auto red = t.node("get:Color.Red");
+    t.link(color, "Color", parts, "Target");
+    t.link(color, "Color", red, "Target");
+    NodeId last = t.ev;
+    const auto show = [&](NodeId id, const char* output) {
+        const auto print = t.node("util.print");
+        t.link(last, "Then", print, "In");
+        t.link(id, output, print, "String");
+        last = print;
+    };
+    show(parts, "Red");
+    show(red, "Red");
+    show(parts, "Alpha");
+    show(info, "Width");
+    show(width, "Result");
+    show(info, "Height");
+    show(info, "Pixel Byte Count");
+    GoRun run(rt, t.s);
+    CHECK(run.prog->ok());
+    if (!run.prog->ok()) { std::printf("%s", dumpDiagnostics(*run.prog).c_str()); return; }
+    const std::uint8_t pixels[6]{};
+    run.inst->setVariable("Picture", reg.wrap(Image::create(1, 2, PixelFormat::RGB8, {Bytes(pixels, sizeof(pixels))})));
+    CHECK_EQ(run.go(), std::string("21,21,149,1,1,2,6,"));
+}
+
 TEST(advanced_builtin_signatures_and_presets) {
     TestRuntime rt;
     // Host registration refreshes generated nodes. Their advanced flags survive.
