@@ -341,6 +341,7 @@ std::unique_ptr<glw::Widget> ProjectBrowser::examplePage() {
 #ifdef FG_STUDIO_FILESYSTEM
         auto& advanced = group(tr("Advanced", "examples.advanced"));
         add(advanced, examples::DiskAnalyser, tr("Disk Analyser"), tr("Choose a folder to explore disk usage."));
+        add(advanced, examples::TextFileCompare, tr("Text File Compare"), tr("Compare two text files side by side."));
 #endif
     }
 #endif

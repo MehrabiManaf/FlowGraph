@@ -29,8 +29,11 @@ In **Project Browser → Examples**, choose a level and click a project. FlowStu
 | Beginner | Hello, FizzBuzz, Trail Journal | Follow a loop in Output Log or move a slider to update a progress bar. |
 | Intermediate | Fibonacci, Inventory, Live Charts, Ticket Desks | Trace recursion, update a map, drive charts with a timer or share state between windows. |
 | Advanced | [Disk Analyser](FlowGUI/examples/DiskAnalyser.flowui) | Press **F5**, choose a folder with **Browse**, then click **Analyse**. Select a slice to explore a subfolder. |
+| Advanced | [Text File Compare](FlowGUI/examples/TextFileCompare.flowui) | Choose two UTF-8 files, optionally filter the lines by substring and click **Compare**. Scroll either pane to follow the matching lines. |
 
 Disk Analyser uses the bundled FileSystem plugin to read file sizes. It groups smaller slices under **Others** and leaves the scanned files unchanged.
+
+Text File Compare reads one line at a time with the bundled FileSystem plugin. Only matching lines enter the two string arrays. **Diff Lines** aligns them and **Append Text Block** highlights changed words in each pane. The editors share a vertical scroll group.
 
 The x64 packages target Windows 10 or later and Linux with glibc 2.28 or newer. FlowStudio and FlowGUI use Direct3D 12 on Windows or Vulkan on Linux with X11 or Wayland. GLWidgets also provides an OpenGL fallback. The command-line runner `flow` works without a graphics device.
 

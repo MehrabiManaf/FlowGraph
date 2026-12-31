@@ -21,10 +21,14 @@ void builtins::configureConcat(NodeDef& d) {
     if (!bytes) {
         d.pins.push_back(advanced(dataIn("Separator", "string", Value(""))));
         d.pins.push_back(advanced(dataIn("Skip Empty", "bool", Value(false))));
+        d.pins.push_back(advanced(dataIn("New Line", "bool", false)));
+        d.pins.back().doc = "Use a line break (LF) between parts instead of Separator.";
+        d.keywords += " newline line break multiline";
     }
     d.run = [bytes](NodeCtx& c) {
-        const size_t count = c.inputCount() - (bytes ? 0 : 2);
+        const size_t count = c.inputCount() - (bytes ? 0 : 3);
         const bool skip = !bytes && c.inBool(count + 1);
+        const bool newline = !bytes && c.inBool(count + 2);
         std::string out;
         bool first = true;
         for (size_t i = 0; i < count; ++i) {
@@ -33,7 +37,10 @@ void builtins::configureConcat(NodeDef& d) {
             } else {
                 const auto& part = c.in(i).str();
                 if (skip && part.empty()) continue;
-                if (!first) out += c.in(count).str();
+                if (!first) {
+                    if (newline) out += '\n';
+                    else out += c.in(count).str();
+                }
                 out += part;
                 first = false;
             }
@@ -1063,6 +1070,8 @@ void registerBuiltins(Registry& reg) {
     advancedInputs(reg, "string.splitonce", {"Ignore Case", "Direction"});
     advancedInputs(reg, "fn:String.Split", {"Trim Items", "Remove Empty", "Max Splits"});
     advancedInputs(reg, "fn:String.Split Lines", {"Trim Items", "Remove Empty"});
+    advancedInputs(reg, "string.diff", {"Ignore Case", "Trim Lines", "Inline"});
+    advancedOutputs(reg, "string.diff", {"Left Index", "Right Index", "Row", "First Block", "Row Changed"});
     advancedInputs(reg, "fn:String.Join", {"Skip Empty", "Prefix", "Suffix"});
     advancedInputs(reg, "fn:String.Find All", {"Start", "Limit", "Allow Overlap"});
     advancedInputs(reg, "fn:String.Count Occurrences", {"Allow Overlap"});

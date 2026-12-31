@@ -1,6 +1,9 @@
 {
   "language": "ru",
   "texts": {
+    "Text File Compare": ["Text File Compare", "Сравнение текстовых файлов"],
+    "Compare two text files side by side.": ["Compare two text files side by side.", "Сравните два текстовых файла рядом."],
+    "Vertical scroll group": ["Vertical scroll group", "Группа вертикальной прокрутки"],
     "Item Message": ["Item Message", "Сообщение элемента"],
     "Cell Message": ["Cell Message", "Сообщение ячейки"],
     "Get Item Context": ["Get Item Context", "Получить контекст элемента"],

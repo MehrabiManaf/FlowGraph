@@ -10,6 +10,7 @@
 #include <charconv>
 #include <cmath>
 #include <limits>
+#include <unordered_map>
 
 namespace fg {
 namespace {
@@ -99,6 +100,271 @@ std::vector<std::string> splitLines(Text text, bool trim, bool removeEmpty) {
     }
     appendPart(lines, View(text).substr(start), trim, removeEmpty);
     return lines;
+}
+
+using Lines = std::vector<std::string>;
+using Match = std::pair<size_t, size_t>;
+
+// Myers' shortest edit path. At distance d, slot j represents diagonal
+// 2*j-d. Store only the furthest x per diagonal for backtracking.
+std::vector<Match> matchingLines(const auto& a, const auto& b, size_t maxDistance = 2048) {
+    size_t first = 0, endA = a.size(), endB = b.size();
+    std::vector<Match> matches;
+    while (first < endA && first < endB && a[first] == b[first]) {
+        matches.emplace_back(first, first);
+        ++first;
+    }
+    while (first < endA && first < endB && a[endA-1] == b[endB-1]) { --endA; --endB; }
+    const auto n = static_cast<int64_t>(endA - first), m = static_cast<int64_t>(endB - first);
+    // Limit the trace to about 16 MiB even for unrelated documents.
+    std::vector<std::vector<int64_t>> trace;
+    auto insertion = [&](size_t d, size_t j) {
+        return j == 0 || (j < d && trace[d-1][j-1] < trace[d-1][j]);
+    };
+    bool done = !n || !m;
+    if (std::abs(n - m) <= static_cast<int64_t>(maxDistance)) {
+        for (size_t d = 0; !done && d <= maxDistance; ++d) {
+            auto& row = trace.emplace_back(d + 1);
+            for (size_t j = 0; j <= d; ++j) {
+                int64_t x = !d ? 0 : insertion(d, j) ? trace[d-1][j] : trace[d-1][j-1] + 1;
+                int64_t y = x - static_cast<int64_t>(2*j) + static_cast<int64_t>(d);
+                while (x < n && y < m && a[first + static_cast<size_t>(x)] == b[first + static_cast<size_t>(y)]) {
+                    ++x;
+                    ++y;
+                }
+                row[j] = x;
+                if (x != n || y != m) continue;
+                for (size_t step = d; step; --step) {
+                    const bool insert = insertion(step, j);
+                    if (!insert) --j;
+                    const auto start = trace[step-1][j] + (insert ? 0 : 1);
+                    while (x > start) {
+                        --x;
+                        --y;
+                        matches.emplace_back(first + static_cast<size_t>(x), first + static_cast<size_t>(y));
+                    }
+                    if (insert) --y;
+                    else --x;
+                }
+                std::reverse(matches.begin() + static_cast<std::ptrdiff_t>(first), matches.end());
+                done = true;
+                break;
+            }
+        }
+    }
+    if (!done) {
+        // A wide edit can still have a long common subsequence. Find the
+        // longest increasing chain of matching positions (Hunt-Szymanski).
+        // For dense repetitions bound the candidate list by pairing the
+        // k-th occurrence on one side with the k-th on the other.
+        struct Positions {
+            std::vector<size_t> offsets;
+            size_t seen = 0;
+        };
+        std::unordered_map<View, Positions> positions;
+        for (size_t j = first; j < endB; ++j) positions[b[j]].offsets.push_back(j);
+        struct Link { Match pair; size_t previous; };
+        std::vector<Link> links;
+        std::vector<size_t> tails;
+        const size_t perLine = std::max<size_t>(1, 1000000 / (endA - first));
+        for (size_t i = first; i < endA; ++i) {
+            auto it = positions.find(a[i]);
+            if (it == positions.end()) continue;
+            auto& [offsets, seen] = it->second;
+            auto candidate = [&](size_t j) {
+                auto where = std::lower_bound(tails.begin(), tails.end(), j,
+                    [&](size_t index, size_t value) { return links[index].pair.second < value; });
+                if (where != tails.end() && links[*where].pair.second == j) return;
+                links.push_back({{i, j}, where == tails.begin() ? View::npos : *(where - 1)});
+                if (where == tails.end()) tails.push_back(links.size() - 1);
+                else *where = links.size() - 1;
+            };
+            if (offsets.size() <= perLine) {
+                for (auto k = offsets.rbegin(); k != offsets.rend(); ++k) candidate(*k);
+            } else if (seen < offsets.size()) candidate(offsets[seen++]);
+        }
+        if (!tails.empty()) {
+            for (auto k = tails.back(); k != View::npos; k = links[k].previous)
+                matches.push_back(links[k].pair);
+            std::reverse(matches.begin() + static_cast<std::ptrdiff_t>(first), matches.end());
+        }
+    }
+    while (endA < a.size()) matches.emplace_back(endA++, endB++);
+    return matches;
+}
+
+// Keep each array slot as one line, including empty strings. String values
+// share immutable storage, so a loop body may safely modify the source arrays.
+struct DiffInput {
+    std::vector<Value> lines;
+    Lines folded;
+    std::vector<View> keys;
+    DiffInput(const Value& input, bool fold, bool trim) {
+        if (const auto* array = input.arrayPtr()) lines = array->items;
+        if (fold) folded.reserve(lines.size());
+        keys.reserve(lines.size());
+        for (const auto& line : lines) {
+            if (!line.isString()) throw ScriptError("Diff Lines requires arrays of strings.");
+            View key = line.str();
+            if (trim) key = unicode::trim(key);
+            if (fold) key = folded.emplace_back(unicode::convert(key, unicode::Case::Fold));
+            keys.push_back(key);
+        }
+    }
+};
+
+// Exact matches anchor each replacement hunk. When the two sides have
+// different lengths, choose gaps by similarity instead of padding at the end.
+constexpr size_t gap = View::npos;
+using Rows = std::vector<Match>;
+
+double similarity(View a, View b) {
+    // Compare complete UTF-8 prefixes and suffixes, even on very long lines.
+    size_t start = 0, end = 0;
+    const auto limit = std::min(a.size(), b.size());
+    while (start < limit && start < 256 && a[start] == b[start]) ++start;
+    while (start && start < a.size() && !utf8::starts(a, start)) --start;
+    while (end < limit - start && end < 256 && a[a.size()-end-1] == b[b.size()-end-1]) ++end;
+    while (end && !utf8::starts(a, a.size()-end)) --end;
+    return static_cast<double>(start + end) / static_cast<double>(std::clamp<size_t>(std::max(a.size(), b.size()), 1, 512));
+}
+
+void alignChanges(Rows& rows, const std::vector<View>& a, const std::vector<View>& b,
+                  size_t i, size_t j, size_t x, size_t y) {
+    const auto n = x-i, m = y-j;
+    // Bound the local scoring matrix independently of the size of the file.
+    if (!n || !m || n == m || n > 65536 / m) {
+        while (i < x || j < y) rows.emplace_back(i < x ? i++ : gap, j < y ? j++ : gap);
+        return;
+    }
+    const size_t width = m + 1;
+    std::vector<double> best((n + 1) * width);
+    auto score = [&](size_t u, size_t v) -> double& { return best[u * width + v]; };
+    for (size_t u = n; u-- > 0;) {
+        for (size_t v = m; v-- > 0;) {
+            const double pair = score(u+1, v+1) + 1.0 + similarity(a[i+u], b[j+v]);
+            score(u,v) = std::max({pair, score(u+1,v), score(u,v+1)});
+        }
+    }
+    size_t u = 0, v = 0;
+    while (u < n || v < m) {
+        if (u < n && v < m && score(u,v) == score(u+1,v+1) + 1.0 + similarity(a[i+u], b[j+v]))
+            rows.emplace_back(i + u++, j + v++);
+        else if (u == n || (v < m && score(u,v) == score(u,v+1))) rows.emplace_back(gap, j + v++);
+        else rows.emplace_back(i + u++, gap);
+    }
+}
+
+struct DiffBlock {
+    View left, right;
+    bool changed;
+};
+
+// Compare words, numbers and punctuation separately. Keep offsets into the
+// original UTF-8 text even when case folding changes the length of a token.
+struct Tokens {
+    Lines keys;
+    std::vector<size_t> offsets;
+    Tokens(View text, bool fold) {
+        int previous = -1;
+        for (size_t i = 0; i < text.size();) {
+            const auto start = i;
+            const auto cp = utf8::decode(text, i);
+            const int kind = unicode::space(cp) ? 0 : unicode::decimalDigit(cp) >= 0 ? 1 : unicode::letter(cp) ? 2 : 3;
+            if (kind != previous || kind == 3) offsets.push_back(start);
+            previous = kind;
+        }
+        offsets.push_back(text.size());
+        for (size_t i = 1; i < offsets.size(); ++i) {
+            auto token = text.substr(offsets[i-1], offsets[i] - offsets[i-1]);
+            keys.push_back(fold ? unicode::convert(token, unicode::Case::Fold) : std::string(token));
+        }
+    }
+};
+
+void inlineDiff(View a, View b, bool fold, bool trim, std::vector<DiffBlock>& blocks) {
+    const Tokens left(a, fold), right(b, fold);
+    auto matches = matchingLines(left.keys, right.keys, 128);
+    matches.emplace_back(left.keys.size(), right.keys.size());
+    size_t i = 0, j = 0;
+    auto add = [&](size_t x, size_t y, bool changed) {
+        if (x == i && y == j) return;
+        if (trim && changed && ((!i && !j) || (x == a.size() && y == b.size())))
+            changed = !unicode::trim(a.substr(i, x-i)).empty() || !unicode::trim(b.substr(j, y-j)).empty();
+        if (!blocks.empty() && blocks.back().changed == changed) {
+            i -= blocks.back().left.size();
+            j -= blocks.back().right.size();
+            blocks.pop_back();
+        }
+        blocks.push_back({a.substr(i, x-i), b.substr(j, y-j), changed});
+        i = x;
+        j = y;
+    };
+    for (const auto& [x, y] : matches) {
+        add(left.offsets[x], right.offsets[y], true);
+        if (x != left.keys.size()) add(left.offsets[x+1], right.offsets[y+1], false);
+    }
+}
+
+struct LineDiff {
+    DiffInput left, right;
+    Rows rows;
+    std::vector<DiffBlock> blocks;
+    size_t block = 0, row = 0;
+    int64_t changes = 0;
+    bool fold, trim, detail, changed = false;
+
+    explicit LineDiff(NodeCtx& c)
+        : left(c.in(0), c.inBool(2), c.inBool(3)), right(c.in(1), c.inBool(2), c.inBool(3)),
+          fold(c.inBool(2)), trim(c.inBool(3)), detail(c.inBool(4)) {
+        const auto& a = left.keys;
+        const auto& b = right.keys;
+        rows.reserve(std::max(a.size(), b.size()));
+        size_t i = 0, j = 0;
+        for (const auto& [x, y] : matchingLines(a, b)) {
+            alignChanges(rows, a, b, i, j, x, y);
+            rows.emplace_back(x, y);
+            i = x+1;
+            j = y+1;
+        }
+        alignChanges(rows, a, b, i, j, a.size(), b.size());
+    }
+    bool nextRow() {
+        if (row == rows.size()) return false;
+        const auto [li, ri] = rows[row++];
+        changed = li == gap || ri == gap || left.keys[li] != right.keys[ri];
+        if (changed) ++changes;
+        const View a = li == gap ? View{} : View(left.lines[li].str());
+        const View b = ri == gap ? View{} : View(right.lines[ri].str());
+        blocks.clear();
+        block = 0;
+        if (detail && changed && !a.empty() && !b.empty()) inlineDiff(a, b, fold, trim, blocks);
+        else blocks.push_back({a, b, changed});
+        return true;
+    }
+};
+
+void diffLines(NodeCtx& c) {
+    if (!c.resumed()) c.native() = std::make_shared<LineDiff>(c);
+    auto& d = *static_cast<LineDiff*>(c.native().get());
+    if (d.block == d.blocks.size() && !d.nextRow()) {
+        c.out(3, d.changes);
+        c.next(0);
+        return;
+    }
+    const auto& part = d.blocks[d.block];
+    c.out(0, std::string(part.left));
+    c.out(1, std::string(part.right));
+    c.out(2, part.changed);
+    c.out(3, d.changes);
+    const auto [li, ri] = d.rows[d.row-1];
+    c.out(4, li == gap ? -1 : static_cast<int64_t>(li));
+    c.out(5, ri == gap ? -1 : static_cast<int64_t>(ri));
+    c.out(6, static_cast<int64_t>(d.row-1));
+    c.out(7, d.block == 0);
+    c.out(8, d.changed);
+    ++d.block;
+    c.call(1);
 }
 
 template<class T>
@@ -373,6 +639,24 @@ void registerStrings(Registry& r) {
         return m.end == s.size() ? s.substr(0, m.start) : s;
     }, {"String", "Suffix", "Ignore Case"}).makePure();
     r.addFunction("String.Split Lines", &splitLines, {"String", "Trim Items", "Remove Empty"}).makePure().withResultName("Lines");
+    {
+        auto d = flowNode("string.diff", "Diff Lines", "String");
+        d.keywords = "compare text changes insert delete alignment";
+        d.doc = "Align two arrays of strings. Loop Body runs once per aligned row, or once per "
+                "matching or changed text block with Inline enabled. Row and indices start at zero. Missing sides have "
+                "index -1 and empty text. Changes counts changed rows. Large rewrites may use a non-minimal alignment.";
+        d.breakPin = 0;
+        d.pins = {execIn(), reads(dataIn("Left", "array<string>")), reads(dataIn("Right", "array<string>")),
+                  dataIn("Ignore Case", "bool", false), dataIn("Trim Lines", "bool", false),
+                  dataIn("Inline", "bool", false),
+                  execOut("Completed"), execOut("Loop Body"),
+                  dataOut("Left Text", "string"), dataOut("Right Text", "string"), dataOut("Changed", "bool"),
+                  dataOut("Changes", "int"),
+                  dataOut("Left Index", "int"), dataOut("Right Index", "int"), dataOut("Row", "int"),
+                  dataOut("First Block", "bool"), dataOut("Row Changed", "bool")};
+        d.run = diffLines;
+        r.addNode(std::move(d));
+    }
     {
         auto d = pureNode("string.splitonce", "Split Once", "String");
         d.pins = {dataIn("String", "string"), dataIn("Separator", "string", Value("=")), dataIn("Ignore Case", "bool", Value(false)),

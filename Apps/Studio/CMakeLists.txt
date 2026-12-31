@@ -31,7 +31,7 @@ if(TARGET FlowGUI::Designer)
     list(APPEND browser_projects FlowGUI/examples/TrailJournal.flowui
         FlowGUI/examples/Charts.flowui FlowGUI/examples/TicketDesks.flowui)
     if(TARGET FileSystem)
-        list(APPEND browser_projects FlowGUI/examples/DiskAnalyser.flowui)
+        list(APPEND browser_projects FlowGUI/examples/DiskAnalyser.flowui FlowGUI/examples/TextFileCompare.flowui)
         add_dependencies(flowstudio FileSystem)
         target_compile_definitions(flowstudio PRIVATE FG_STUDIO_FILESYSTEM=1)
     endif()
@@ -43,6 +43,8 @@ foreach(project IN LISTS browser_projects)
     get_filename_component(name "${source}" NAME_WE)
     get_filename_component(file "${source}" NAME)
     file(READ "${source}" document)
+    # Keep individual raw literals below the MSVC limit even for larger graphs.
+    string(REPLACE "\n" "\n)flow_example\"\nR\"flow_example(" document "${document}")
     string(APPEND example_documents
         "inline constexpr Project ${name}{\"${file}\", R\"flow_example(${document})flow_example\"};\n")
     if(FG_BUILD_TESTS AND project MATCHES "\\.flow$")

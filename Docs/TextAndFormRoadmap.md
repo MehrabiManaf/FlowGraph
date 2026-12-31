@@ -17,6 +17,16 @@ The [node reference](NodeReference.md) lists the String pins. Positions start at
 - **Find All**, **Count Occurrences**, **Split** and **Replace** process non-overlapping matches from the left. An empty search pattern produces no edits and no counted matches. A negative replacement Limit means unlimited replacements. Zero leaves the input unchanged. **Split Lines** treats CRLF as one break and preserves empty lines, including the final one.
 - **Format Int** accepts bases 2 through 36. **Format Float** uses fixed decimal places. Padding takes one code point and counts the width in code points.
 
+To put each part of **String → Concat** on a separate line, expand **Advanced** and enable **New Line**. This uses LF in place of **Separator**. **Skip Empty** still applies. To conditionally start a new line in a Text Edit, leave A empty, connect the text to B and connect a Boolean to **New Line**. See **WriteBlock** below.
+
+#### Comparing documents
+
+[Text File Compare](../FlowGUI/examples/TextFileCompare.flowui) in **Examples > Advanced** uses **While Loop**, **Is At End** and **Read Line** to read two UTF-8 files. **Contains** selects lines before **Add** stores them in string arrays. Leave the filter empty to keep all lines. You can replace that condition in the **ReadTextFile** graph, or extract only part of each line before adding it. The form's single-string limit applies to individual lines and generated text blocks. Memory and rendering costs depend on how much text passes the filter.
+
+**Diff Lines** accepts two string arrays in Flow Script or FlowGUI. Each item represents one line. The loop emits matching and changed rows in order. **Left Index** and **Right Index** are zero-based, with -1 for a gap. A real empty string has a valid index. **Changes** counts changed rows. **Ignore Case** and **Trim Lines** affect matching only. Very large edits can use a non-minimal alignment to bound memory.
+
+In Advanced, enable **Inline** to split a replacement into matching and changed blocks. **First Block** marks the beginning of each aligned row. **Row Changed** applies to the whole row and **Changed** to the current block. The example uses these flags in **WriteBlock** to choose a background and append each block to a Text Edit. To link views, assign the same **Vertical scroll group** within a form. Use equal line heights and disable wrapping for row alignment.
+
 #### Compatibility notes for the next release
 
 Saved graphs using `fn:String.To Upper`, `fn:String.To Lower` or `fn:String.Trim` retain their original behavior and receive a deprecation warning. For Unicode behavior, replace the node with the identically titled entry from the palette and reconnect String and Result. Their new IDs are `fn:String.Uppercase`, `fn:String.Lowercase` and `fn:String.Trim Whitespace`. Existing Parse Int and Parse Float still accept numeric prefixes. Existing search nodes default to case-sensitive matching.
@@ -47,7 +57,9 @@ Replacing the item or cell starts a fresh instance. **Set Items**, **Set Rows** 
 
 ### Editing text in Logic
 
-Select a button or another text-bearing control in Designer to change **Font size**, **Bold**, **Italic**, **Underline** and **Text color** in Details. Advanced includes **Strikeout**, **Font file** and **Face**. A size of zero inherits the theme. In Logic, connect the control to **Set Font**, **Set Font Size** or **Set Text Color**. Changing just the size preserves the other font settings. These also work on controls returned by **Add Button** and similar operations. A button's accent controls the surface separately from its text. Use **Draw Text** on a Canvas for positioned captions.
+In Designer, select a text-bearing control and open **Details → Appearance → Font**. The same picker used by **Make Text Style** previews the size, bold, italic, underline, strikeout, font file and face. Confirm once to apply the entire font. The reset button restores the theme font and preserves **Text color**. A size of zero inherits the theme. In Logic, connect the control to **Set Font**, **Set Font Size** or **Set Text Color**. Changing just the size preserves the other font settings. These also work on controls returned by **Add Button** and similar operations. A button's accent controls the surface separately from its text. Use **Draw Text** on a Canvas for positioned captions.
+
+The **Status Bar** uses the same font and text color for its idle text and **Show Message**. Resetting the size restores the status bar's compact default of 12.
 
 Label supports font size, text alignment, wrapping, ellipsis and color. A font size of zero follows the theme. Wrapping takes priority over ellipsis.
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
+#include "ControlFont.hpp"
 #include "DynamicControls.hpp"
 #include "EmbeddedEvents.hpp"
 #include "FormWindows.hpp"
@@ -2127,6 +2128,81 @@ void checkDiskAnalyser(const std::filesystem::path& examples, const std::string&
           "Disk Analyser should keep files with identical names in their own folders");
 }
 
+void checkTextFileCompare(const std::filesystem::path& examples, const std::string& plugins) {
+    using namespace flowgui;
+    const auto path = (examples / "TextFileCompare.flowui").string();
+    auto project = std::make_shared<FormProject>(FormProject::load(path, standardControls()));
+    auto& form = project->forms.at(project->startup);
+    const std::string a = "CompareOriginal.txt", b = "CompareRevised.txt";
+    form.find("LineEdit1")->control()->properties.set("text", a);
+    form.find("LineEdit2")->control()->properties.set("text", b);
+    form.find("Filter")->control()->properties.set("text", "log");
+    // All individual lines fit in a string. The files are larger than the
+    // FlowGUI single-string limit, so joining them before filtering fails.
+    const std::string skip(510000, 'x');
+    std::string tail;
+    for (int i = 0; i < 40; ++i) tail += "\nlog unchanged";
+    std::ofstream(a, std::ios::binary) << skip << "\r\nlog A\r\n" << skip << "\r\nlog port 80 on old" << tail;
+    std::ofstream(b, std::ios::binary) << skip << "\n" << skip << "\nlog A\nlog added\nlog port 81 on new" << tail;
+    UiQueue queue;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    auto view = makeProjectView(project, path, plugins, queue.dispatcher(), &worker);
+    std::vector<glw::TextEdit*> panes;
+    glw::Button* compare = nullptr;
+    glw::StatusBar* status = nullptr;
+    auto find = [&](auto& self, glw::Widget& widget) -> void {
+        if (auto* edit = dynamic_cast<glw::TextEdit*>(&widget)) panes.push_back(edit);
+        if (auto* button = dynamic_cast<glw::Button*>(&widget); button && button->text().source == "Compare") compare = button;
+        if (auto* bar = dynamic_cast<glw::StatusBar*>(&widget)) status = bar;
+        for (const auto& child : widget.children()) self(self, *child);
+    };
+    find(find, *view);
+    check(panes.size() == 2 && compare && status, "missing comparison controls");
+    FormTestRoot ui;
+    ui.root().setSize({960, 480});
+    ui.mount(std::move(view));
+    auto run = [&] {
+        compare->click();
+        using namespace std::chrono_literals;
+        const auto deadline = std::chrono::steady_clock::now() + 10s;
+        while (!queue.empty() || !worker.lock()->waitIdle(0) || !queue.empty()) {
+            check(std::chrono::steady_clock::now() < deadline, "comparison timed out");
+            queue.applyWithin(2ms);
+        }
+        ui.root().layout();
+    };
+    run();
+    auto& left = *panes[0];
+    auto& right = *panes[1];
+    check(left.text() == "log A\n\nlog port 80 on old" + tail && right.text() == "log A\nlog added\nlog port 81 on new" + tail,
+          "comparison did not filter and align file contents");
+    const auto faint = left.blockStyleAt({2, 1}).background;
+    const auto strong = left.blockStyleAt({2, 9}).background;
+    const auto added = right.blockStyleAt({1, 0}).background;
+    check(faint && strong && added && strong->a > faint->a && strong->r > strong->g && added->g > added->r &&
+          left.blockStyleAt({2, 12}).background == faint && left.blockStyleAt({2, 15}).background == strong &&
+          !left.blockStyleAt({0, 0}).background, "inline highlights should distinguish both changed words and unchanged text");
+    check(status->message() && status->message()->source.starts_with("Changed rows: 2"), "incorrect change count");
+    left.setVerticalOffset(87);
+    check(right.verticalOffset() == 87, "left scroll did not reach right editor");
+    right.setVerticalOffset(45);
+    check(left.verticalOffset() == 45, "right scroll did not reach left editor");
+    std::ofstream(b, std::ios::binary) << "log A\nlog port 80 on old" << tail;
+    run();
+    check(left.text() == right.text() && !left.verticalOffset() && !left.blockStyleAt({1, 9}).background &&
+          status->message()->source.starts_with("Changed rows: 0"), "repeat comparison retained previous results");
+    std::ofstream(a, std::ios::binary) << "ignored";
+    std::ofstream(b, std::ios::binary) << "";
+    run();
+    check(left.text().empty() && right.text().empty() && status->message()->source.starts_with("Changed rows: 0"),
+          "empty selections should clear both panes");
+    std::filesystem::remove(b);
+    run();
+    check(!status->message()->source.empty() && !status->message()->source.starts_with("Changed rows") &&
+          !status->message()->source.starts_with("Reading"), "open error did not reach the status bar");
+    std::filesystem::remove(a);
+}
+
 void checkEmbeddedEvents(const std::filesystem::path& examples) {
     using namespace flowgui;
     const auto path = (examples / "Components" / "GuestList.flowui").string();
@@ -2708,13 +2784,20 @@ void checkControlTypography() {
     using namespace flowgui;
     auto form = Form::blank();
     form.root.items = {{.id = "Apply", .title = "Sample", .content = Control{"Button"}},
-                       {.id = "Other", .title = "Sample", .content = Control{"Button"}}};
+                       {.id = "Other", .title = "Sample", .content = Control{"Button"}},
+                       {.id = "Footer", .title = "Ready", .content = Control{"StatusBar"}}};
     auto& props = form.root.items[0].control()->properties;
-    props.set("fontSize", 24.);
-    props.set("bold", true);
-    props.set("italic", true);
     props.set("textColor", "#FF0000");
     props.set("appearance", 1);
+    const fg::Font custom{18.5, true, true, true, true, "family.ttc", 2};
+    storeControlFont(props, custom);
+    check(controlFont(props) == custom, "font picker lost a font attribute");
+    storeControlFont(props, {});
+    check(controlFont(props) == fg::Font{} && props["fontFile"].isNull() && props["textColor"].asString() == "#FF0000",
+          "reset must restore inherited font without changing text color");
+    const fg::Font chosen{24., true, true, false, false, {}, 0};
+    storeControlFont(props, chosen);
+    storeControlFont(form.find("Footer")->control()->properties, chosen);
     auto& g = form.logic.addEventGraph();
     const auto pressed = g.addNode("event:Apply.Clicked").id;
     const auto target = g.addNode("hostvar:Apply").id;
@@ -2729,14 +2812,26 @@ void checkControlTypography() {
                      {size, "Then", color, "In"}, {target, "Value", color, "Target"}};
     form.save("Typography.flowui");
     auto restored = Form::load("Typography.flowui", standardControls());
+    check(controlFont(restored.find("Apply")->control()->properties) == chosen, "font choice changed on reload");
     UiQueue queue;
     FormTestRoot ui;
     auto view = makeFormView(restored, {}, {}, queue.dispatcher());
     auto& apply = dynamic_cast<glw::Button&>(*view->children()[0]);
     auto& other = dynamic_cast<glw::Button&>(*view->children()[1]);
+    auto& footer = dynamic_cast<glw::StatusBar&>(*view->children()[2]);
     ui.root().setSize({900, 500});
     ui.mount(std::move(view));
     ui.root().layout();
+    const auto footerHeight = [&] { return footer.measure({900, 500}).height; };
+    const auto idleHeight = footerHeight();
+    check(footer.fontOverride() == fontSpec(chosen), "Status bar font changed on reload");
+    footer.showMessage(glw::LocalizedText("Working"));
+    check(footerHeight() == idleHeight, "Status message lost the selected font size");
+    footer.setFontOverride({});
+    check(footerHeight() < idleHeight, "Status message ignored the font reset");
+    footer.clearMessage();
+    footer.setFontOverride(fontSpec(chosen));
+    check(footerHeight() == idleHeight, "Idle text did not pick up a font change");
     const auto measure = [](glw::Button& b) { return b.measure({900, 500}).width; };
     const float initial = measure(apply);
     check(apply.fontSizeOverride() == 24 && initial > measure(other), "Button font size did not affect measurement");
@@ -3056,6 +3151,8 @@ int main(int argc, char** argv) {
         checkApplicationLogic();
         std::cerr << "Testing disk analyser\n";
         checkDiskAnalyser(std::filesystem::path(argv[3]).parent_path(), argv[1]);
+        std::cerr << "Testing text file compare\n";
+        checkTextFileCompare(std::filesystem::path(argv[3]).parent_path(), argv[1]);
         std::cerr << "Testing embedded forms\n";
         checkEmbeddedEvents(std::filesystem::path(argv[3]).parent_path());
         checkFormComposition(argv[1]);

@@ -1,6 +1,9 @@
 {
   "language": "fa",
   "texts": {
+    "Text File Compare": ["Text File Compare", "مقایسهٔ فایل‌های متنی"],
+    "Compare two text files side by side.": ["Compare two text files side by side.", "دو فایل متنی را کنار هم مقایسه کنید."],
+    "Vertical scroll group": ["Vertical scroll group", "گروه پیمایش عمودی"],
     "Item Message": ["Item Message", "پیام آیتم"],
     "Cell Message": ["Cell Message", "پیام سلول"],
     "Get Item Context": ["Get Item Context", "دریافت اطلاعات آیتم"],

@@ -3745,6 +3745,13 @@ TEST(advanced_builtin_signatures_and_presets) {
     CHECK(optional("fn:String.Find", "Direction"));
     CHECK(optional("array.add", "Added", PinDir::Out));
     CHECK(optional("fn:String.Concat", "Separator"));
+    CHECK(optional("fn:String.Concat", "New Line"));
+    CHECK_EQ(nodeOutputs(rt, "fn:String.Concat", {{"B", "next"}, {"New Line", true}}, {"Result"}).at(0).toString(),
+             std::string("\nnext"));
+    CHECK_EQ(nodeOutputs(rt, "fn:String.Concat", {{"A", "a"}, {"B", "b"}, {"Separator", "-"}, {"New Line", true}},
+                         {"Result"}).at(0).toString(), std::string("a\nb"));
+    CHECK_EQ(nodeOutputs(rt, "fn:String.Concat", {{"A", "a"}, {"Skip Empty", true}, {"New Line", true}},
+                         {"Result"}).at(0).toString(), std::string("a"));
     CHECK(optional("fn:Bytes.To Hex", "Spaced"));
     CHECK(optional("fn:Time.Format Date Time", "Local"));
     CHECK(!rt.registry().findNode("util.warn")->userCreatable);
@@ -4249,6 +4256,54 @@ TEST(string_nodes_unicode_search_and_edits) {
           split.arrayPtr()->items[1].str() == "y" && split.arrayPtr()->items[2].str().empty());
     auto lines = one("Split Lines", {{"String", "a\r\n\nب\u2028"}}, "Lines");
     CHECK(lines.arrayPtr() && lines.arrayPtr()->items.size() == 4 && lines.arrayPtr()->items[2].str() == "ب");
+}
+
+TEST(diff_lines_aligns_unequal_arrays_and_keeps_empty_items) {
+    TestRuntime rt;
+    GoGraph t;
+    const auto diff = t.node("string.diff", {{"Ignore Case", true}, {"Trim Lines", true}});
+    for (auto name : {"Left", "Right"}) {
+        t.s.variables.push_back({name, "array<string>", {}, "", ""});
+        t.link(t.var("var.get", name), "Value", diff, name);
+    }
+    t.link(t.ev, "Then", diff, "In");
+    NodeId last = diff;
+    for (auto pin : {"Left Index", "Right Index"}) {
+        auto print = t.say("");
+        t.link(last, last == diff ? "Loop Body" : "Then", print, "In");
+        t.link(diff, pin, print, "String");
+        last = print;
+    }
+    auto count = t.say("");
+    t.link(diff, "Completed", count, "In");
+    t.link(diff, "Changes", count, "String");
+    GoRun run(rt, t.s);
+    auto compare = [&](const std::vector<std::string>& left, const std::vector<std::string>& right) {
+        auto set = [&](const char* name, const auto& lines) {
+            auto values = rt.registry().makeArray(rt.registry().tString());
+            for (const auto& line : lines) values.arrayPtr()->items.emplace_back(line);
+            run.inst->setVariable(name, values);
+        };
+        set("Left", left);
+        set("Right", right);
+        return run.go();
+    };
+    CHECK_EQ(compare({}, {}), std::string("0,"));
+    CHECK_EQ(compare({""}, {}), std::string("0,-1,1,"));
+    CHECK_EQ(compare({}, {"", "x"}), std::string("-1,0,-1,1,2,"));
+    CHECK_EQ(compare({"A","B","C","D","E"}, {"A","X","B","C","E"}), std::string("0,0,-1,1,1,2,2,3,3,-1,4,4,2,"));
+    CHECK_EQ(compare({"port 80"}, {"inserted","port 81"}), std::string("-1,0,0,1,2,"));
+    CHECK_EQ(compare({"port 80","removed"}, {"port 81"}), std::string("0,0,1,-1,2,"));
+    CHECK_EQ(compare({" Stra\u00dfe ", "", "again"}, {"STRASSE", "", "again"}), std::string("0,0,1,1,2,2,0,"));
+    CHECK_EQ(compare({"a","a","b"}, {"b","a","a"}), std::string("-1,0,0,1,1,2,2,-1,2,"));
+    auto many = std::vector<std::string>(2200, "added");
+    many.push_back("middle");
+    many.push_back("new");
+    CHECK(compare({"middle","end"}, many).ends_with("0,2200,1,2201,2201,"));
+    many.insert(many.begin(), {"early", "next"});
+    many.push_back("late");
+    // Matching "late" first would hide both exact matches at the beginning.
+    CHECK(compare({"late", "early", "next"}, many).starts_with("0,-1,1,0,2,1,"));
 }
 
 // The string nodes count Unicode code points, independently of their byte lengths.

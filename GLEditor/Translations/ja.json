@@ -1,6 +1,9 @@
 {
   "language": "ja",
   "texts": {
+    "Text File Compare": ["Text File Compare", "テキストファイル比較"],
+    "Compare two text files side by side.": ["Compare two text files side by side.", "2 つのテキストファイルを並べて比較します。"],
+    "Vertical scroll group": ["Vertical scroll group", "縦スクロールグループ"],
     "Item Message": ["Item Message", "項目のメッセージ"],
     "Cell Message": ["Cell Message", "セルのメッセージ"],
     "Get Item Context": ["Get Item Context", "項目のコンテキストを取得"],

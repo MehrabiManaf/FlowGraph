@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Designer.hpp"
+#include "ControlFont.hpp"
 #include "DesignerPage.hpp"
 #include "DesignerSearch.hpp"
 #include <GLWidgets/Widgets/SearchField.hpp>
@@ -9,6 +10,7 @@
 #include "SlotFrame.hpp"
 #include "FileIo.hpp"
 #include <FlowGraphGLEditor/Icons.hpp>
+#include <FlowGraphGLEditor/FontPicker.hpp>
 #include <FlowGraph/Encoding.hpp>
 #include <GLWidgets/Widgets/ImageView.hpp>
 #include <GLWidgets/Charts/Chart.hpp>
@@ -2401,6 +2403,42 @@ private:
         }
     }
 
+    void fontField(PropertyGrid& fields, const FormItem& item) {
+        const auto font = controlFont(item.control()->properties);
+        const auto apply = [this, id = item.id, alive = std::weak_ptr<int>(alive_)](const fg::Font& value) {
+            if (alive.expired()) return;
+            auto changed = form_;
+            auto* target = changed.find(id);
+            if (!target || !target->control() || controlFont(target->control()->properties) == value) return;
+            storeControlFont(target->control()->properties, value);
+            if (save(std::move(changed))) refreshControl(id, true);
+        };
+        auto row = std::make_unique<glw::Widget>();
+        stack(*row, glw::Orientation::Horizontal);
+        fg::Font sizeOnly;
+        sizeOnly.size = font.size;
+        auto caption = font.size ? sizeOnly.text() : translate(tr("Default"));
+        if (font.bold) caption += " · " + translate(tr("Bold"));
+        if (font.italic) caption += " · " + translate(tr("Italic"));
+        auto button = std::make_unique<glw::Button>(glw::LocalizedText("Aa   " + caption), [this, font, apply] {
+            fged::gl::showFontPicker(*this, font, apply, maximumControlFontSize);
+        });
+        auto preview = fontSpec(font);
+        preview.size = 0; // A large document font must not enlarge the property grid.
+        button->label().setFontOverride(preview);
+        button->label().setElide(true);
+        button->setStretch(1);
+        button->setToolTip(font == fg::Font{} ? tr("Font") : glw::LocalizedText(font.text()));
+        row->add(std::move(button));
+        if (font != fg::Font{}) {
+            auto reset = std::make_shared<glw::Action>(tr("Reset to Default"), [apply] { apply({}); });
+            reset->setIcon(fged::gl::studioIcon("undo"));
+            reset->setToolTip(tr("Reset to Default"));
+            row->add(std::make_unique<glw::ToolButton>(std::move(reset)));
+        }
+        fields.addRow(tr("Font"), std::move(row));
+    }
+
     void controlFields(glw::Widget& body, const FormItem& item, const Control& control, const ControlType& type) {
         if (type.type == "ToolBar") {
             auto& fields = propertySection(body, "Appearance");
@@ -2450,7 +2488,7 @@ private:
             if (hasLocalActions(item)) eventField(propertySection(body, "Events"), item.id, "Action Triggered");
             return;
         }
-        if (type.type == "Spacer" || type.type == "StatusBar") return;
+        if (type.type == "Spacer") return;
         auto& appearance = propertySection(body, "Appearance");
         if (type.type == "Button" || type.type == "Image") {
             const auto key = type.type == "Image" ? "image" : "icon";
@@ -2494,11 +2532,17 @@ private:
         if (type.type == "LineChart" || type.type == "BarChart" || type.type == "ScatterChart" || type.type == "Histogram") dataFields(body, item, seriesRows);
         else if (type.type == "PieChart") dataFields(body, item, sliceRows);
         else if (type.type == "TreeMap") dataFields(body, item, tileRows);
-        const bool hasAdvanced = std::ranges::any_of(type.properties, &ControlType::Property::advanced) ||
+        const bool hasAdvanced = std::ranges::any_of(type.properties, [](const auto& field) {
+                                     return field.advanced && !isFontProperty(field.key);
+                                 }) ||
                                  std::ranges::any_of(type.events, &ControlType::Event::advanced);
         auto* advanced = hasAdvanced ? &section(body, "Advanced", false).addContent(std::make_unique<PropertyGrid>()) : nullptr;
         for (const auto& field : type.properties) {
             const std::string_view key = field.key;
+            if (isFontProperty(key)) {
+                if (key == "fontSize") fontField(appearance, item);
+                continue;
+            }
             if (type.type == "UserControl" && key == "source") continue;
             if (type.type == "Gauge" && key == "startAngle" && control.properties["autoStart"].asBool(true)) continue;
             if (type.type == "TextEdit" && key == "text") {
@@ -2519,9 +2563,7 @@ private:
             if ((key == "yMin" || key == "yMax") && control.properties["yMode"].asInt() != 1) continue;
             if ((key == "y2Min" || key == "y2Max") && control.properties["y2Mode"].asInt() != 1) continue;
             if (type.type == "Button" && key == "color" && control.properties["appearance"].asInt() != 3) continue;
-            const bool decoration = key.starts_with("title") || key.starts_with("legend") || key == "fontSize" || key == "textColor" ||
-                                    key == "bold" || key == "italic" || key == "underline" || key == "strikeout" ||
-                                    key == "fontFile" || key == "fontFace";
+            const bool decoration = key.starts_with("title") || key.starts_with("legend") || key == "textColor";
             auto& group = field.advanced ? *advanced : axes && !decoration ? *axes : appearance;
             auto property = field;
             if (type.type == "DateEdit" && key == "day") property.maximum = controls::dateEditDayLimit(item);

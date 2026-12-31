@@ -1202,10 +1202,7 @@ const ControlCatalog& standardControls() {
             const auto apply = [](const FormItem& item, std::unique_ptr<glw::Widget> view) {
                 const auto& properties = item.control()->properties;
                 if (view) {
-                    view->setFontOverride(fontSpec({std::clamp(properties["fontSize"].asFloat(), 0., 96.),
-                        properties["bold"].asBool(), properties["italic"].asBool(), properties["underline"].asBool(),
-                        properties["strikeout"].asBool(), properties["fontFile"].asString(),
-                        std::clamp<std::int64_t>(properties["fontFace"].asInt(), 0, 65535)}));
+                    view->setFontOverride(fontSpec(controlFont(properties)));
                     if (auto color = properties["textColor"].asString(); !color.empty())
                         setControlTextColor(*view, parseChartColor(color));
                 }

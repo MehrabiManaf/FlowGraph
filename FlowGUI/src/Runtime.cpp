@@ -18,6 +18,7 @@
 #include <GLWidgets/Text/TextLayout.hpp>
 #include <GLWidgets/Widgets/RadioButton.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
+#include <GLWidgets/Widgets/TextEdit.hpp>
 #include <algorithm>
 #include <chrono>
 #include <iostream>
@@ -688,6 +689,14 @@ private:
             }
             const FormEvent handler = designProject_ ? FormEvent{} : FormEvent(fireEvent);
             view = type.createWithActions ? type.createWithActions(item, handler, actions_) : type.create(item, handler);
+            if (item.control()->type == "TextEdit") {
+                const auto name = item.control()->properties["scrollGroup"].asString();
+                if (!name.empty()) {
+                    auto& group = scrollGroups_[name];
+                    if (!group) group = std::make_shared<glw::TextEdit::ScrollGroup>();
+                    static_cast<glw::TextEdit&>(*view).setScrollGroup(group);
+                }
+            }
             if (designProject_) {
                 if (auto* chart = dynamic_cast<glw::Chart*>(view.get())) chart->setAnimated(false);
             }
@@ -826,6 +835,7 @@ private:
     std::shared_ptr<FormUpdates> updates_ = std::make_shared<FormUpdates>();
     std::shared_ptr<FormBindings> bindings_ = std::make_shared<FormBindings>();
     FormActions actions_;
+    std::map<std::string, std::shared_ptr<glw::TextEdit::ScrollGroup>> scrollGroups_;
     glw::UiRoot* shortcutRoot_ = nullptr;
     std::map<glw::Widget*, std::vector<glw::MenuItem>> contextMenus_;
     std::string notification_;

@@ -802,7 +802,7 @@ ControlType textEditType() {
             addFieldCommands(commands);
         },
         .properties = {{"text", "Initial text", ""}, {"readOnly", "Read only", false}, {"lineNumbers", "Line numbers", false},
-                       {"wrap", "Wrap text", false},
+                       {"wrap", "Wrap text", false}, {"scrollGroup", "Vertical scroll group", ""},
                        {"enabled", "Enabled", true}, {"tooltip", "Tooltip", ""}},
         .targetType = "FormTextEdit", .targetLabel = "Text Edit", .target = makeTarget<TypedControlReference<FormTextEdit>>};
 }

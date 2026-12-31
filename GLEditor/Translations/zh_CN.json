@@ -1,6 +1,9 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Text File Compare": ["Text File Compare", "文本文件比较"],
+    "Compare two text files side by side.": ["Compare two text files side by side.", "并排比较两个文本文件。"],
+    "Vertical scroll group": ["Vertical scroll group", "垂直滚动组"],
     "Item Message": ["Item Message", "项目消息"],
     "Cell Message": ["Cell Message", "单元格消息"],
     "Get Item Context": ["Get Item Context", "获取项目上下文"],

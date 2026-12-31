@@ -1,0 +1,533 @@
+{
+  "format": "flowgraph-project",
+  "version": 2,
+  "logic": {
+    "format": "flowgraph",
+    "version": 3,
+    "name": "Text File Compare",
+    "extensions": [
+      {
+        "id": "flowgraph.filesystem",
+        "version": "^1.0.0",
+        "resolved": "1.0.0",
+        "inferred": true
+      }
+    ],
+    "variables": [],
+    "graphs": [
+      {
+        "name": "Choose original",
+        "kind": "event",
+        "nodes": [
+          {"id": 1, "def": "event:Button1.Clicked", "x": 0, "y": 0, "props": {"sig": "()"}},
+          {"id": 2, "def": "form.dialog.open", "x": 300, "y": 0, "defaults": {"Title": "Select original file", "Extensions": "*"}},
+          {"id": 3, "def": "m:FormLineEdit.Set Text", "x": 700, "y": 0},
+          {"id": 4, "def": "hostvar:LineEdit1", "x": 480, "y": -120}
+        ],
+        "connections": [
+          {"from": [4, "Value"], "to": [3, "Target"]},
+          {"from": [1, "Then"], "to": [2, "In"]},
+          {"from": [2, "Selected"], "to": [3, "In"]},
+          {"from": [2, "Path"], "to": [3, "Text"]}
+        ]
+      },
+      {
+        "name": "Choose revised",
+        "kind": "event",
+        "nodes": [
+          {"id": 1, "def": "event:Button2.Clicked", "x": 0, "y": 0, "props": {"sig": "()"}},
+          {"id": 2, "def": "form.dialog.open", "x": 300, "y": 0, "defaults": {"Title": "Select revised file", "Extensions": "*"}},
+          {"id": 3, "def": "m:FormLineEdit.Set Text", "x": 700, "y": 0},
+          {"id": 4, "def": "hostvar:LineEdit2", "x": 480, "y": -120}
+        ],
+        "connections": [
+          {"from": [4, "Value"], "to": [3, "Target"]},
+          {"from": [1, "Then"], "to": [2, "In"]},
+          {"from": [2, "Selected"], "to": [3, "In"]},
+          {"from": [2, "Path"], "to": [3, "Text"]}
+        ]
+      },
+      {
+        "name": "Compare",
+        "kind": "event",
+        "nodes": [
+          {"id": 1, "def": "event:Button3.Clicked", "x": 0, "y": 0, "props": {"sig": "()"}},
+          {"id": 2, "def": "m:FormStatusBar.Show Message", "x": 380, "y": 0, "defaults": {"Text": "Reading files..."}},
+          {"id": 3, "def": "hostvar:StatusBar1", "x": 160, "y": 110},
+          {"id": 10, "def": "hostvar:LineEdit1", "x": 380, "y": 240},
+          {"id": 11, "def": "m:FormLineEdit.Get Text", "x": 610, "y": 200},
+          {"id": 12, "def": "func.call", "x": 840, "y": 0, "props": {"function": "ReadTextFile"}},
+          {"id": 17, "def": "hostvar:Filter", "x": 380, "y": 420},
+          {"id": 18, "def": "m:FormLineEdit.Get Text", "x": 610, "y": 410},
+          {"id": 13, "def": "flow.branch", "x": 1180, "y": 0},
+          {"id": 14, "def": "m:FormStatusBar.Show Message", "x": 1480, "y": -310},
+          {"id": 15, "def": "hostvar:StatusBar1", "x": 1260, "y": -200},
+          {"id": 20, "def": "hostvar:LineEdit2", "x": 1280, "y": 240},
+          {"id": 21, "def": "m:FormLineEdit.Get Text", "x": 1510, "y": 200},
+          {"id": 22, "def": "func.call", "x": 1740, "y": 0, "props": {"function": "ReadTextFile"}},
+          {"id": 27, "def": "hostvar:Filter", "x": 1280, "y": 420},
+          {"id": 28, "def": "m:FormLineEdit.Get Text", "x": 1510, "y": 410},
+          {"id": 23, "def": "flow.branch", "x": 2080, "y": 0},
+          {"id": 24, "def": "m:FormStatusBar.Show Message", "x": 2380, "y": -310},
+          {"id": 25, "def": "hostvar:StatusBar1", "x": 2160, "y": -200},
+          {"id": 30, "def": "m:FormTextEdit.Clear", "x": 2420, "y": 0},
+          {"id": 31, "def": "hostvar:TextEdit1", "x": 2250, "y": -130},
+          {"id": 32, "def": "m:FormTextEdit.Clear", "x": 2780, "y": 0},
+          {"id": 33, "def": "hostvar:TextEdit2", "x": 2610, "y": -130},
+          {"id": 34, "def": "string.diff", "x": 3230, "y": 0, "defaults": {"Inline": true}},
+          {"id": 35, "def": "hostvar:IgnoreCase", "x": 2710, "y": 280},
+          {"id": 36, "def": "m:FormCheckBox.Is Checked", "x": 2950, "y": 280},
+          {"id": 37, "def": "hostvar:TrimLines", "x": 2710, "y": 470},
+          {"id": 38, "def": "m:FormCheckBox.Is Checked", "x": 2950, "y": 470},
+          {"id": 39, "def": "flow.sequence", "x": 3710, "y": 110},
+          {"id": 40, "def": "func.call", "x": 4730, "y": 170, "props": {"function": "WriteBlock"}},
+          {"id": 41, "def": "hostvar:TextEdit1", "x": 4450, "y": 90},
+          {"id": 42, "def": "fn:Graphics.Make Color", "x": 4060, "y": 470, "defaults": {"Red": 225, "Green": 61, "Blue": 83, "Alpha": 46}},
+          {"id": 43, "def": "fn:UI.Text Style", "x": 4340, "y": 470},
+          {"id": 44, "def": "fn:Graphics.Make Color", "x": 4060, "y": 710, "defaults": {"Red": 225, "Green": 61, "Blue": 83, "Alpha": 136}},
+          {"id": 45, "def": "fn:UI.Text Style", "x": 4340, "y": 710},
+          {"id": 50, "def": "func.call", "x": 4730, "y": 930, "props": {"function": "WriteBlock"}},
+          {"id": 51, "def": "hostvar:TextEdit2", "x": 4450, "y": 850},
+          {"id": 52, "def": "fn:Graphics.Make Color", "x": 4060, "y": 1230, "defaults": {"Red": 21, "Green": 181, "Blue": 104, "Alpha": 46}},
+          {"id": 53, "def": "fn:UI.Text Style", "x": 4340, "y": 1230},
+          {"id": 54, "def": "fn:Graphics.Make Color", "x": 4060, "y": 1470, "defaults": {"Red": 21, "Green": 181, "Blue": 104, "Alpha": 136}},
+          {"id": 55, "def": "fn:UI.Text Style", "x": 4340, "y": 1470},
+          {"id": 60, "def": "m:FormTextEdit.Set Selection", "x": 3790, "y": -360},
+          {"id": 61, "def": "hostvar:TextEdit1", "x": 3620, "y": -490},
+          {"id": 62, "def": "m:FormTextEdit.Set Selection", "x": 4190, "y": -360},
+          {"id": 63, "def": "hostvar:TextEdit2", "x": 4020, "y": -490},
+          {"id": 64, "def": "string.format", "x": 4450, "y": -150, "inputs": [{"name": "Count", "type": "int"}], "defaults": {"Format": "Changed rows: {Count}    |    Original on the left, revised on the right."}},
+          {"id": 65, "def": "m:FormStatusBar.Show Message", "x": 5020, "y": -360},
+          {"id": 66, "def": "hostvar:StatusBar1", "x": 4800, "y": -250}
+        ],
+        "connections": [
+          {"from": [3, "Value"], "to": [2, "Target"]},
+          {"from": [1, "Then"], "to": [2, "In"]},
+          {"from": [10, "Value"], "to": [11, "Target"]},
+          {"from": [11, "Result"], "to": [12, "Path"]},
+          {"from": [17, "Value"], "to": [18, "Target"]},
+          {"from": [18, "Result"], "to": [12, "Filter"]},
+          {"from": [12, "Then"], "to": [13, "In"]},
+          {"from": [12, "Success"], "to": [13, "Condition"]},
+          {"from": [15, "Value"], "to": [14, "Target"]},
+          {"from": [13, "False"], "to": [14, "In"]},
+          {"from": [12, "Error"], "to": [14, "Text"]},
+          {"from": [20, "Value"], "to": [21, "Target"]},
+          {"from": [21, "Result"], "to": [22, "Path"]},
+          {"from": [27, "Value"], "to": [28, "Target"]},
+          {"from": [28, "Result"], "to": [22, "Filter"]},
+          {"from": [22, "Then"], "to": [23, "In"]},
+          {"from": [22, "Success"], "to": [23, "Condition"]},
+          {"from": [25, "Value"], "to": [24, "Target"]},
+          {"from": [23, "False"], "to": [24, "In"]},
+          {"from": [22, "Error"], "to": [24, "Text"]},
+          {"from": [2, "Then"], "to": [12, "In"]},
+          {"from": [13, "True"], "to": [22, "In"]},
+          {"from": [31, "Value"], "to": [30, "Target"]},
+          {"from": [33, "Value"], "to": [32, "Target"]},
+          {"from": [23, "True"], "to": [30, "In"]},
+          {"from": [30, "Then"], "to": [32, "In"]},
+          {"from": [32, "Then"], "to": [34, "In"]},
+          {"from": [12, "Lines"], "to": [34, "Left"]},
+          {"from": [22, "Lines"], "to": [34, "Right"]},
+          {"from": [35, "Value"], "to": [36, "Target"]},
+          {"from": [36, "Result"], "to": [34, "Ignore Case"]},
+          {"from": [37, "Value"], "to": [38, "Target"]},
+          {"from": [38, "Result"], "to": [34, "Trim Lines"]},
+          {"from": [34, "Loop Body"], "to": [39, "In"]},
+          {"from": [39, "Then 0"], "to": [40, "In"]},
+          {"from": [41, "Value"], "to": [40, "Editor"]},
+          {"from": [34, "Left Text"], "to": [40, "Text"]},
+          {"from": [34, "Row"], "to": [40, "Row"]},
+          {"from": [34, "First Block"], "to": [40, "First"]},
+          {"from": [34, "Changed"], "to": [40, "Changed"]},
+          {"from": [34, "Row Changed"], "to": [40, "Modified"]},
+          {"from": [42, "Color"], "to": [43, "Background"]},
+          {"from": [43, "Style"], "to": [40, "Tint"]},
+          {"from": [44, "Color"], "to": [45, "Background"]},
+          {"from": [45, "Style"], "to": [40, "Accent"]},
+          {"from": [39, "Then 1"], "to": [50, "In"]},
+          {"from": [51, "Value"], "to": [50, "Editor"]},
+          {"from": [34, "Right Text"], "to": [50, "Text"]},
+          {"from": [34, "Row"], "to": [50, "Row"]},
+          {"from": [34, "First Block"], "to": [50, "First"]},
+          {"from": [34, "Changed"], "to": [50, "Changed"]},
+          {"from": [34, "Row Changed"], "to": [50, "Modified"]},
+          {"from": [52, "Color"], "to": [53, "Background"]},
+          {"from": [53, "Style"], "to": [50, "Tint"]},
+          {"from": [54, "Color"], "to": [55, "Background"]},
+          {"from": [55, "Style"], "to": [50, "Accent"]},
+          {"from": [61, "Value"], "to": [60, "Target"]},
+          {"from": [63, "Value"], "to": [62, "Target"]},
+          {"from": [34, "Completed"], "to": [60, "In"]},
+          {"from": [60, "Then"], "to": [62, "In"]},
+          {"from": [62, "Then"], "to": [65, "In"]},
+          {"from": [34, "Changes"], "to": [64, "Count"]},
+          {"from": [66, "Value"], "to": [65, "Target"]},
+          {"from": [64, "Result"], "to": [65, "Text"]}
+        ]
+      },
+      {
+        "name": "ReadTextFile",
+        "kind": "function",
+        "inputs": [
+          {
+            "name": "Path",
+            "type": "string"
+          },
+          {
+            "name": "Filter",
+            "type": "string"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "Success",
+            "type": "bool"
+          },
+          {
+            "name": "Lines",
+            "type": "array<string>"
+          },
+          {
+            "name": "Error",
+            "type": "string"
+          }
+        ],
+        "locals": [
+          {
+            "name": "Selected",
+            "type": "array<string>"
+          }
+        ],
+        "nodes": [
+          {"id": 1, "def": "func.entry", "x": 0, "y": 0},
+          {"id": 2, "def": "filesystem.open", "x": 300, "y": 0},
+          {"id": 3, "def": "m:File.Is At End", "x": 570, "y": 270},
+          {"id": 4, "def": "logic.not", "x": 870, "y": 270},
+          {"id": 5, "def": "flow.while", "x": 1100, "y": 0},
+          {"id": 6, "def": "filesystem.file.readline", "x": 1410, "y": 90},
+          {"id": 9, "def": "fn:String.Contains", "x": 1830, "y": 435},
+          {"id": 10, "def": "flow.branch", "x": 2160, "y": 90},
+          {"id": 12, "def": "var.get", "x": 2500, "y": 0, "props": {"name": "Selected", "scope": "local"}},
+          {"id": 13, "def": "array.add", "x": 2800, "y": 90},
+          {"id": 14, "def": "filesystem.file.close", "x": 1420, "y": -300},
+          {"id": 15, "def": "var.get", "x": 1750, "y": -450, "props": {"name": "Selected", "scope": "local"}},
+          {"id": 16, "def": "func.return", "x": 2050, "y": -300, "defaults": {"Success": true}},
+          {"id": 17, "def": "func.return", "x": 650, "y": -300},
+          {"id": 18, "def": "func.return", "x": 1760, "y": -720},
+          {"id": 19, "def": "filesystem.file.close", "x": 1720, "y": 760},
+          {"id": 20, "def": "func.return", "x": 2110, "y": 760}
+        ],
+        "connections": [
+          {"from": [1, "Then"], "to": [2, "In"]},
+          {"from": [2, "Then"], "to": [5, "In"]},
+          {"from": [1, "Path"], "to": [2, "Path"]},
+          {"from": [2, "File"], "to": [3, "Target"]},
+          {"from": [3, "At End"], "to": [4, "Value"]},
+          {"from": [4, "Result"], "to": [5, "Condition"]},
+          {"from": [5, "Loop Body"], "to": [6, "In"]},
+          {"from": [2, "File"], "to": [6, "Target"]},
+          {"from": [6, "Then"], "to": [10, "In"]},
+          {"from": [6, "Line"], "to": [9, "String"]},
+          {"from": [1, "Filter"], "to": [9, "Substring"]},
+          {"from": [9, "Result"], "to": [10, "Condition"]},
+          {"from": [10, "True"], "to": [13, "In"]},
+          {"from": [6, "Line"], "to": [13, "Item"]},
+          {"from": [12, "Value"], "to": [13, "Array"]},
+          {"from": [5, "Completed"], "to": [14, "In"]},
+          {"from": [2, "File"], "to": [14, "Target"]},
+          {"from": [14, "Then"], "to": [16, "In"]},
+          {"from": [15, "Value"], "to": [16, "Lines"]},
+          {"from": [2, "Failed"], "to": [17, "In"]},
+          {"from": [2, "Error"], "to": [17, "Error"]},
+          {"from": [14, "Failed"], "to": [18, "In"]},
+          {"from": [14, "Error"], "to": [18, "Error"]},
+          {"from": [6, "Failed"], "to": [19, "In"]},
+          {"from": [2, "File"], "to": [19, "Target"]},
+          {"from": [19, "Then"], "to": [20, "In"]},
+          {"from": [6, "Error"], "to": [20, "Error"]}
+        ]
+      },
+      {
+        "name": "WriteBlock",
+        "kind": "function",
+        "inputs": [
+          {
+            "name": "Editor",
+            "type": "FormTextEdit"
+          },
+          {
+            "name": "Text",
+            "type": "string"
+          },
+          {
+            "name": "Row",
+            "type": "int"
+          },
+          {
+            "name": "First",
+            "type": "bool"
+          },
+          {
+            "name": "Changed",
+            "type": "bool"
+          },
+          {
+            "name": "Modified",
+            "type": "bool"
+          },
+          {
+            "name": "Tint",
+            "type": "TextBlockStyle"
+          },
+          {
+            "name": "Accent",
+            "type": "TextBlockStyle"
+          }
+        ],
+        "nodes": [
+          {"id": 1, "def": "func.entry", "x": 0, "y": 0},
+          {"id": 2, "def": "cmp.gt", "x": 340, "y": -200},
+          {"id": 3, "def": "logic.and", "x": 550, "y": -105},
+          {"id": 5, "def": "fn:String.Concat", "x": 1040, "y": -20},
+          {"id": 6, "def": "fn:UI.Text Style", "x": 350, "y": 550},
+          {"id": 7, "def": "flow.select", "x": 700, "y": 380},
+          {"id": 8, "def": "flow.select", "x": 1040, "y": 280},
+          {"id": 9, "def": "m:FormTextEdit.Append Text Block", "x": 1410, "y": 80},
+          {"id": 10, "def": "func.return", "x": 1780, "y": 80}
+        ],
+        "connections": [
+          {"from": [1, "Row"], "to": [2, "A"]},
+          {"from": [1, "First"], "to": [3, "A"]},
+          {"from": [2, "Result"], "to": [3, "B"]},
+          {"from": [3, "Result"], "to": [5, "New Line"]},
+          {"from": [1, "Text"], "to": [5, "B"]},
+          {"from": [1, "Modified"], "to": [7, "Condition"]},
+          {"from": [1, "Tint"], "to": [7, "A"]},
+          {"from": [6, "Style"], "to": [7, "B"]},
+          {"from": [1, "Changed"], "to": [8, "Condition"]},
+          {"from": [1, "Accent"], "to": [8, "A"]},
+          {"from": [7, "Result"], "to": [8, "B"]},
+          {"from": [1, "Then"], "to": [9, "In"]},
+          {"from": [1, "Editor"], "to": [9, "Target"]},
+          {"from": [5, "Result"], "to": [9, "Text"]},
+          {"from": [8, "Result"], "to": [9, "Style"]},
+          {"from": [9, "Then"], "to": [10, "In"]}
+        ]
+      }
+    ]
+  },
+  "startup": "F1",
+  "nextId": 2,
+  "forms": [
+    {
+      "format": "flowgraph-form",
+      "version": 3,
+      "style": "plastic",
+      "layout": {
+        "kind": "vertical",
+        "margins": {
+          "start": 5,
+          "top": 5,
+          "end": 5,
+          "bottom": 5
+        },
+        "items": [
+          {
+            "id": "Splitter1",
+            "title": "Splitter1",
+            "layout": {
+              "kind": "splitter",
+              "vertical": false,
+              "margins": {
+                "start": 5,
+                "top": 5,
+                "end": 5,
+                "bottom": 5
+              },
+              "items": [
+                {
+                  "id": "Splitter1_Pane1",
+                  "title": "Pane 1",
+                  "layout": {
+                    "kind": "vertical",
+                    "margins": {
+                      "start": 5,
+                      "top": 5,
+                      "end": 5,
+                      "bottom": 5
+                    },
+                    "items": [
+                      {
+                        "id": "Paths0",
+                        "title": "Paths",
+                        "placement": {
+                          "height": "fixed"
+                        },
+                        "layout": {
+                          "kind": "horizontal",
+                          "items": [
+                            {
+                              "id": "Label3",
+                              "title": "Original",
+                              "type": "Label"
+                            },
+                            {
+                              "id": "LineEdit1",
+                              "title": "LineEdit1",
+                              "name": "Original path",
+                              "placement": {
+                                "width": "expanding",
+                                "minWidth": 100,
+                                "stretch": 1
+                              },
+                              "type": "LineEdit"
+                            },
+                            {
+                              "id": "Button1",
+                              "title": "Browse",
+                              "type": "Button",
+                              "name": "Browse original"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "TextEdit1",
+                        "title": "TextEdit1",
+                        "type": "TextEdit",
+                        "properties": {
+                          "lineNumbers": false,
+                          "readOnly": true,
+                          "wrap": false,
+                          "scrollGroup": "Comparison"
+                        },
+                        "name": "Original lines"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "Splitter1_Pane2",
+                  "title": "Pane 2",
+                  "layout": {
+                    "kind": "vertical",
+                    "margins": {
+                      "start": 5,
+                      "top": 5,
+                      "end": 5,
+                      "bottom": 5
+                    },
+                    "items": [
+                      {
+                        "id": "Paths1",
+                        "title": "Paths",
+                        "placement": {
+                          "height": "fixed"
+                        },
+                        "layout": {
+                          "kind": "horizontal",
+                          "items": [
+                            {
+                              "id": "Label4",
+                              "title": "Revised",
+                              "type": "Label"
+                            },
+                            {
+                              "id": "LineEdit2",
+                              "title": "LineEdit2",
+                              "name": "Revised path",
+                              "placement": {
+                                "width": "expanding",
+                                "minWidth": 100,
+                                "stretch": 1
+                              },
+                              "type": "LineEdit"
+                            },
+                            {
+                              "id": "Button2",
+                              "title": "Browse",
+                              "type": "Button",
+                              "name": "Browse revised"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "TextEdit2",
+                        "title": "TextEdit2",
+                        "type": "TextEdit",
+                        "properties": {
+                          "readOnly": true,
+                          "lineNumbers": false,
+                          "wrap": false,
+                          "scrollGroup": "Comparison"
+                        },
+                        "name": "Revised lines"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "Horizontal1",
+            "title": "Horizontal1",
+            "placement": {
+              "height": "fixed"
+            },
+            "layout": {
+              "kind": "horizontal",
+              "margins": {
+                "start": 5,
+                "top": 5,
+                "end": 5,
+                "bottom": 5
+              },
+              "items": [
+                {
+                  "id": "Filter",
+                  "type": "LineEdit",
+                  "title": "Filter",
+                  "name": "Filter",
+                  "placement": {
+                    "width": "expanding",
+                    "stretch": 1,
+                    "minWidth": 120
+                  },
+                  "properties": {
+                    "placeholder": "Keep lines containing... (all if empty)"
+                  }
+                },
+                {
+                  "id": "IgnoreCase",
+                  "title": "Ignore case",
+                  "type": "CheckBox"
+                },
+                {
+                  "id": "TrimLines",
+                  "title": "Trim lines",
+                  "type": "CheckBox"
+                },
+                {
+                  "id": "Button3",
+                  "title": "Compare",
+                  "type": "Button"
+                }
+              ]
+            }
+          },
+          {
+            "id": "StatusBar1",
+            "title": "Choose two UTF-8 files and optionally filter the lines before comparing.",
+            "type": "StatusBar"
+          }
+        ]
+      },
+      "name": "MainWindow",
+      "id": "F1"
+    }
+  ]
+}

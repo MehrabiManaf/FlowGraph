@@ -1,6 +1,9 @@
 {
   "language": "es",
   "texts": {
+    "Text File Compare": ["Text File Compare", "Comparar archivos de texto"],
+    "Compare two text files side by side.": ["Compare two text files side by side.", "Compara dos archivos de texto en paralelo."],
+    "Vertical scroll group": ["Vertical scroll group", "Grupo de desplazamiento vertical"],
     "Item Message": ["Item Message", "Mensaje de elemento"],
     "Cell Message": ["Cell Message", "Mensaje de celda"],
     "Get Item Context": ["Get Item Context", "Obtener contexto del elemento"],
