@@ -1,0 +1,180 @@
+{
+  "format": "flowgraph-project",
+  "version": 2,
+  "logic": {
+    "format": "flowgraph",
+    "version": 1,
+    "name": "Download Queue",
+    "variables": [],
+    "graphs": [
+      {
+        "name": "Download queue",
+        "kind": "event",
+        "nodes": [
+          {"id": 1, "def": "event:Form.Opened", "x": 0, "y": 0},
+          {"id": 2, "def": "event:Reset.Clicked", "x": 0, "y": 165},
+          {"id": 3, "def": "m:FormListView.Clear", "x": 360, "y": 0},
+          {"id": 4, "def": "hostvar:Queue", "x": 70, "y": 315},
+          {"id": 10, "def": "m:FormListView.Add Item", "x": 730, "y": 0, "defaults": {"Key": "map", "Text": "City map.pdf", "Form": "form:F2"}},
+          {"id": 11, "def": "hostvar:Queue", "x": 730, "y": 310},
+          {"id": 12, "def": "m:FormListView.Add Item", "x": 1220, "y": 0, "defaults": {"Key": "icons", "Text": "Icons.zip", "Form": "form:F2"}},
+          {"id": 13, "def": "hostvar:Queue", "x": 1220, "y": 310},
+          {"id": 14, "def": "m:FormListView.Add Item", "x": 1710, "y": 0, "defaults": {"Key": "notes", "Text": "Release notes.txt", "Form": "form:F2"}},
+          {"id": 15, "def": "hostvar:Queue", "x": 1710, "y": 310},
+          {"id": 30, "def": "event:Queue.Item Message", "x": 0, "y": 610},
+          {"id": 31, "def": "cmp.eq", "x": 385, "y": 810, "defaults": {"B": "Remove"}},
+          {"id": 32, "def": "flow.branch", "x": 720, "y": 610},
+          {"id": 33, "def": "hostvar:Queue", "x": 765, "y": 940},
+          {"id": 34, "def": "m:FormListView.Remove Item", "x": 1100, "y": 610}
+        ],
+        "connections": [
+          {"from": [1, "Then"], "to": [3, "In"]},
+          {"from": [2, "Then"], "to": [3, "In"]},
+          {"from": [4, "Value"], "to": [3, "Target"]},
+          {"from": [3, "Then"], "to": [10, "In"]},
+          {"from": [11, "Value"], "to": [10, "Target"]},
+          {"from": [10, "Then"], "to": [12, "In"]},
+          {"from": [13, "Value"], "to": [12, "Target"]},
+          {"from": [12, "Then"], "to": [14, "In"]},
+          {"from": [15, "Value"], "to": [14, "Target"]},
+          {"from": [30, "Message"], "to": [31, "A"]},
+          {"from": [30, "Then"], "to": [32, "In"]},
+          {"from": [31, "Result"], "to": [32, "Condition"]},
+          {"from": [32, "True"], "to": [34, "In"]},
+          {"from": [33, "Value"], "to": [34, "Target"]},
+          {"from": [30, "Key"], "to": [34, "Key"]}
+        ]
+      },
+      {
+        "name": "Transfer card",
+        "kind": "event",
+        "nodes": [
+          {"id": 1, "def": "event:F2/Form.Opened", "x": 0, "y": 0},
+          {"id": 2, "def": "form.item-context", "x": 0, "y": 190},
+          {"id": 3, "def": "hostvar:F2/Caption", "x": 250, "y": -155},
+          {"id": 4, "def": "m:FormLabel.Set Text", "x": 405, "y": 0},
+          {"id": 5, "def": "cmp.eq", "x": 420, "y": 290, "defaults": {"B": "Finished"}},
+          {"id": 6, "def": "flow.branch", "x": 800, "y": 0},
+          {"id": 7, "def": "m:FormProgressBar.Set Value", "x": 1300, "y": 0, "defaults": {"Value": 100}},
+          {"id": 8, "def": "hostvar:F2/Meter", "x": 1100, "y": -155},
+          {"id": 9, "def": "event:F2/Finish.Clicked", "x": 0, "y": 620},
+          {"id": 10, "def": "form.set-item-state", "x": 440, "y": 620, "defaults": {"State": "Finished"}},
+          {"id": 11, "def": "event:F2/Remove.Clicked", "x": 0, "y": 910},
+          {"id": 12, "def": "form.send-to-parent", "x": 440, "y": 910, "defaults": {"Message": "Remove"}}
+        ],
+        "connections": [
+          {"from": [1, "Then"], "to": [4, "In"]},
+          {"from": [2, "Text"], "to": [4, "Text"]},
+          {"from": [3, "Value"], "to": [4, "Target"]},
+          {"from": [2, "State"], "to": [5, "A"]},
+          {"from": [4, "Then"], "to": [6, "In"]},
+          {"from": [5, "Result"], "to": [6, "Condition"]},
+          {"from": [6, "True"], "to": [7, "In"]},
+          {"from": [8, "Value"], "to": [7, "Target"]},
+          {"from": [9, "Then"], "to": [10, "In"]},
+          {"from": [10, "Then"], "to": [7, "In"]},
+          {"from": [11, "Then"], "to": [12, "In"]}
+        ]
+      }
+    ]
+  },
+  "startup": "F1",
+  "nextId": 3,
+  "forms": [
+    {
+      "format": "flowgraph-form",
+      "version": 3,
+      "id": "F1",
+      "name": "Download queue",
+      "layout": {
+        "kind": "vertical",
+        "spacing": 8,
+        "margins": {
+          "start": 16,
+          "top": 16,
+          "end": 16,
+          "bottom": 16
+        },
+        "items": [
+          {
+            "id": "Heading",
+            "type": "Label",
+            "title": "Download queue",
+            "properties": {
+              "fontSize": 24,
+              "bold": true
+            }
+          },
+          {
+            "id": "Hint",
+            "type": "Label",
+            "title": "Simulated transfers. Edit Transfer card in Designer to change every row."
+          },
+          {
+            "id": "Queue",
+            "type": "ListView",
+            "title": "Files",
+            "placement": {
+              "stretch": 1
+            }
+          },
+          {
+            "id": "Reset",
+            "type": "Button",
+            "title": "Reset queue"
+          }
+        ]
+      }
+    },
+    {
+      "format": "flowgraph-form",
+      "version": 3,
+      "id": "F2",
+      "name": "Transfer card",
+      "layout": {
+        "kind": "horizontal",
+        "spacing": 8,
+        "margins": {
+          "start": 5,
+          "top": 5,
+          "end": 5,
+          "bottom": 5
+        },
+        "items": [
+          {
+            "id": "Caption",
+            "type": "Label",
+            "title": "File name",
+            "placement": {
+              "stretch": 1
+            }
+          },
+          {
+            "id": "Meter",
+            "type": "ProgressBar",
+            "title": "Progress",
+            "properties": {
+              "value": 35
+            },
+            "placement": {
+              "stretch": 1
+            }
+          },
+          {
+            "id": "Finish",
+            "type": "Button",
+            "title": "Finish",
+            "properties": {
+              "appearance": 1
+            }
+          },
+          {
+            "id": "Remove",
+            "type": "Button",
+            "title": "Remove"
+          }
+        ]
+      }
+    }
+  ]
+}

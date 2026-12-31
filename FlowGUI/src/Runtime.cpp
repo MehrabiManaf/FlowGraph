@@ -3,6 +3,7 @@
 #include "FormWindows.hpp"
 #include "EmbeddedEvents.hpp"
 #include "ControlSupport.hpp"
+#include "ItemRow.hpp"
 #include <mutex>
 #include <GLWidgets/Charts/Chart.hpp>
 #include <ranges>
@@ -353,7 +354,7 @@ public:
              const FormItem* titleMenu, std::function<void(int)> onExit, glw::Application* app = nullptr,
              Ancestors parents = {}, bool embedded = false, std::function<void(std::string)> send = {},
              std::shared_ptr<const FormProject> project = {}, const std::string& id = {}, std::shared_ptr<ProjectRun> run = {},
-             std::shared_ptr<FormWindows> session = {})
+             std::shared_ptr<FormWindows> session = {}, const controls::Item& itemContext = {})
         : run_(run ? run : std::make_shared<ProjectRun>(*project, path, plugins, std::move(session))), id_(id),
           post_(post), app_(app), path_(path), plugins_(plugins), ancestors_(ancestry(std::move(parents), path, id)),
           project_(std::move(project)), executor_(run_->executor) {
@@ -363,6 +364,8 @@ public:
             if (auto executor = worker.lock()) updates->enqueue(std::move(action), post, alive, executor, backlog);
         };
         bindings_->formId = id;
+        bindings_->project = project_;
+        bindings_->item = itemContext;
         bindings_->otherControl = [run = run_.get()](const auto& key) { return run->lookup(key); };
         if (send) bindings_->sendToParent = [send, dispatch](std::string text) {
             dispatch([send, text = std::move(text)] { send(text); });
@@ -471,7 +474,8 @@ public:
             run_->primary = bindings_;
             executor_->inspect([this](fg::Executor& ex) { ex.instance().setUserData(bindings_.get()); });
         }
-        {
+        // Never let a control lookup from elsewhere pick an arbitrary recycled row.
+        if (!itemContext) {
             std::lock_guard lock(run_->mutex);
             run_->live.push_back(bindings_);
         }
@@ -686,6 +690,26 @@ private:
             view = type.createWithActions ? type.createWithActions(item, handler, actions_) : type.create(item, handler);
             if (designProject_) {
                 if (auto* chart = dynamic_cast<glw::Chart*>(view.get())) chart->setAnimated(false);
+            }
+            if (auto* host = dynamic_cast<controls::ItemHost*>(view.get()); host && !designProject_) {
+                host->createItemForm = [this, fireEvent](const controls::Item& entry, bool measureOnly) -> std::unique_ptr<glw::Widget> {
+                    const auto nestedId = entry->source.substr(5);
+                    auto send = [weak = std::weak_ptr(entry), fireEvent](std::string message) {
+                        if (auto item = weak.lock()) {
+                            if (item->column.empty()) fireEvent("Item Message", {item->key, std::move(message)});
+                            else fireEvent("Cell Message", {item->row.load(), item->column, std::move(message)});
+                        }
+                    };
+                    try {
+                        if (measureOnly) return formThumbnail(*project_, nestedId, &run_->pluginForms);
+                        return std::make_unique<FormView>(project_->resolve(entry->source), path_, plugins_, post_, nullptr,
+                            std::function<void(int)>{}, app_, ancestors_, true, std::move(send), project_, nestedId,
+                            run_, nullptr, entry);
+                    } catch (const std::exception& e) {
+                        // A dynamically chosen template may lead back to an ancestor.
+                        return std::make_unique<glw::Label>(glw::LocalizedText(e.what()));
+                    }
+                };
             }
             if (!designProject_ && item.control()->type == "UserControl") {
                 auto& slot = static_cast<controls::ComponentView&>(*view);

@@ -31,7 +31,19 @@ Open [Reading List](../FlowGUI/examples/ReadingList.flowui) in FlowStudio and ru
 4. Handle **Rows → Button Clicked**. Its Key identifies the button even when nested inside a runtime layout. Use distinct keys for independent actions.
 5. Call **Remove Control** on the saved row to remove its entire subtree. **Clear Dynamic Children** keeps all Designer children. **Is Valid** tests a previously created reference after removal or form close. Access through an expired reference reports a script error.
 
-Runtime children belong to the live form instance. Closing the form discards them. The host must be a named stack. Grids, dock containers and virtualized list, tree and table cells are outside this first implementation.
+Runtime children belong to the live form instance. Closing the form discards them. The host must be a named stack. Grids and dock containers cannot host these dynamic children. A List View has its own item model, described below.
+
+### Forms in lists, trees and tables
+
+Open [Download Queue](../FlowGUI/examples/DownloadQueue.flowui) in FlowStudio. The **Transfer card** form defines the layout and logic of each simulated download. Edit the card in Designer to change all three rows. No network connection is required.
+
+1. Create another form in the same project. Give its root layout the desired margins and its controls suitable size policies.
+2. On **Add Item** (List View), **Add Node** (Tree View) or **Set Cell** (Table View), expand **Advanced** and select the form from **Form**. Leave the selection on **Text** for a plain item.
+3. Handle the child form's **Opened** event. **Get Item Context** gives you the original **Text**, the list or tree **Key**, or the zero-based model **Row** and column key **Column** of a table cell. Each card uses its own controls and shares the project's variables and debugger.
+4. Use **Send to Parent** from a child event to report a string. Lists and trees receive **Item Message** with Key and Message. Tables receive **Cell Message** with Row, Column and Message.
+5. A visible card can be released and rebuilt after scrolling, filtering or sorting. Save persistent data with **Set Item State** and read **State** from **Get Item Context** on each **Opened** event. The state starts as an empty string. Keep more complex records in application variables indexed by a stable item identifier. Widget references are valid only while that card is mounted.
+
+Replacing the item or cell starts a fresh instance. **Set Items**, **Set Rows** and **Clear** discard existing card state. Removing a tree branch also removes the state for its descendants. Form cells handle interaction through their own controls. Plain table cells continue to support inline editing.
 
 ### Editing text in Logic
 
@@ -71,9 +83,7 @@ Open [Inline Text](../FlowGUI/examples/InlineText.flowui) and resize the window.
 
 ## Remaining work on dynamic controls and views
 
-Build on FlowGUI's typed targets and GLWidgets' existing list, tree and table delegates. Keep logical control state in the model, keyed by stable item identity and column where applicable. The view owns and recycles the visible widgets. Dispatch UI changes through the form and check the binding before delivering queued events.
-
-Support both direct construction in Logic and reusable Designer templates. Start with a download list containing an image, title, progress bar and pause/remove buttons. Bind a typed record to each item. Prefer direct property bindings for ordinary fields and expose an item-bound event for custom behavior. Verify off-screen updates, scrolling, sorting, filtering, item removal, focus and editing with large models.
+Evaluate typed data bindings and automatic restoration of editable fields across mounts. A future direct-control API should use the same item lifetime and event routing as the project form templates.
 
 ## Text in FlowGUI
 

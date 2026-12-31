@@ -156,8 +156,14 @@ struct FormTimer {
     static bool validInterval(double milliseconds);
 };
 struct FormInstance;
-namespace controls { struct ControlBinding; }
+struct FormProject;
+namespace controls { struct ControlBinding; struct ItemContext; }
+inline bool itemFormNode(std::string_view id) {
+    return id == "m:FormListView.Add Item" || id == "m:FormTreeView.Add Node" || id == "m:FormTableView.Set Cell";
+}
 struct FormBindings {
+    std::shared_ptr<const FormProject> project;
+    std::weak_ptr<controls::ItemContext> item;
     // Owned by the UI thread, even when the VM retains references after close.
     std::vector<std::shared_ptr<controls::ControlBinding>> roots;
     void invalidateControls();

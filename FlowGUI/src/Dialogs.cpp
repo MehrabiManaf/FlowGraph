@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlSupport.hpp"
+#include "ItemRow.hpp"
 #include "FormWindows.hpp"
 
 #include <chrono>
@@ -146,6 +147,37 @@ void registerDialogs(fg::Registry& reg) {
         };
         reg.addNode(std::move(linked));
     }
+    fg::NodeDef context;
+    context.id = "form.item-context";
+    context.title = "Get Item Context";
+    context.category = "UI";
+    context.pure = true;
+    context.style = fg::NodeStyle::Pure;
+    context.doc = "Read this item's text and saved state. Lists and trees supply Key, tables supply Row and Column.";
+    context.pins = {fg::dataOut("Key", "string"), fg::dataOut("Text", "string"), fg::dataOut("Row", "int"),
+                    fg::dataOut("Column", "string"), fg::dataOut("State", "string")};
+    context.run = [](fg::NodeCtx& c) {
+        auto* owner = static_cast<FormBindings*>(c.instance().userData());
+        auto item = owner ? owner->item.lock() : Item{};
+        c.out(0, item ? item->key : std::string{});
+        c.out(1, item ? item->text : std::string{});
+        c.out(2, item ? item->row.load() : std::int64_t(-1));
+        c.out(3, item ? item->column : std::string{});
+        c.out(4, item ? item->state : std::string{});
+    };
+    reg.addNode(std::move(context));
+    fg::NodeDef state;
+    state.id = "form.set-item-state";
+    state.title = "Set Item State";
+    state.category = "UI";
+    state.doc = "Keep a string with this item while its form is off screen. Read it in Form Opened using Get Item Context.";
+    state.pins = {fg::execIn(), fg::execOut(), fg::dataIn("State", "string")};
+    state.run = [](fg::NodeCtx& c) {
+        auto* owner = static_cast<FormBindings*>(c.instance().userData());
+        if (auto item = owner ? owner->item.lock() : Item{}) item->state = c.inString(0);
+        c.next(0);
+    };
+    reg.addNode(std::move(state));
     fg::NodeDef send;
     send.id = "form.send-to-parent";
     send.title = "Send to Parent";

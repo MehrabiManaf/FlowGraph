@@ -1,6 +1,10 @@
 {
   "language": "ko",
   "texts": {
+    "Item Message": ["Item Message", "항목 메시지"],
+    "Cell Message": ["Cell Message", "셀 메시지"],
+    "Get Item Context": ["Get Item Context", "항목 컨텍스트 가져오기"],
+    "Set Item State": ["Set Item State", "항목 상태 설정"],
     "Font": ["Font", "글꼴"],
     "Bold": ["Bold", "굵게"],
     "Italic": ["Italic", "기울임꼴"],

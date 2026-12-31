@@ -1570,6 +1570,8 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
     // Keep the original label IDs executable while offering a single shared command in the palette.
     reg.mutableFunction("FormLabel.Set Font Size")->userCreatable = false;
     reg.mutableFunction("FormLabel.Set Text Color (Color)")->userCreatable = false;
+    for (const char* id : {"m:FormListView.Add Item", "m:FormTreeView.Add Node", "m:FormTableView.Set Cell"})
+        fg::advancedInputs(reg, id, {"Form"});
     fg::advancedInputs(reg, "m:FormTextEdit.Append Line", {"Tone"});
     fg::advancedInputs(reg, "std.exit", {"Exit Code"});
     fg::advancedInputs(reg, "form.exit", {"Exit Code"});

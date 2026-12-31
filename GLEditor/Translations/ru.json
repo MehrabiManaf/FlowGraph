@@ -1,6 +1,10 @@
 {
   "language": "ru",
   "texts": {
+    "Item Message": ["Item Message", "Сообщение элемента"],
+    "Cell Message": ["Cell Message", "Сообщение ячейки"],
+    "Get Item Context": ["Get Item Context", "Получить контекст элемента"],
+    "Set Item State": ["Set Item State", "Задать состояние элемента"],
     "Font": ["Font", "Шрифт"],
     "Bold": ["Bold", "Полужирный"],
     "Italic": ["Italic", "Курсив"],

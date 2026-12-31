@@ -1,6 +1,10 @@
 {
   "language": "fa",
   "texts": {
+    "Item Message": ["Item Message", "پیام آیتم"],
+    "Cell Message": ["Cell Message", "پیام سلول"],
+    "Get Item Context": ["Get Item Context", "دریافت اطلاعات آیتم"],
+    "Set Item State": ["Set Item State", "تنظیم وضعیت آیتم"],
     "Font": ["Font", "قلم"],
     "Bold": ["Bold", "ضخیم"],
     "Italic": ["Italic", "مورب"],

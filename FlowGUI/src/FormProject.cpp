@@ -33,7 +33,7 @@ fg::Json readDocument(const std::string& path) {
 }
 
 bool referencesForm(const fg::Node& node) {
-    return node.def == "form.open" || node.def == "form.dialog.custom" || node.def == "std.exit";
+    return itemFormNode(node.def) || node.def == "form.open" || node.def == "form.dialog.custom" || node.def == "std.exit";
 }
 
 // Inline references participate in layout recursion. Windows and dialogs are created on demand.

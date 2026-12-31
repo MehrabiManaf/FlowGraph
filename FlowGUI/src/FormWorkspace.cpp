@@ -367,6 +367,7 @@ public:
         };
         rebuildChoices();
         editor_->document().literalChoices = [this](const std::string& type, const std::string& pin) {
+            if (pin == "Form" && itemFormNode(type)) return &itemChoices_;
             if (pin == "Form" && type == "std.exit") return &closeChoices_;
             return pin == "Form" && (type == "form.open" || type == "form.dialog.custom") ? &choices_ : nullptr;
         };
@@ -772,6 +773,8 @@ private:
         choices_.clear();
         for (const auto& [id, form] : project_.forms)
             choices_.emplace_back("form:" + id, form.logic.name);
+        itemChoices_ = choices_;
+        itemChoices_.insert(itemChoices_.begin(), {"", app_.context().translator.resolve(tr("Text"))});
         closeChoices_ = choices_;
         closeChoices_.insert(closeChoices_.begin(), {"", app_.context().translator.resolve(tr("Current Form"))});
     }
@@ -836,7 +839,7 @@ private:
     EmbeddedEvents embeddedEvents_;
     FormProject project_;
     std::string active_;
-    fged::core::Document::Choices choices_, closeChoices_;
+    fged::core::Document::Choices choices_, closeChoices_, itemChoices_;
     Form form_;
     std::string path_;
     std::string plugins_;

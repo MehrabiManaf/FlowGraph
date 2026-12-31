@@ -1,6 +1,10 @@
 {
   "language": "es",
   "texts": {
+    "Item Message": ["Item Message", "Mensaje de elemento"],
+    "Cell Message": ["Cell Message", "Mensaje de celda"],
+    "Get Item Context": ["Get Item Context", "Obtener contexto del elemento"],
+    "Set Item State": ["Set Item State", "Establecer estado del elemento"],
     "Font": ["Font", "Fuente"],
     "Bold": ["Bold", "Negrita"],
     "Italic": ["Italic", "Cursiva"],

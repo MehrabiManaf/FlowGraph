@@ -2,6 +2,7 @@
 #include "ControlSupport.hpp"
 #include "ControlColors.hpp"
 #include "ControlFont.hpp"
+#include "ItemRow.hpp"
 #include <cmath>
 #include "Utf8.hpp"
 #include "FormLayoutView.hpp"
@@ -201,8 +202,12 @@ public:
     std::size_t rowCount() const override { return rows_.size(); }
     std::size_t columnCount() const override { return columns_.size(); }
     glw::LocalizedText header(std::size_t col) const override { return glw::LocalizedText(columns_[col].label); }
-    glw::ItemFlags flags(std::size_t, std::size_t) const override {
-        return editable_ ? glw::ItemFlags::Editable : glw::ItemFlags::None;
+    Item content(std::size_t row, std::size_t col) const {
+        auto it = forms_.find({row, col});
+        return it == forms_.end() ? nullptr : it->second;
+    }
+    glw::ItemFlags flags(std::size_t row, std::size_t col) const override {
+        return editable_ && !content(row, col) ? glw::ItemFlags::Editable : glw::ItemFlags::None;
     }
     const std::string& text(std::size_t row, std::size_t col) const {
         static const std::string empty;
@@ -221,11 +226,13 @@ public:
     void replace(Rows rows) {
         for (auto& row : rows)
             if (row.size() > columns_.size()) row.resize(columns_.size());
+        forms_.clear();
         rows_ = std::move(rows);
         notifyReset();
     }
-    bool change(std::size_t row, std::size_t col, std::string text) {
-        if (this->text(row, col) == text) return false;
+    bool change(std::size_t row, std::size_t col, std::string text, Item form = {}) {
+        if (form) forms_[{row, col}] = std::move(form);
+        else if (!forms_.erase({row, col}) && this->text(row, col) == text) return false;
         auto& values = rows_[row];
         if (col >= values.size()) values.resize(col + 1);
         values[col] = std::move(text);
@@ -234,15 +241,32 @@ public:
     }
     void remove(std::size_t row) {
         rows_.erase(rows_.begin() + static_cast<std::ptrdiff_t>(row));
+        for (auto it = forms_.lower_bound({row, 0}); it != forms_.end();) {
+            auto cell = forms_.extract(it++);
+            if (cell.key().first == row) continue;
+            cell.mapped()->row = static_cast<std::int64_t>(--cell.key().first);
+            forms_.insert(std::move(cell));
+        }
         notifyRowsRemoved(row, 1);
     }
 private:
     NamedItems columns_;
     Rows rows_;
+    std::map<std::pair<std::size_t, std::size_t>, Item> forms_;
     bool editable_;
 };
 
-class FormTableView final : public glw::TableView {
+class FormTableView final : public glw::TableView, public ItemHost {
+    struct Delegate final : glw::TableTextDelegate {
+        FormTableView& view;
+        explicit Delegate(FormTableView& table) : TableTextDelegate([data = table.model_](std::size_t row, std::size_t col) {
+            return glw::LocalizedText(data->text(row, col));
+        }), view(table) {}
+        std::unique_ptr<glw::Widget> makeCell(std::size_t) override { return std::make_unique<ItemCell>(view, 12.f); }
+        void bindCell(glw::Widget& cell, std::size_t row, std::size_t col) override {
+            static_cast<ItemCell&>(cell).bind(view.model_->text(row, col), view.model_->content(row, col));
+        }
+    };
 public:
     FormTableView(const FormItem& item, const FormEvent& fire) {
         const ControlSettings settings(item);
@@ -252,9 +276,7 @@ public:
         setHeaderVisible(settings["showHeader"].asBool(true));
         model_ = std::make_shared<FormTableModel>(namedItems(settings["columns"]), settings["editable"].asBool());
         setModel(model_);
-        auto delegate = std::make_unique<glw::TableTextDelegate>([data = model_](std::size_t row, std::size_t col) {
-            return glw::LocalizedText(data->text(row, col));
-        });
+        auto delegate = std::make_unique<Delegate>(*this);
         delegate->setOnEdited([data = model_, fire](std::size_t row, std::size_t col, std::string text) {
             if (data->change(row, col, text)) emit(fire, "Cell Edited", {std::int64_t(row), data->columnKey(col), std::move(text)});
         });
@@ -272,15 +294,18 @@ public:
     void setRows(FormTableModel::Rows rows) {
         const ProgrammaticChange change(programmatic_);
         model_->replace(std::move(rows));
+        resetRows(*this);
     }
     std::int64_t rowCount() const { return static_cast<std::int64_t>(model_->rowCount()); }
     void removeRow(std::int64_t row) {
         const ProgrammaticChange change(programmatic_);
         if (row >= 0 && row < rowCount()) model_->remove(static_cast<std::size_t>(row));
     }
-    void setCell(std::int64_t row, std::string_view key, std::string text) {
-        if (const auto col = model_->column(key); col && row >= 0 && row < rowCount())
-            model_->change(static_cast<std::size_t>(row), *col, std::move(text));
+    void setCell(std::int64_t row, std::string_view key, std::string text, Item form) {
+        if (const auto col = model_->column(key); col && row >= 0 && row < rowCount()) {
+            if (form) measureForms(*this);
+            model_->change(static_cast<std::size_t>(row), *col, std::move(text), std::move(form));
+        }
     }
     std::string cell(std::int64_t row, std::string_view key) const {
         if (const auto col = model_->column(key); col && row >= 0 && row < rowCount())
@@ -292,7 +317,21 @@ private:
     bool programmatic_ = false;
 };
 
-class FormListView final : public glw::ListView {
+struct ListEntry {
+    NamedItem item;
+    Item content;
+};
+
+class FormListView final : public glw::ListView, public ItemHost {
+    struct Delegate final : glw::ListDelegate {
+        FormListView& view;
+        explicit Delegate(FormListView& list) : view(list) {}
+        std::unique_ptr<glw::Widget> makeRow() override { return std::make_unique<ItemCell>(view, 12.f); }
+        void bindRow(glw::Widget& row, std::size_t index) override {
+            const auto& entry = view.entries_[index];
+            static_cast<ItemCell&>(row).bind(entry.item.label, entry.content);
+        }
+    };
 public:
     FormListView(const FormItem& item, const FormEvent& fire) {
         const ControlSettings settings(item);
@@ -300,6 +339,7 @@ public:
         setStretch(1);
         setMinimumSize({112, 88});
         setEditTriggers(glw::EditTriggers::None);
+        setDelegate(std::make_unique<Delegate>(*this));
         setModel(model_);
         replace(namedItems(settings["items"]));
         if (fire) {
@@ -315,45 +355,61 @@ public:
     void replace(NamedItems items) {
         const ProgrammaticChange change(programmatic_);
         auto previous = selectedKey();
-        entries_ = std::move(items);
-        model_->setItems(itemLabels(entries_));
+        auto labels = itemLabels(items);
+        entries_.clear();
+        indices_.clear();
+        entries_.reserve(items.size());
+        for (auto& item : items) {
+            indices_.emplace(item.key, entries_.size());
+            entries_.push_back({std::move(item), {}});
+        }
+        model_->setItems(std::move(labels));
+        resetRows(*this);
         selectKey(previous);
     }
-    void add(NamedItem item) {
-        if (const auto index = namedIndex(entries_, item.key)) {
-            entries_[*index].label = std::move(item.label);
-            model_->set(*index, glw::LocalizedText(entries_[*index].label));
+    void add(ListEntry entry) {
+        if (entry.content) measureForms(*this);
+        auto [pos, added] = indices_.try_emplace(entry.item.key, entries_.size());
+        if (!added) {
+            auto& current = entries_[pos->second];
+            current = std::move(entry);
+            model_->set(pos->second, glw::LocalizedText(current.item.label));
             return;
         }
-        entries_.push_back(std::move(item));
-        model_->append(glw::LocalizedText(entries_.back().label));
+        entries_.push_back(std::move(entry));
+        model_->append(glw::LocalizedText(entries_.back().item.label));
     }
     void remove(std::string_view key) {
         const ProgrammaticChange change(programmatic_);
-        if (const auto index = namedIndex(entries_, key)) {
-            entries_.erase(entries_.begin() + static_cast<std::ptrdiff_t>(*index));
-            model_->remove(*index);
+        if (const auto pos = indices_.find(key); pos != indices_.end()) {
+            const auto index = pos->second;
+            indices_.erase(pos);
+            entries_.erase(entries_.begin() + static_cast<std::ptrdiff_t>(index));
+            for (auto i = index; i < entries_.size(); ++i) indices_.at(entries_[i].item.key) = i;
+            model_->remove(index);
         }
     }
     void selectKey(std::string_view key) {
         const ProgrammaticChange change(programmatic_);
-        if (const auto index = namedIndex(entries_, key)) setCurrent(*index);
+        if (const auto pos = indices_.find(key); pos != indices_.end()) setCurrent(pos->second);
         else if (key.empty()) setCurrent(std::nullopt);
     }
     std::string selectedKey() const {
         const auto index = current();
-        return index && *index < entries_.size() ? entries_[*index].key : std::string{};
+        return index && *index < entries_.size() ? entries_[*index].item.key : std::string{};
     }
-    std::string itemText(std::string_view key) const {
-        if (const auto index = namedIndex(entries_, key)) return entries_[*index].label;
-        throw fg::ScriptError("List item key was not found.");
-    }
+    std::string itemText(std::string_view key) const { return entries_[requireIndex(key)].item.label; }
     std::int64_t itemCount() const { return static_cast<std::int64_t>(entries_.size()); }
 private:
     void emitItem(const FormEvent& fire, std::string_view event, std::size_t index) const {
-        if (index < entries_.size()) emit(fire, event, {entries_[index].key, entries_[index].label});
+        if (index < entries_.size()) emit(fire, event, {entries_[index].item.key, entries_[index].item.label});
     }
-    NamedItems entries_;
+    std::size_t requireIndex(std::string_view key) const {
+        if (const auto pos = indices_.find(key); pos != indices_.end()) return pos->second;
+        throw fg::ScriptError("List item key was not found.");
+    }
+    std::map<std::string, std::size_t, std::less<>> indices_;
+    std::vector<ListEntry> entries_;
     std::shared_ptr<glw::StringListModel> model_ = std::make_shared<glw::StringListModel>();
     bool programmatic_ = false;
 };
@@ -387,11 +443,12 @@ public:
     const NamedItem& item(glw::TreeNode node) const { return entries_.at(node.id).item; }
     std::int64_t count() const { return static_cast<std::int64_t>(entries_.size()); }
 
-    void add(std::string_view parentKey, NamedItem item) {
+    const Item& content(glw::TreeNode node) const { return entries_.at(node.id).content; }
+    void add(std::string_view parentKey, NamedItem item, Item form) {
         const auto parent = find(parentKey);
         if (find(item.key) || (!parentKey.empty() && !parent)) return;
         const auto index = children(parent).size();
-        insert(parent, std::move(item));
+        insert(parent, std::move(item), std::move(form));
         notifyInserted(parent, index, 1);
     }
     void remove(std::string_view key) {
@@ -418,17 +475,17 @@ public:
         notifyReset();
     }
 private:
-    struct Entry { NamedItem item; std::optional<glw::TreeNode> parent; std::vector<glw::TreeNode> children; };
+    struct Entry { NamedItem item; std::optional<glw::TreeNode> parent; std::vector<glw::TreeNode> children; Item content; };
     const std::vector<glw::TreeNode>& children(std::optional<glw::TreeNode> node) const {
         return node ? entries_.at(node->id).children : roots_;
     }
     std::vector<glw::TreeNode>& children(std::optional<glw::TreeNode> node) {
         return node ? entries_.at(node->id).children : roots_;
     }
-    glw::TreeNode insert(std::optional<glw::TreeNode> parent, NamedItem item) {
+    glw::TreeNode insert(std::optional<glw::TreeNode> parent, NamedItem item, Item form = {}) {
         const glw::TreeNode node{next_++};
         keys_.emplace(item.key, node);
-        entries_.emplace(node.id, Entry{std::move(item), parent, {}});
+        entries_.emplace(node.id, Entry{std::move(item), parent, {}, std::move(form)});
         children(parent).push_back(node);
         return node;
     }
@@ -438,7 +495,15 @@ private:
     std::uint64_t next_ = 1;
 };
 
-class FormTreeView final : public glw::TreeView {
+class FormTreeView final : public glw::TreeView, public ItemHost {
+    struct Delegate final : glw::TreeDelegate {
+        FormTreeView& view;
+        explicit Delegate(FormTreeView& tree) : view(tree) {}
+        std::unique_ptr<glw::Widget> makeCell(std::size_t) override { return std::make_unique<ItemCell>(view); }
+        void bindCell(glw::Widget& cell, glw::TreeNode node, std::size_t) override {
+            static_cast<ItemCell&>(cell).bind(view.model_->item(node).label, view.model_->content(node));
+        }
+    };
 public:
     FormTreeView(const FormItem& item, const FormEvent& fire) {
         const ControlSettings settings(item);
@@ -448,9 +513,7 @@ public:
         setHeaderVisible(false);
         model_ = std::make_shared<FormTreeModel>(settings["nodes"]);
         setModel(model_);
-        setDelegate(std::make_unique<glw::TreeTextDelegate>([model = model_](glw::TreeNode node) {
-            return glw::LocalizedText(model->item(node).label);
-        }));
+        setDelegate(std::make_unique<Delegate>(*this));
         if (settings["expandAll"].asBool()) expandAll();
         if (fire) {
             setOnCurrentChanged([this, fire](std::optional<glw::TreeNode> node) {
@@ -461,7 +524,10 @@ public:
             setOnActivated([this, fire](glw::TreeNode node) { emitNode(fire, "Node Activated", node); });
         }
     }
-    void add(std::string_view parentKey, NamedItem item) { model_->add(parentKey, std::move(item)); }
+    void add(std::string_view parentKey, NamedItem item, Item form) {
+        if (form) measureForms(*this);
+        model_->add(parentKey, std::move(item), std::move(form));
+    }
     void remove(std::string_view key) {
         const ProgrammaticChange change(programmatic_);
         model_->remove(key);
@@ -469,6 +535,7 @@ public:
     void clear() {
         const ProgrammaticChange change(programmatic_);
         model_->clear();
+        resetRows(*this);
     }
     void selectKey(std::string_view key) {
         const ProgrammaticChange change(programmatic_);
@@ -638,6 +705,7 @@ ControlType sliderType() {
 
 ControlType tableViewType() {
     return {.type = "TableView", .events = {{"Selection Changed", {{"Row", "int"}}}, {"Row Activated", {{"Row", "int"}}},
+                                            {"Cell Message", {{"Row", "int"}, {"Column", "string"}, {"Message", "string"}}},
                                             {"Cell Edited", {{"Row", "int"}, {"Column", "string"}, {"Text", "string"}}}},
         .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<FormTableView>(item, fire); },
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
@@ -649,9 +717,14 @@ ControlType tableViewType() {
             commands.add("Set Rows", {"Rows"}, +[](FormTableView& view, FormTableModel::Rows rows) { view.setRows(std::move(rows)); });
             commands.add("Remove Row", {"Row"}, +[](FormTableView& view, std::int64_t row) { view.removeRow(row); });
             commands.add("Clear", {}, +[](FormTableView& view) { view.setRows({}); });
-            commands.add("Set Cell", {"Row", "Column", "Text"}, +[](FormTableView& view, std::int64_t row, std::string col, std::string text) {
-                view.setCell(row, col, std::move(text));
-            });
+            struct CellValue { std::int64_t row; std::string column, text; Item form; };
+            commands.validated("Set Cell", {"Row", "Column", "Text", "Form"},
+                +[](std::int64_t row, std::string column, std::string text, std::string source) {
+                    auto form = itemForm(std::move(source), text, {}, row, column);
+                    return CellValue{row, std::move(column), std::move(text), std::move(form)};
+                }, +[](FormTableView& view, CellValue cell) {
+                    view.setCell(cell.row, cell.column, std::move(cell.text), std::move(cell.form));
+                });
             commands.read("Get Cell", {"Row", "Column"}, +[](const FormTableView& view, std::int64_t row, std::string col) {
                 return view.cell(row, col);
             });
@@ -749,6 +822,7 @@ const ControlType& tabViewType() {
 
 ControlType listViewType() {
     return {.type = "ListView", .events = {{"Selection Changed", {{"Key", "string"}, {"Text", "string"}}},
+                                           {"Item Message", {{"Key", "string"}, {"Message", "string"}}},
                                            {"Item Activated", {{"Key", "string"}, {"Text", "string"}}}},
         .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<FormListView>(item, fire); },
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
@@ -756,10 +830,12 @@ ControlType listViewType() {
             Commands<FormListView> commands{reg, id, widget, dispatch, "FormListView"};
             commands.validated("Set Items", {"Labels", "Keys"}, +makeNamedItems,
                 +[](FormListView& view, NamedItems items) { view.replace(std::move(items)); });
-            commands.validated("Add Item", {"Key", "Text"}, +[](std::string key, std::string text) {
-                if (key.empty()) throw fg::ScriptError("An item needs a key.");
-                return NamedItem{std::move(key), std::move(text)};
-            }, +[](FormListView& view, NamedItem item) { view.add(std::move(item)); });
+            commands.validated("Add Item", {"Key", "Text", "Form"},
+                +[](std::string key, std::string text, std::string source) {
+                    if (key.empty()) throw fg::ScriptError("An item needs a key.");
+                    auto form = itemForm(std::move(source), text, key);
+                    return ListEntry{{std::move(key), std::move(text)}, std::move(form)};
+                }, +[](FormListView& view, ListEntry item) { view.add(std::move(item)); });
             commands.add("Remove Item", {"Key"}, +[](FormListView& view, std::string key) { view.remove(key); });
             commands.add("Clear", {}, +[](FormListView& view) { view.replace({}); });
             commands.add("Set Selected Key", {"Key"}, +[](FormListView& view, std::string key) { view.selectKey(key); });
@@ -773,17 +849,20 @@ ControlType listViewType() {
 }
 
 ControlType treeViewType() {
-    struct Node { std::string parent; NamedItem item; };
+    struct Node { std::string parent; NamedItem item; Item form; };
     return {.type = "TreeView", .events = {{"Selection Changed", {{"Key", "string"}, {"Text", "string"}}},
+                                           {"Item Message", {{"Key", "string"}, {"Message", "string"}}},
                                            {"Node Activated", {{"Key", "string"}, {"Text", "string"}}}},
         .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<FormTreeView>(item, fire); },
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             if (!id.empty()) return;
             Commands<FormTreeView> commands{reg, id, widget, dispatch, "FormTreeView"};
-            commands.validated("Add Node", {"Key", "Text", "Parent"}, +[](std::string key, std::string text, std::string parent) {
-                if (key.empty()) throw fg::ScriptError("A tree node needs a key.");
-                return Node{std::move(parent), {std::move(key), std::move(text)}};
-            }, +[](FormTreeView& view, Node node) { view.add(node.parent, std::move(node.item)); });
+            commands.validated("Add Node", {"Key", "Text", "Parent", "Form"},
+                +[](std::string key, std::string text, std::string parent, std::string source) {
+                    if (key.empty()) throw fg::ScriptError("A tree node needs a key.");
+                    auto form = itemForm(std::move(source), text, key);
+                    return Node{std::move(parent), {std::move(key), std::move(text)}, std::move(form)};
+                }, +[](FormTreeView& view, Node node) { view.add(node.parent, std::move(node.item), std::move(node.form)); });
             commands.add("Remove Node", {"Key"}, +[](FormTreeView& view, std::string key) { view.remove(key); });
             commands.add("Clear", {}, +[](FormTreeView& view) { view.clear(); });
             commands.add("Set Expanded", {"Key", "Expanded"}, +[](FormTreeView& view, std::string key, bool value) {

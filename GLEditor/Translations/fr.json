@@ -1,6 +1,10 @@
 {
   "language": "fr",
   "texts": {
+    "Item Message": ["Item Message", "Message de l’élément"],
+    "Cell Message": ["Cell Message", "Message de la cellule"],
+    "Get Item Context": ["Get Item Context", "Obtenir le contexte de l’élément"],
+    "Set Item State": ["Set Item State", "Définir l’état de l’élément"],
     "Font": ["Font", "Police"],
     "Bold": ["Bold", "Gras"],
     "Italic": ["Italic", "Italique"],

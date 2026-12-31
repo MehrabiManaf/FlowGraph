@@ -1622,6 +1622,145 @@ void checkImageUpdates(const std::string& plugins) {
           "a read must preserve the snapshot preceding the clear and replacement");
 }
 
+void checkItemForms(const std::filesystem::path& examples, const std::string& plugins) {
+    using namespace flowgui;
+    auto project = std::make_shared<FormProject>(FormProject::load((examples / "DownloadQueue.flowui").string(), standardControls()));
+    check(project->subset("F1").forms.size() == 2, "item template missing from subset");
+    auto imported = FormProject::blank();
+    imported.import(*project);
+    imported.validate();
+    bool rejected = false;
+    try { project->erase("F2"); } catch (const std::exception&) { rejected = true; }
+    check(rejected, "deleting a referenced item form should fail");
+
+    UiQueue queue;
+    FormTestRoot ui;
+    std::weak_ptr<fg::AsyncExecutor> worker;
+    const auto drain = [&] {
+        using namespace std::chrono_literals;
+        const auto deadline = std::chrono::steady_clock::now() + 4s;
+        do {
+            ui.root().layout();
+            if (queue.empty() && worker.lock()->waitIdle(5) && queue.empty()) return;
+            queue.applyWithin(5ms);
+        } while (std::chrono::steady_clock::now() < deadline);
+        check(false, "item form did not settle");
+    };
+    const auto card = [](glw::Widget* cell) -> glw::Widget& {
+        check(cell != nullptr, "missing visible item cell");
+        while (cell->children().size() != 4) {
+            glw::Widget* visible = nullptr;
+            for (const auto& child : cell->children()) {
+                if (!child->visible()) continue;
+                check(!visible, "more than one card in a recycled cell");
+                visible = child.get();
+            }
+            if (!visible) throw std::runtime_error(std::string("expected transfer card inside ") + typeid(*cell).name());
+            cell = visible;
+        }
+        return *cell;
+    };
+    const auto caption = [&](glw::Widget* cell) {
+        return dynamic_cast<glw::Label&>(*card(cell).children()[0]).text().source;
+    };
+    const auto progress = [&](glw::Widget* cell) {
+        return dynamic_cast<glw::ProgressBar&>(*card(cell).children()[1]).value();
+    };
+    const auto click = [&](glw::Widget* cell, int index) {
+        dynamic_cast<glw::Button&>(*card(cell).children()[index]).click();
+        drain();
+    };
+    auto view = makeProjectView(project, {}, plugins, queue.dispatcher(), &worker);
+    auto& list = dynamic_cast<glw::ListView&>(*view->children()[2]);
+    ui.root().setSize({920, 500});
+    ui.mount(std::move(view));
+    drain();
+    check(list.model()->count() == 3 && caption(list.rowWidget(1)) == "Icons.zip", "list context was not bound");
+    click(list.rowWidget(1), 2);
+    check(progress(list.rowWidget(0)) == 35 && progress(list.rowWidget(1)) == 100, "shared controls leaked between items");
+    list.setSortOrder(glw::SortOrder::Descending);
+    list.setFilter([](std::size_t i) { return i != 1; });
+    drain();
+    check(!list.rowWidget(1), "filtered item still visible");
+    list.setFilter({});
+    drain();
+    check(progress(list.rowWidget(1)) == 100, "item state lost after filtering");
+    click(list.rowWidget(1), 3);
+    check(list.model()->count() == 2 && caption(list.rowWidget(1)) == "Release notes.txt",
+          "item message targeted a different row after sorting");
+
+    auto large = std::make_shared<FormProject>(*project);
+    auto items = fg::Json::array();
+    for (int i = 0; i < 10000; ++i) {
+        auto item = fg::Json::object();
+        item.set("id", std::to_string(i));
+        items.push(std::move(item));
+    }
+    large->forms.at("F1").find("Queue")->control()->properties.set("items", std::move(items));
+    large->logic.graphs.front().findNode(3)->def = "m:FormListView.Set Selected Key";
+    auto manyView = makeProjectView(large, {}, plugins, queue.dispatcher(), &worker);
+    auto& many = dynamic_cast<glw::ListView&>(*manyView->children()[2]);
+    ui.mount(std::move(manyView));
+    drain();
+    check(many.model()->count() == 10003 && !many.rowWidget(10000), "offscreen item instantiated");
+    for (int pass = 0; pass < 3; ++pass) {
+        many.scrollTo(10002);
+        drain();
+        if (!pass) click(many.rowWidget(10001), 2);
+        check(progress(many.rowWidget(10001)) == 100, "recycled item lost its own state");
+        many.scrollTo(0);
+        drain();
+        check(many.rowWidget(0) && !many.rowWidget(10001) && many.children().size() < 64,
+              "list created widgets proportional to item count");
+    }
+
+    auto mixed = std::make_shared<FormProject>(*project);
+    auto& main = mixed->forms.at("F1");
+    main.root.items = {{.id = "Tree", .content = Control{"TreeView"}},
+                       {.id = "Table", .content = Control{"TableView", fg::Json::parse(R"({"columns":[{"id":"job","label":"Job"}],"editable":true})")}}};
+    mixed->logic.graphs.erase(mixed->logic.graphs.begin());
+    auto& g = mixed->logic.addEventGraph("Jobs");
+    auto last = g.addNode("event:Form.Opened").id;
+    const auto treeId = g.addNode("hostvar:Tree").id;
+    const auto tableId = g.addNode("hostvar:Table").id;
+    const auto next = [&](const char* name, fg::NodeId target) -> fg::Node& {
+        auto& node = g.addNode(name);
+        g.connections.push_back({last, "Then", node.id, "In"});
+        g.connections.push_back({target, "Value", node.id, "Target"});
+        last = node.id;
+        return node;
+    };
+    next("m:FormTreeView.Add Node", treeId).defaults = {{"Key", "a"}, {"Text", "Tree item"}, {"Form", "form:F2"}};
+    next("m:FormTableView.Add Row", tableId);
+    next("m:FormTableView.Add Row", tableId);
+    next("m:FormTableView.Set Cell", tableId).defaults = {{"Row", 1}, {"Column", "job"}, {"Text", "Cell item"}, {"Form", "form:F2"}};
+    next("m:FormTableView.Remove Row", tableId).defaults = {{"Row", 0}};
+    last = g.addNode("event:Tree.Item Message").id;
+    const auto treeMessage = last;
+    next("m:FormTreeView.Remove Node", treeId);
+    g.connections.push_back({treeMessage, "Key", last, "Key"});
+    last = g.addNode("event:Table.Cell Message").id;
+    const auto cellMessage = last;
+    next("m:FormTableView.Set Cell", tableId);
+    for (auto pin : {"Row", "Column"}) g.connections.push_back({cellMessage, pin, last, pin});
+    g.connections.push_back({cellMessage, "Message", last, "Text"});
+    auto mixedView = makeProjectView(mixed, {}, plugins, queue.dispatcher(), &worker);
+    auto& tree = dynamic_cast<glw::TreeView&>(*mixedView->children()[0]);
+    auto& table = dynamic_cast<glw::TableView&>(*mixedView->children()[1]);
+    ui.mount(std::move(mixedView));
+    drain();
+    check(caption(tree.table().cellWidget(0, 0)) == "Tree item" && caption(table.cellWidget(0, 0)) == "Cell item",
+          "tree or table did not instantiate the requested form");
+    check(table.contentWidth(0) > 0 && tree.table().contentWidth(0) > 0 && queue.empty(),
+          "measuring a column started a hidden form");
+    click(tree.table().cellWidget(0, 0), 3);
+    check(!tree.table().cellWidget(0, 0), "tree message lost the key");
+    click(table.cellWidget(0, 0), 3);
+    auto* cell = table.cellWidget(0, 0);
+    check(cell && cell->children().size() == 1 && dynamic_cast<glw::Label&>(*cell->children()[0]).text().source == "Remove",
+          "cell message lost row or column after deletion");
+}
+
 void checkCanvasDrawing(const std::string& plugins) {
     using namespace flowgui;
     auto form = Form::blank();
@@ -2911,6 +3050,8 @@ int main(int argc, char** argv) {
         checkImageUpdates(argv[1]);
         std::cerr << "Testing canvas drawing\n";
         checkCanvasDrawing(argv[1]);
+        std::cerr << "Testing list row controls\n";
+        checkItemForms(std::filesystem::path(argv[3]).parent_path(), argv[1]);
         std::cerr << "Testing application logic\n";
         checkApplicationLogic();
         std::cerr << "Testing disk analyser\n";

@@ -1,6 +1,10 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Item Message": ["Item Message", "项目消息"],
+    "Cell Message": ["Cell Message", "单元格消息"],
+    "Get Item Context": ["Get Item Context", "获取项目上下文"],
+    "Set Item State": ["Set Item State", "设置项目状态"],
     "Font": ["Font", "字体"],
     "Bold": ["Bold", "粗体"],
     "Italic": ["Italic", "斜体"],

@@ -1,6 +1,10 @@
 {
   "language": "ja",
   "texts": {
+    "Item Message": ["Item Message", "項目のメッセージ"],
+    "Cell Message": ["Cell Message", "セルのメッセージ"],
+    "Get Item Context": ["Get Item Context", "項目のコンテキストを取得"],
+    "Set Item State": ["Set Item State", "項目の状態を設定"],
     "Font": ["Font", "フォント"],
     "Bold": ["Bold", "太字"],
     "Italic": ["Italic", "斜体"],
