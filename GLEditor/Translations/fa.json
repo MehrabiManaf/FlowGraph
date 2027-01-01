@@ -1,6 +1,10 @@
 {
   "language": "fa",
   "texts": {
+    "Format text…": ["Format text…", "قالب‌بندی متن…"],
+    "Background": ["Background", "پس‌زمینه"],
+    "Clear formatting": ["Clear formatting", "پاک کردن قالب‌بندی"],
+    "Select text to format. With no selection, formatting applies to all text.": ["Select text to format. With no selection, formatting applies to all text.", "متن مورد نظر را انتخاب کنید. اگر چیزی انتخاب نکنید، قالب‌بندی روی همهٔ متن اعمال می‌شود."],
     "Embed font in form": ["Embed font in form", "جاسازی قلم در فرم"],
     "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "یک فایل قلم خوانا با حجم حداکثر ۳۲ مگابایت انتخاب کنید."],
     "Text File Compare": ["Text File Compare", "مقایسهٔ فایل‌های متنی"],

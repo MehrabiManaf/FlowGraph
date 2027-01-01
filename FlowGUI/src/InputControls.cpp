@@ -2,6 +2,7 @@
 #include "ControlSupport.hpp"
 #include "ControlColors.hpp"
 #include "ControlFont.hpp"
+#include "InitialText.hpp"
 #include "ItemRow.hpp"
 #include <cmath>
 #include "Utf8.hpp"
@@ -136,7 +137,7 @@ public:
         setLineNumbers(settings["lineNumbers"].asBool());
         setWrap(settings["wrap"].asBool());
         setReadOnly(settings["readOnly"].asBool());
-        setText(settings["text"].asString());
+        loadInitialText(*this, item.control()->properties);
         if (fire) setOnChanged([this, fire] {
             if (!programmatic_) emit(fire, "Text Changed", {text()});
         });
@@ -157,9 +158,8 @@ public:
                                   static_cast<float>(font.size), font.underline, font.strikeout};
         if (format->needsFontLoad()) {
             if (!context()) throw fg::ScriptError("A custom font needs a mounted Text Edit.");
-            auto spec = fontSpec(font);
-            spec.underline = spec.strikeout = false; // TextEdit paints these per span.
-            try { style.font = &context()->fonts.resolve(spec); }
+            setBlockFont(style, font);
+            try { style.font = &context()->fonts.resolve(*style.face); }
             catch (const std::exception& e) { throw fg::ScriptError("Could not load font " + font.file + ". " + e.what()); }
         }
         return style;

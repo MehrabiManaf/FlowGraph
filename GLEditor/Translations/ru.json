@@ -1,6 +1,10 @@
 {
   "language": "ru",
   "texts": {
+    "Format text…": ["Format text…", "Форматировать текст…"],
+    "Background": ["Background", "Фон"],
+    "Clear formatting": ["Clear formatting", "Очистить форматирование"],
+    "Select text to format. With no selection, formatting applies to all text.": ["Select text to format. With no selection, formatting applies to all text.", "Выделите нужный фрагмент. Если ничего не выделено, форматирование применяется ко всему тексту."],
     "Embed font in form": ["Embed font in form", "Встроить шрифт в форму"],
     "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "Выберите доступный для чтения файл шрифта размером до 32 МиБ."],
     "Text File Compare": ["Text File Compare", "Сравнение текстовых файлов"],

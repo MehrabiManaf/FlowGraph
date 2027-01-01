@@ -1,6 +1,10 @@
 {
   "language": "ko",
   "texts": {
+    "Format text…": ["Format text…", "텍스트 서식…"],
+    "Background": ["Background", "배경"],
+    "Clear formatting": ["Clear formatting", "서식 지우기"],
+    "Select text to format. With no selection, formatting applies to all text.": ["Select text to format. With no selection, formatting applies to all text.", "서식을 지정할 텍스트를 선택하세요. 선택하지 않으면 전체 텍스트에 적용됩니다."],
     "Embed font in form": ["Embed font in form", "폼에 글꼴 포함"],
     "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "읽을 수 있는 32 MiB 이하의 글꼴 파일을 선택하세요."],
     "Text File Compare": ["Text File Compare", "텍스트 파일 비교"],

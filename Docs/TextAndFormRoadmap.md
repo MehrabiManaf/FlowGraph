@@ -83,6 +83,10 @@ Text Edit offers **Append Line** with an optional **Tone** under **Advanced** (N
 
 Open [Inline Text](../FlowGUI/examples/InlineText.flowui) and resize the window. The colored blocks share one logical line even when they wrap onto several rows. Select some words, click **Highlight selection**, then try **Clear formatting** and Undo.
 
+The **Status** prefix is authored in Designer. Select the Text Edit and open **Details → Appearance → Initial text → Format text…**. Select a range or leave it unselected to format everything. Use **Font**, **Text color** and **Background** to change individual attributes. **Clear formatting** restores the control defaults for that range. **Apply** commits the draft as one Designer edit. **Cancel** leaves the form unchanged.
+
+The form keeps the initial plain string in `text`. Optional `textStyles` entries use sorted, non-overlapping ranges with a zero-based `start` and a `length` in Unicode code points. A newline counts once. Explicit colors include alpha. Unstyled text inherits the control font, including an embedded face. Font files selected for individual ranges are external references.
+
 1. Enable **Wrap text** in Details or call **Set Wrap Text** in Logic. The default is off so existing logs keep horizontal scrolling.
 2. Use **Make Text Style** for each distinct appearance. Foreground and Background accept Color values including alpha. Leave them disconnected for inherited text and a transparent background. Connect a **Make Font** result, click the **T** beside the Font pin, or enter a literal such as `18, Bold, Italic, Underline`. Size is in device-independent pixels, with zero following the control. **Break Font** and **Split Pin** expose individual properties.
 3. Pass the style to **Append Text Block**. Each call continues the last line. Include a newline in Text when you want a new logical line. Leaving Style disconnected appends plain text.
@@ -119,5 +123,5 @@ Evaluate typed data bindings and automatic restoration of editable fields across
 
 - Provide a shared text style in Details and Logic for text-bearing controls, including labels, inputs, buttons, view items and chart text where applicable. Allow theme inheritance, reusable styles, local overrides and a reset to inherited values.
 - Cover font family and fallback, size, weight, italic, underline, strikeout, foreground and background color including alpha, letter and line spacing, horizontal and vertical alignment, direction, wrapping and overflow. Define font resources and fallback behavior so a form can be deployed on another machine.
-- Extend inline styles to interchange with external editors, embedded font choices in Logic and design-time authoring.
+- Extend inline styles to interchange with external editors and embedded font choices in Logic and individual text ranges.
 - Extend GLWidgets text layout and painting together. Keep caret navigation, selection and hit testing consistent for mixed Persian and Latin text, combining characters and different baselines. Preserve the efficient plain-text path and visible-line layout for large logs.

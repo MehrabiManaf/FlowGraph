@@ -1,6 +1,10 @@
 {
   "language": "es",
   "texts": {
+    "Format text…": ["Format text…", "Dar formato al texto…"],
+    "Background": ["Background", "Fondo"],
+    "Clear formatting": ["Clear formatting", "Borrar formato"],
+    "Select text to format. With no selection, formatting applies to all text.": ["Select text to format. With no selection, formatting applies to all text.", "Selecciona el texto que quieras formatear. Si no seleccionas nada, el formato se aplica a todo el texto."],
     "Embed font in form": ["Embed font in form", "Incrustar fuente en el formulario"],
     "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "Elige un archivo de fuente legible de hasta 32 MiB."],
     "Text File Compare": ["Text File Compare", "Comparar archivos de texto"],

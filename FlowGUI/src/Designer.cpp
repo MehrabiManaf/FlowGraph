@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Designer.hpp"
 #include "ControlFont.hpp"
+#include "InitialTextEditor.hpp"
 #include "FormFonts.hpp"
 #include "DesignerPage.hpp"
 #include "DesignerSearch.hpp"
@@ -2599,13 +2600,34 @@ private:
                 editor->setLineNumbers(false);
                 editor->setCurrentLineHighlighted(false);
                 editor->setMinimumSize({100, 92});
-                editor->setText(control.properties["text"].asString());
-                editor->setOnChanged([this, id = item.id, view = editor.get()] {
+                editor->setFixedHeight(104);
+                editor->setWrap(true);
+                loadInitialText(*editor, control.properties);
+                const auto update = [this, id = item.id, view = editor.get()] {
                     auto changed = form_;
-                    changed.find(id)->control()->properties.set("text", view->text());
+                    storeInitialText(changed.find(id)->control()->properties, *view);
                     if (save(std::move(changed), "text:" + id)) refreshLater();
-                });
-                appearance.addRow(tr("Initial text"), std::move(editor));
+                };
+                editor->setOnChanged(update);
+                editor->setOnFormattingChanged(update);
+                auto column = std::make_unique<glw::Widget>();
+                stack(*column);
+                auto& initialText = column->add(std::move(editor));
+                auto& format = column->add(std::make_unique<glw::Button>(tr("Format text…"), [this, id = item.id, &initialText] {
+                    const auto* source = form_.find(id);
+                    if (!source || !source->control()) return;
+                    showInitialTextEditor(*this, *source->control(), [this, id, alive = std::weak_ptr<int>(alive_)](const auto& view) {
+                        if (alive.expired()) return;
+                        auto changed = form_;
+                        auto* target = changed.find(id);
+                        if (!target || !target->control()) return;
+                        storeInitialText(target->control()->properties, view);
+                        if (target->control()->properties == form_.find(id)->control()->properties) return;
+                        if (save(std::move(changed))) refreshControl(id, true);
+                    }, initialText.selection());
+                }));
+                format.label().setElide(true);
+                appearance.addRow(tr("Initial text"), std::move(column));
                 continue;
             }
             if ((key == "yMin" || key == "yMax") && control.properties["yMode"].asInt() != 1) continue;

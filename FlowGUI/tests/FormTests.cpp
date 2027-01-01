@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
 #include "ControlFont.hpp"
+#include "InitialText.hpp"
+#ifdef FLOWGUI_TEST_DESIGNER
+#include "InitialTextEditor.hpp"
+#endif
 #include "DynamicControls.hpp"
 #include "EmbeddedEvents.hpp"
 #include "FormWindows.hpp"
@@ -2645,6 +2649,76 @@ void checkDesktopControls() {
     check(panes.weights()[0] == 50, "equalize pane sizes");
 }
 
+void checkInitialText() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {{.id = "Notes", .content = Control{"TextEdit"}}};
+    auto& control = *form.find("Notes")->control();
+    auto& properties = control.properties;
+    glw::TextEdit draft;
+    draft.setText("😀 آ\r\nHi!");
+    const fg::Font face{24, true, true, true, false};
+    glw::TextBlockStyle style{.foreground = glw::Color{1, 0, 0}, .background = glw::Color{0, 0, 1, .5f}};
+    setBlockFont(style, face);
+    draft.setBlockStyle({{0, 5}, {1, 2}}, style);
+    storeInitialText(properties, draft);
+    const auto& span = properties["textStyles"].items().front();
+    check(span["start"].asInt() == 2 && span["length"].asInt() == 4, "initial style offsets must count code points");
+    const auto restored = Form::fromJson(form.toJson(), standardControls());
+    FormTestRoot ui;
+    ui.root().setSize({500, 300});
+    UiQueue queue;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher());
+    auto& notes = dynamic_cast<glw::TextEdit&>(*view->children().front());
+    ui.mount(std::move(view));
+    ui.root().layout();
+    const auto saved = notes.blockStyleAt({0, 5});
+    check(!notes.canUndo() && notes.text() == draft.text() && blockFont(saved) == face &&
+          saved.foreground == style.foreground && saved.background && saved.background->a > .49f &&
+          saved.background->a < .51f && notes.blockStyleAt({1, 1}) == saved &&
+          notes.blockStyleAt({1, 2}) == glw::TextBlockStyle{}, "initial text lost inline styles at runtime");
+    notes.replace({{}, {}}, "x");
+    storeInitialText(properties, notes);
+    check(properties["textStyles"].items().front()["start"].asInt() == 3, "editing did not move the initial style");
+    glw::TextEdit preview;
+    loadInitialText(preview, properties);
+    check(preview.text() == notes.text() && blockFont(preview.blockStyleAt({0, 6})) == face, "reopening the editor lost the font");
+#ifdef FLOWGUI_TEST_DESIGNER
+    for (bool apply : {false, true}) {
+        FormTestRoot host;
+        host.root().setSize({700, 500});
+        host.mount(std::make_unique<glw::Widget>());
+        bool accepted = false;
+        showInitialTextEditor(*host.root().content(), control, [&](const glw::TextEdit& edited) {
+            accepted = true;
+            storeInitialText(properties, edited);
+        }, {{1, 0}, {1, 1}});
+        auto& dialog = dynamic_cast<glw::Dialog&>(*host.popup().content());
+        auto& editor = dynamic_cast<glw::TextEdit&>(*host.popup().focusWidget());
+        check(editor.text() == notes.text() && blockFont(editor.blockStyleAt({1, 0})) == face,
+              "format dialog did not open the saved document");
+        check(editor.text(editor.selection()) == "H", "format dialog dropped the Details selection");
+        const auto clear = [&](auto& self, glw::Widget& parent) -> bool {
+            if (auto* b = dynamic_cast<glw::Button*>(&parent); b && b->text().source == "Clear formatting") {
+                b->click();
+                return true;
+            }
+            for (const auto& child : parent.children()) if (self(self, *child)) return true;
+            return false;
+        };
+        check(clear(clear, dialog) && editor.blockStyleAt({1, 0}) == glw::TextBlockStyle{} &&
+              editor.blockStyleAt({1, 1}).underline, "clear formatting affected unselected text");
+        dialog.close(apply ? 0u : 1u);
+        host.popup().windowClosing();
+        loadInitialText(preview, properties);
+        check(accepted == apply && preview.blockStyleAt({1, 0}).underline != apply, "apply or cancel lost the draft");
+    }
+#endif
+    preview.setText("plain");
+    storeInitialText(properties, preview);
+    check(!properties.has("textStyles"), "plain document retained stale styles");
+}
+
 void checkTextBlocks() {
     using namespace flowgui;
     auto form = Form::blank();
@@ -3291,6 +3365,7 @@ int main(int argc, char** argv) {
         checkPanelAndTheme();
         checkBasicControls();
         checkTextSelection();
+        checkInitialText();
         checkTextBlocks();
         checkTextRangeStyle();
         checkControlLifetime();

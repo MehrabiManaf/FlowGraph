@@ -1,6 +1,10 @@
 {
   "language": "fr",
   "texts": {
+    "Format text…": ["Format text…", "Mettre en forme…"],
+    "Background": ["Background", "Arrière-plan"],
+    "Clear formatting": ["Clear formatting", "Effacer la mise en forme"],
+    "Select text to format. With no selection, formatting applies to all text.": ["Select text to format. With no selection, formatting applies to all text.", "Sélectionnez le texte à mettre en forme. Sans sélection, la mise en forme s’applique à tout le texte."],
     "Embed font in form": ["Embed font in form", "Intégrer la police au formulaire"],
     "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "Choisissez un fichier de police lisible de 32 Mio maximum."],
     "Text File Compare": ["Text File Compare", "Comparaison de fichiers texte"],

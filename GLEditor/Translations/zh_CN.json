@@ -1,6 +1,10 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Format text…": ["Format text…", "设置文本格式…"],
+    "Background": ["Background", "背景"],
+    "Clear formatting": ["Clear formatting", "清除格式"],
+    "Select text to format. With no selection, formatting applies to all text.": ["Select text to format. With no selection, formatting applies to all text.", "请选择要设置格式的文本。如果没有选择，格式将应用于全部文本。"],
     "Embed font in form": ["Embed font in form", "将字体嵌入窗体"],
     "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "请选择大小不超过 32 MiB 的可读字体文件。"],
     "Text File Compare": ["Text File Compare", "文本文件比较"],

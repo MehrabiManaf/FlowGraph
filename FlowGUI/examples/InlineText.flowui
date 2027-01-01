@@ -50,6 +50,15 @@
           "stretch": 1
         },
         "properties": {
+          "text": "Status   ",
+          "textStyles": [
+            {
+              "start": 0,
+              "length": 6,
+              "fontSize": 18,
+              "bold": true
+            }
+          ],
           "wrap": true,
           "lineNumbers": true
         }

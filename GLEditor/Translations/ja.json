@@ -1,6 +1,10 @@
 {
   "language": "ja",
   "texts": {
+    "Format text…": ["Format text…", "文字の書式設定…"],
+    "Background": ["Background", "背景"],
+    "Clear formatting": ["Clear formatting", "書式をクリア"],
+    "Select text to format. With no selection, formatting applies to all text.": ["Select text to format. With no selection, formatting applies to all text.", "書式を変更するテキストを選択してください。選択しない場合は全文に適用されます。"],
     "Embed font in form": ["Embed font in form", "フォームにフォントを埋め込む"],
     "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "読み取り可能な 32 MiB 以下のフォントファイルを選択してください。"],
     "Text File Compare": ["Text File Compare", "テキストファイル比較"],
