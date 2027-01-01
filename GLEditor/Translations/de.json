@@ -1,6 +1,17 @@
 {
   "language": "de",
   "texts": {
+    "Text style": ["Text style", "Textstil"],
+    "Save as style…": ["Save as style…", "Als Stil speichern…"],
+    "Reset overrides": ["Reset overrides", "Überschreibungen zurücksetzen"],
+    "Update shared style": ["Update shared style", "Gemeinsamen Stil aktualisieren"],
+    "Detach style": ["Detach style", "Stil lösen"],
+    "Get Text Style": ["Get Text Style", "Textstil abrufen"],
+    "Set Text Style": ["Set Text Style", "Textstil festlegen"],
+    "Add Line Edit": ["Add Line Edit", "Textfeld hinzufügen"],
+    "Add Check Box": ["Add Check Box", "Kontrollkästchen hinzufügen"],
+    "Set Item Field": ["Set Item Field", "Elementfeld festlegen"],
+    "Get Item Field": ["Get Item Field", "Elementfeld abrufen"],
     "Text overflow": ["Text overflow", "Textüberlauf"],
     "Clip": ["Clip", "Abschneiden"],
     "Ellipsis": ["Ellipsis", "Auslassungspunkte"],

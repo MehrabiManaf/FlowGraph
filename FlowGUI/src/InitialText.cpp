@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "InitialText.hpp"
 #include "ControlText.hpp"
+#include "Form.hpp"
 #include "Utf8.hpp"
 #include <GLWidgets/Widgets/ColorPicker.hpp>
 
@@ -49,14 +50,15 @@ fg::Font blockFont(const glw::TextBlockStyle& style) {
     return font;
 }
 
-void setBlockFont(glw::TextBlockStyle& style, const fg::Font& font) {
+void setBlockFont(glw::TextBlockStyle& style, const fg::Font& font, std::shared_ptr<const std::string> data) {
     style.size = static_cast<float>(font.size);
     style.underline = font.underline;
     style.strikeout = font.strikeout;
     style.font = nullptr;
     style.face.reset();
-    if (font.bold || font.italic || !font.file.empty()) {
+    if (data || font.bold || font.italic || !font.file.empty()) {
         auto spec = fontSpec(font);
+        spec.data = std::move(data);
         spec.size = 0;
         spec.underline = spec.strikeout = false;
         style.face = std::make_shared<const glw::text::FontSpec>(std::move(spec));
@@ -68,12 +70,14 @@ void applyInitialTextPlacement(glw::TextEdit& editor, const fg::Json& properties
     editor.setLineSpacing(controls::lineSpacing(properties["lineSpacing"].asFloat(1)));
 }
 
-void loadInitialText(glw::TextEdit& editor, const fg::Json& properties) {
+static void loadDocument(glw::TextEdit& editor, const fg::Json& properties, const Control* control) {
     applyInitialTextPlacement(editor, properties);
     const auto& text = properties["text"].asString();
     Cursor cursor{text};
     std::vector<glw::TextEdit::Block> blocks;
-    for (const auto& entry : properties["textStyles"].items()) {
+    const auto& entries = properties["textStyles"].items();
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const auto& entry = entries[i];
         const auto start = entry["start"].asInt(-1), length = entry["length"].asInt();
         if (start < cursor.index || length <= 0 || start > static_cast<std::int64_t>(text.size())) continue;
         const auto from = cursor.positionAt(start);
@@ -82,10 +86,23 @@ void loadInitialText(glw::TextEdit& editor, const fg::Json& properties) {
         glw::TextBlockStyle style;
         style.foreground = glw::colorFromHex(entry["foreground"].asString(), true);
         style.background = glw::colorFromHex(entry["background"].asString(), true);
-        setBlockFont(style, controlFont(entry));
+        setBlockFont(style, controlFont(entry), control && control->rangeFonts.contains(i) ? control->rangeFonts.at(i) : nullptr);
         blocks.push_back({{from, to}, std::move(style)});
     }
     editor.setStyledText(text, std::move(blocks));
+}
+
+void loadInitialText(glw::TextEdit& editor, const fg::Json& properties) { loadDocument(editor, properties, nullptr); }
+void loadInitialText(glw::TextEdit& editor, const Control& control) { loadDocument(editor, control.properties, &control); }
+
+void storeInitialText(Control& control, const glw::TextEdit& editor) {
+    storeInitialText(control.properties, editor);
+    control.rangeFonts.clear();
+    std::size_t index = 0;
+    for (const auto& block : editor.styledBlocks()) {
+        if (block.style.face && block.style.face->data) control.rangeFonts[index] = block.style.face->data;
+        ++index;
+    }
 }
 
 void storeInitialText(fg::Json& properties, const glw::TextEdit& editor) {

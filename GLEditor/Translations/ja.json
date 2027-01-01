@@ -1,6 +1,17 @@
 {
   "language": "ja",
   "texts": {
+    "Text style": ["Text style", "テキストスタイル"],
+    "Save as style…": ["Save as style…", "スタイルとして保存…"],
+    "Reset overrides": ["Reset overrides", "上書きをリセット"],
+    "Update shared style": ["Update shared style", "共有スタイルを更新"],
+    "Detach style": ["Detach style", "スタイルのリンクを解除"],
+    "Get Text Style": ["Get Text Style", "テキストスタイルを取得"],
+    "Set Text Style": ["Set Text Style", "テキストスタイルを設定"],
+    "Add Line Edit": ["Add Line Edit", "入力欄を追加"],
+    "Add Check Box": ["Add Check Box", "チェックボックスを追加"],
+    "Set Item Field": ["Set Item Field", "項目のフィールドを設定"],
+    "Get Item Field": ["Get Item Field", "項目のフィールドを取得"],
     "Text overflow": ["Text overflow", "テキストのはみ出し"],
     "Clip": ["Clip", "切り取り"],
     "Ellipsis": ["Ellipsis", "省略記号"],

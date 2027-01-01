@@ -12,6 +12,14 @@ struct ItemContext {
     std::string source, key, text, column;
     std::atomic<std::int64_t> row{-1}; // rows above this cell may be removed
     std::string state;                 // accessed only by the shared script executor
+    std::map<std::string, fg::Value> fields; // typed Logic values, also executor-only
+
+    // Only the UI thread reads or writes these. Store user edits, never a widget
+    // or a callback. Pristine rows and password fields keep no additional data.
+    std::map<std::string, Control> edits;
+    void remember(const std::string& id, const std::string& type, std::string_view event, const fg::Value& value);
+    void restore(FormItem& target) const;
+    static void trackEditor(glw::Widget& widget, std::weak_ptr<ItemContext> item, std::string id);
 };
 using Item = std::shared_ptr<ItemContext>;
 

@@ -1,11 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include "Form.hpp"
 #include <FlowGraph/Json.hpp>
 #include <FlowGraph/SharedTypes/Font.hpp>
 #include <GLWidgets/Text/Font.hpp>
 #include <algorithm>
 
 namespace flowgui {
+inline const Control& projectTextStyle(const std::string& name) {
+    static const Control inherited;
+    if (name.empty()) return inherited;
+    auto* instance = fg::currentInstance();
+    const auto* form = instance ? static_cast<const FormBindings*>(instance->userData()) : nullptr;
+    if (form && form->project) {
+        const auto& styles = form->project->textStyles;
+        if (auto it = styles.find(name); it != styles.end()) return it->second;
+    }
+    throw fg::ScriptError("Unknown project text style: " + name);
+}
+
 inline constexpr double maximumControlFontSize = 96;
 
 inline bool isFontProperty(std::string_view key) {

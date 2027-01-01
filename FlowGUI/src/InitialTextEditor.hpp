@@ -5,5 +5,6 @@
 namespace flowgui {
 struct Control;
 void showInitialTextEditor(glw::Widget& owner, const Control& control,
-                           std::function<void(const glw::TextEdit&)> accepted, glw::TextRange selection = {});
+                           std::function<void(const glw::TextEdit&)> accepted, glw::TextRange selection = {},
+                           const FormProject* project = nullptr);
 } // namespace flowgui

@@ -447,6 +447,12 @@ void registerStackCommands(fg::Registry& reg) {
         .method("Add Button", [](StackReference& host, std::string text, std::string key) {
             return host.append<TypedControlReference<FormButton>>("Button", std::move(text), std::move(key));
         }, {"Text", "Key"}).describe("Button Clicked on the original layout receives this Key, even for nested rows.")
+        .method("Add Line Edit", [](StackReference& host, std::string text, std::string key) {
+            return host.append<TextTarget>("LineEdit", std::move(text), std::move(key));
+        }, {"Text", "Key"}).describe("Text Changed and Submitted on the original layout receive Key and Text.")
+        .method("Add Check Box", [](StackReference& host, std::string text, std::string key, bool checked) {
+            return host.append<ValueReference<FormCheckBox>>("CheckBox", std::move(text), std::move(key), checked);
+        }, {"Text", "Key", "Checked"}).describe("Toggled on the original layout receives Key and Checked.")
         .method("Add Progress Bar", [](StackReference& host) {
             return host.append<TypedControlReference<glw::ProgressBar>>("ProgressBar");
         })

@@ -6,6 +6,7 @@
 #include "InitialTextEditor.hpp"
 #endif
 #include "DynamicControls.hpp"
+#include "ItemRow.hpp"
 #include "EmbeddedEvents.hpp"
 #include "FormWindows.hpp"
 #include <fstream>
@@ -1698,6 +1699,36 @@ void checkItemForms(const std::filesystem::path& examples, const std::string& pl
     check(list.model()->count() == 2 && caption(list.rowWidget(1)) == "Release notes.txt",
           "item message targeted a different row after sorting");
 
+    // A user edit and a typed field must both follow the model item across unmounts.
+    auto editable = std::make_shared<FormProject>(*project);
+    editable->forms.at("F2").find("Remove")->content = Control{"CheckBox"};
+    auto& events = editable->logic.graphs.back();
+    events.findNode(11)->def = "event:F2/Remove.Toggled";
+    events.findNode(12)->def = "form.set-item-field";
+    events.findNode(12)->defaults = {{"Name", "done"}};
+    events.findNode(12)->typeArgs["T"] = "bool";
+    events.connections.push_back({11, "Checked", 12, "Value"});
+    events.findNode(5)->def = "form.get-item-field";
+    events.findNode(5)->typeArgs["T"] = "bool";
+    events.findNode(5)->defaults = {{"Name", "done"}, {"Default", false}};
+    std::erase_if(events.connections, [](const auto& link) { return link.toNode == 5 || link.fromNode == 5; });
+    events.connections.push_back({5, "Value", 6, "Condition"});
+    auto editView = makeProjectView(editable, {}, plugins, queue.dispatcher(), &worker);
+    auto& editList = dynamic_cast<glw::ListView&>(*editView->children()[2]);
+    ui.mount(std::move(editView));
+    drain();
+    const auto flag = [&](int i) -> glw::CheckBox& {
+        return dynamic_cast<glw::CheckBox&>(*card(editList.rowWidget(i)).children()[3]);
+    };
+    flag(1).toggle();
+    drain();
+    editList.setFilter([](std::size_t i) { return i != 1; });
+    drain();
+    editList.setFilter({});
+    drain();
+    check(flag(1).checked() && !flag(0).checked() && progress(editList.rowWidget(1)) == 100 &&
+          progress(editList.rowWidget(0)) == 35, "typed field or editable control leaked across recycled rows");
+
     auto large = std::make_shared<FormProject>(*project);
     auto items = fg::Json::array();
     for (int i = 0; i < 10000; ++i) {
@@ -3179,6 +3210,15 @@ void checkPortableFonts(const std::filesystem::path& examples) {
     auto project = FormProject::blank();
     project.forms.at(project.startup).root = form.root;
     const auto second = project.add(form);
+    auto& button = *project.forms.at(second).find("Action")->control();
+    project.textStyles["Heading"] = button.styleSnapshot();
+    button.inheritStyle("Heading");
+    auto& body = project.forms.at(second).root.items.emplace_back(FormItem{.id = "Body", .content = Control{"TextEdit"}});
+    glw::TextEdit initial;
+    glw::TextBlockStyle range;
+    setBlockFont(range, chosen, bytes);
+    initial.setStyledText("Example", {{{{0, 0}, {0, 3}}, range}});
+    storeInitialText(*body.control(), initial);
     project.save("PortableFont.flowui");
     std::ifstream input("PortableFont.flowui", std::ios::binary);
     const auto json = fg::Json::parse(std::string(std::istreambuf_iterator<char>(input), {}));
@@ -3186,8 +3226,25 @@ void checkPortableFonts(const std::filesystem::path& examples) {
           "project did not share the embedded font table across forms");
     auto loaded = FormProject::load("PortableFont.flowui", standardControls());
     auto& main = loaded.forms.at(loaded.startup);
-    check(main.find("Caption")->control()->fontData == loaded.forms.at(second).find("Action")->control()->fontData,
+    auto& linked = *loaded.forms.at(second).find("Action");
+    check(main.find("Caption")->control()->fontData == loaded.styled(linked).control()->fontData,
           "different forms loaded separate copies of the same font");
+    auto& heading = loaded.textStyles.at("Heading");
+    glw::TextEdit rangeEditor;
+    loadInitialText(rangeEditor, *loaded.forms.at(second).find("Body")->control());
+    const auto faceData = rangeEditor.blockStyleAt({0, 1}).face;
+    check(faceData && faceData->data == heading.fontData && !rangeEditor.blockStyleAt({0, 5}).face,
+          "inline font did not round-trip through the shared table");
+    heading.properties.set("fontSize", 29.);
+    check(controlFont(loaded.styled(linked).control()->properties).size == 29., "linked style update lost");
+    linked.control()->properties.set("fontSize", 15.);
+    check(controlFont(loaded.styled(linked).control()->properties).size == 15., "style clobbered local font");
+    linked.control()->inheritStyle("Heading");
+    check(controlFont(loaded.styled(linked).control()->properties).size == 29., "style reset failed");
+    auto receiving = FormProject::blank();
+    receiving.textStyles["Heading"] = {};
+    auto otherId = receiving.import(loaded.subset(second));
+    check(receiving.forms.at(otherId).find("Action")->control()->textStyle == "Heading 2", "style import collision");
 
     FormTestRoot ui;
     ui.root().setSize({480, 260});
@@ -3317,9 +3374,17 @@ void checkDynamicControls() {
     const auto button = g.addNode("m:FormStackLayout.Add Button").id;
     g.nodes.back().defaults["Text"] = "Remove";
     g.nodes.back().defaults["Key"] = "file-7";
+    const auto edit = g.addNode("m:FormStackLayout.Add Line Edit").id;
+    g.nodes.back().defaults["Text"] = "Notes";
+    const auto flag = g.addNode("m:FormStackLayout.Add Check Box").id;
+    g.nodes.back().defaults["Text"] = "Ready";
+    g.nodes.back().defaults["Checked"] = true;
+    g.nodes.back().defaults["Key"] = "flag";
+    const auto toggled = g.addNode("event:Rows.Toggled").id;
     const auto clicked = g.addNode("event:Rows.Button Clicked").id;
     const auto status = g.addNode("hostvar:Status").id;
     const auto report = g.addNode("m:FormLabel.Set Text").id;
+    const auto toggledReport = g.addNode("m:FormLabel.Set Text").id;
     const auto clear = g.addNode("m:FormStackLayout.Clear Dynamic Children").id;
     g.connections = {
         {add, "Then", row, "In"}, {listRef, "Value", row, "Target"},
@@ -3328,6 +3393,9 @@ void checkDynamicControls() {
         {size, "Then", meter, "In"}, {row, "Result", meter, "Target"},
         {meter, "Then", progress, "In"}, {meter, "Result", progress, "Target"},
         {progress, "Then", button, "In"}, {row, "Result", button, "Target"},
+        {button, "Then", edit, "In"}, {row, "Result", edit, "Target"},
+        {edit, "Then", flag, "In"}, {row, "Result", flag, "Target"},
+        {toggled, "Then", toggledReport, "In"}, {status, "Value", toggledReport, "Target"}, {toggled, "Key", toggledReport, "Text"},
         {clicked, "Then", report, "In"}, {status, "Value", report, "Target"}, {clicked, "Key", report, "Text"},
         {report, "Then", clear, "In"}, {listRef, "Value", clear, "Target"}};
     form.save("Dynamic.flowui");
@@ -3346,7 +3414,7 @@ void checkDynamicControls() {
     const float initial = title.size().height;
     for (int count = 0; count < 30; ++count) {
         trigger.click();
-        for (int i = 0; i < 6; ++i) queue.applyNext();
+        for (int i = 0; i < 8; ++i) queue.applyNext();
         ui.root().layout();
     }
     check(initial > 0 && title.size().height == initial, "growing scroll content resized the title bar");
@@ -3357,7 +3425,13 @@ void checkDynamicControls() {
     check(title.size().height == initial && scroll.maximumOffset().y > 0, "resizing broke the title or scroll viewport");
     check(rows.children().size() == 31, "dynamic row not appended");
     const auto children = rows.children()[1]->children();
-    check(children.size() == 3, "missing row controls");
+    check(children.size() == 5, "missing row controls");
+    check(dynamic_cast<glw::LineEdit&>(*children[3]).text() == "Notes", "missing dynamic edit text");
+    auto& checkBox = dynamic_cast<glw::CheckBox&>(*children[4]);
+    check(checkBox.checked(), "missing initial check state");
+    checkBox.toggle();
+    queue.applyNext();
+    check(dynamic_cast<glw::Label&>(*rows.children()[0]).text().source == "flag", "nested input lost its key");
     check(dynamic_cast<glw::Label&>(*children[0]).text().source == "File" &&
           children[0]->size().height > 0 && children[1]->bounds().left() >= children[0]->bounds().right(),
           "dynamic label or row layout failed");

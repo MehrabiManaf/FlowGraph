@@ -15,10 +15,10 @@ struct StackReference final : ControlReference {
     int depth = 0;
 
     template<class Target>
-    auto append(const char* type, std::string text = {}, std::string key = {}) const {
+    auto append(const char* type, std::string text = {}, std::string key = {}, bool checked = false) const {
         return Ui::invokeOnUi<std::shared_ptr<Target>>(*this,
             [parent = binding(), send = fire, post = dispatch(), content = content, depth = depth,
-             type, text = std::move(text), key = std::move(key)](glw::Widget& host) mutable {
+             type, checked, text = std::move(text), key = std::move(key)](glw::Widget& host) mutable {
                 if (depth >= Form::maxDepth) throw fg::ScriptError("Layouts are nested too deeply.");
                 std::unique_ptr<glw::Widget> view;
                 if constexpr (std::is_same_v<Target, StackReference>) {
@@ -30,9 +30,15 @@ struct StackReference final : ControlReference {
                 } else {
                     FormItem item{.title = std::move(text), .content = Control{type}};
                     FormEvent callback;
-                    if (send && std::string_view(type) == "Button") {
-                        callback = [send, key](std::string_view event, std::vector<fg::Value>) {
+                    if (std::string_view(type) == "LineEdit") item.control()->properties.set("text", std::move(item.title));
+                    if (std::string_view(type) == "CheckBox") item.control()->properties.set("checked", checked);
+                    if (send) {
+                        callback = [send, key](std::string_view event, std::vector<fg::Value> args) {
                             if (event == "Clicked") send("Button Clicked", {key});
+                            else if (event == "Text Changed" || event == "Submitted" || event == "Toggled") {
+                                args.insert(args.begin(), fg::Value(key));
+                                send(event, std::move(args));
+                            }
                         };
                     }
                     view = findControl(standardControls(), type).create(item, std::move(callback));
@@ -78,7 +84,11 @@ struct StackReference final : ControlReference {
 };
 
 inline const ControlType& stackType() {
-    static const ControlType type{.type = "StackLayout", .events = {{"Button Clicked", {{"Key", "string"}}}},
+    static const ControlType type{.type = "StackLayout", .events = {
+            {"Button Clicked", {{"Key", "string"}}},
+            {"Text Changed", {{"Key", "string"}, {"Text", "string"}}},
+            {"Submitted", {{"Key", "string"}, {"Text", "string"}}},
+            {"Toggled", {{"Key", "string"}, {"Checked", "bool"}}}},
         .targetType = "FormStackLayout", .targetLabel = "Layout", .target = makeTarget<StackReference>};
     return type;
 }

@@ -23,7 +23,11 @@ class FormFonts;
 struct Control {
     std::string type;
     fg::Json properties = fg::Json::object();
-    std::shared_ptr<const std::string> fontData;
+    std::shared_ptr<const std::string> fontData{};
+    std::map<std::size_t, std::shared_ptr<const std::string>> rangeFonts{};
+    std::string textStyle{};
+    void inheritStyle(std::string name);
+    Control styleSnapshot() const;
 };
 
 enum class LayoutKind { Grid, Horizontal, Vertical, Overlay, Tabs, Splitter };
@@ -287,6 +291,8 @@ struct FormProject {
     std::vector<FormAction> actions;
     std::string startup;
     fg::Script logic;
+    std::map<std::string, Control> textStyles;
+    FormItem styled(const FormItem& source) const;
     static FormProject blank();
     static FormProject load(const std::string& path, const ControlCatalog& catalog);
     void save(const std::string& path) const;

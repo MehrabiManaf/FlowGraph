@@ -1,6 +1,17 @@
 {
   "language": "ru",
   "texts": {
+    "Text style": ["Text style", "Стиль текста"],
+    "Save as style…": ["Save as style…", "Сохранить как стиль…"],
+    "Reset overrides": ["Reset overrides", "Сбросить локальные изменения"],
+    "Update shared style": ["Update shared style", "Обновить общий стиль"],
+    "Detach style": ["Detach style", "Отвязать стиль"],
+    "Get Text Style": ["Get Text Style", "Получить стиль текста"],
+    "Set Text Style": ["Set Text Style", "Задать стиль текста"],
+    "Add Line Edit": ["Add Line Edit", "Добавить поле ввода"],
+    "Add Check Box": ["Add Check Box", "Добавить флажок"],
+    "Set Item Field": ["Set Item Field", "Задать поле элемента"],
+    "Get Item Field": ["Get Item Field", "Получить поле элемента"],
     "Text overflow": ["Text overflow", "Переполнение текста"],
     "Clip": ["Clip", "Обрезать"],
     "Ellipsis": ["Ellipsis", "Многоточие"],

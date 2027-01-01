@@ -178,6 +178,42 @@ void registerDialogs(fg::Registry& reg) {
         c.next(0);
     };
     reg.addNode(std::move(state));
+    for (bool write : {false, true}) {
+        fg::NodeDef field;
+        field.id = write ? "form.set-item-field" : "form.get-item-field";
+        field.title = write ? "Set Item Field" : "Get Item Field";
+        field.category = "UI";
+        field.pure = !write;
+        field.style = write ? fg::NodeStyle::Function : fg::NodeStyle::Pure;
+        field.typeParams.push_back({"T", {"bool", "int", "float", "string"}, "string"});
+        if (write) {
+            field.doc = "Store a named scalar in the current item until it is removed. Reusing the name replaces its value.";
+            field.pins = {fg::execIn(), fg::execOut(), fg::dataIn("Name", "string"), fg::dataIn("Value", "T")};
+        } else {
+            field.doc = "Read a field saved by Set Item Field. Missing fields or type mismatches return Default and Found false.";
+            field.pins = {fg::dataIn("Name", "string"), fg::dataIn("Default", "T"), fg::dataOut("Value", "T"),
+                          fg::dataOut("Found", "bool")};
+        }
+        field.run = [write](fg::NodeCtx& c) {
+            auto* owner = static_cast<FormBindings*>(c.instance().userData());
+            auto entry = owner ? owner->item.lock() : Item{};
+            auto name = c.inString(0);
+            if (write) {
+                if (!entry || name.empty()) c.error("Set Item Field needs an item form and a field name.");
+                entry->fields[std::move(name)] = c.in(1);
+                c.next(0);
+            } else {
+                const auto* value = &c.in(1);
+                if (entry) {
+                    auto it = entry->fields.find(name);
+                    if (it != entry->fields.end() && it->second.kind() == value->kind()) value = &it->second;
+                }
+                c.out(0, *value);
+                c.out(1, value != &c.in(1));
+            }
+        };
+        reg.addNode(std::move(field));
+    }
     fg::NodeDef send;
     send.id = "form.send-to-parent";
     send.title = "Send to Parent";

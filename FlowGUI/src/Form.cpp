@@ -207,6 +207,15 @@ struct FormReader {
             } else {
                 Control control{entry["type"].asString()};
                 if (const auto& properties = entry["properties"]; properties.isObject()) control.properties = properties;
+                control.textStyle = entry["textStyle"].asString();
+                if (entry.has("rangeFonts")) {
+                    const auto& ranges = std::as_const(control.properties)["textStyles"].items();
+                    for (const auto& resource : entry["rangeFonts"].items()) {
+                        const auto index = static_cast<std::size_t>(resource["index"].asInt(-1));
+                        if (index >= ranges.size()) throw std::runtime_error("Invalid styled text range.");
+                        control.rangeFonts[index] = fonts.resolve(resource["font"], static_cast<int>(controlFont(ranges[index]).face));
+                    }
+                }
                 if (entry.has("fontResource"))
                     control.fontData = fonts.resolve(entry["fontResource"], static_cast<int>(controlFont(control.properties).face));
                 if (control.type == "SearchField") {
@@ -343,6 +352,17 @@ fg::Json writeLayout(const FormLayout& layout, FormFonts& fonts) {
         if (placement.size()) entry.set("placement", std::move(placement));
         if (const auto* control = item.control()) {
             entry.set("type", control->type);
+            if (!control->textStyle.empty()) entry.set("textStyle", control->textStyle);
+            if (!control->rangeFonts.empty()) {
+                auto resources = fg::Json::array();
+                for (const auto& [index, data] : control->rangeFonts) {
+                    auto resource = fg::Json::object();
+                    resource.set("index", static_cast<std::int64_t>(index));
+                    resource.set("font", fonts.include(data));
+                    resources.push(std::move(resource));
+                }
+                entry.set("rangeFonts", std::move(resources));
+            }
             if (control->fontData) entry.set("fontResource", fonts.include(control->fontData));
             if (control->properties.size()) entry.set("properties", control->properties);
         } else {

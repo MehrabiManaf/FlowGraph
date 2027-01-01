@@ -1,6 +1,17 @@
 {
   "language": "ko",
   "texts": {
+    "Text style": ["Text style", "텍스트 스타일"],
+    "Save as style…": ["Save as style…", "스타일로 저장…"],
+    "Reset overrides": ["Reset overrides", "재정의 초기화"],
+    "Update shared style": ["Update shared style", "공유 스타일 업데이트"],
+    "Detach style": ["Detach style", "스타일 연결 해제"],
+    "Get Text Style": ["Get Text Style", "텍스트 스타일 가져오기"],
+    "Set Text Style": ["Set Text Style", "텍스트 스타일 설정"],
+    "Add Line Edit": ["Add Line Edit", "텍스트 입력란 추가"],
+    "Add Check Box": ["Add Check Box", "체크박스 추가"],
+    "Set Item Field": ["Set Item Field", "항목 필드 설정"],
+    "Get Item Field": ["Get Item Field", "항목 필드 가져오기"],
     "Text overflow": ["Text overflow", "텍스트 넘침"],
     "Clip": ["Clip", "자르기"],
     "Ellipsis": ["Ellipsis", "말줄임표"],

@@ -2146,7 +2146,10 @@ private:
             eventField(propertySection(*body, "Events"), id, "Toggled");
         }
         if (type) {
-            controlFields(*body, *item, *control, *type);
+            if (callbacks_.project && !control->textStyle.empty()) {
+                auto resolved = callbacks_.project->styled(*item);
+                controlFields(*body, resolved, *resolved.control(), *type);
+            } else controlFields(*body, *item, *control, *type);
             if (type->type != "Spacer" && type->type != "Separator" && type->type != "MenuBar") contextFields(*body, *item);
         }
         else layoutFields(*body, id, *item->layout());
@@ -2407,7 +2410,66 @@ private:
         }
     }
 
+    void styleField(PropertyGrid& fields, const FormItem& item) {
+        const auto id = item.id;
+        const auto current = item.control()->textStyle;
+        std::vector<std::string> keys{""};
+        std::vector<glw::LocalizedText> names{tr("Default")};
+        for (const auto& [key, style] : callbacks_.project->textStyles) {
+            keys.push_back(key);
+            names.emplace_back(key);
+        }
+        const auto index = std::ranges::find(keys, current) - keys.begin();
+        names.push_back(tr("Save as style…"));
+        if (!current.empty()) {
+            names.push_back(tr("Reset overrides"));
+            names.push_back(tr("Update shared style"));
+            names.push_back(tr("Detach style"));
+        }
+        fields.addRow(tr("Text style"), std::make_unique<glw::ComboBox>(glw::ComboBox::Props{
+            .items = std::move(names), .current = static_cast<std::size_t>(index) < keys.size() ? static_cast<std::size_t>(index) : 0,
+            .onChanged = [this, id, keys, current](std::size_t i) {
+                if (i == keys.size()) {
+                    auto name = std::make_shared<std::string>();
+                    auto field = std::make_unique<glw::LineEdit>();
+                    field->setOnChanged([name](const auto& text) { *name = text; });
+                    glw::showDialog(*this, {.title = tr("Save as style…"), .content = std::move(field),
+                        .buttons = {tr("Apply"), tr("Cancel")},
+                        .onClosed = [this, alive = std::weak_ptr<int>(alive_), name, id](auto choice) {
+                            if (alive.expired()) return;
+                            defer([this, id] { refreshItemDetails(id); });
+                            if (choice != 0u) return;
+                            editProject([id, name](FormProject& project, std::string& active) {
+                                if (name->find_first_not_of(" \t\r\n") == name->npos || project.textStyles.contains(*name))
+                                    throw std::runtime_error("Choose a unique, non-empty style name.");
+                                auto& target = *project.forms.at(active).find(id);
+                                project.textStyles.emplace(*name, project.styled(target).control()->styleSnapshot());
+                                target.control()->inheritStyle(*name);
+                            });
+                        }});
+                    return;
+                }
+                if (i == keys.size() + 2) {
+                    editProject([id, current](FormProject& project, std::string& active) {
+                        auto& target = *project.forms.at(active).find(id);
+                        project.textStyles.at(current) = project.styled(target).control()->styleSnapshot();
+                        target.control()->inheritStyle(current);
+                    });
+                    return;
+                }
+                auto changed = form_;
+                auto& target = *changed.find(id);
+                if (i == keys.size() + 3) {
+                    target = callbacks_.project->styled(target);
+                    target.control()->textStyle.clear();
+                } else target.control()->inheritStyle(i < keys.size() ? keys[i] : current);
+                save(std::move(changed));
+                defer([this, id] { refreshControl(id, true); });
+            }}));
+    }
+
     void fontField(PropertyGrid& fields, const FormItem& item) {
+        if (callbacks_.project) styleField(fields, item);
         const auto font = controlFont(item.control()->properties);
         const auto data = item.control()->fontData;
         const auto apply = [this, id = item.id, alive = std::weak_ptr<int>(alive_)](const fg::Font& value, FormFonts::Data file) {
@@ -2425,8 +2487,10 @@ private:
             auto changed = form_;
             auto* target = changed.find(id);
             if (!target || !target->control()) return;
-            if (controlFont(target->control()->properties) == value && file == target->control()->fontData) return;
+            if (target->control()->textStyle.empty() && controlFont(target->control()->properties) == value && file == target->control()->fontData) return;
             storeControlFont(target->control()->properties, value);
+            if (!target->control()->textStyle.empty() && value == fg::Font{})
+                target->control()->properties.set("fontSize", 0.);
             target->control()->fontData = std::move(file);
             if (save(std::move(changed))) refreshControl(id, true);
         };
@@ -2605,10 +2669,10 @@ private:
                 editor->setMinimumSize({100, 92});
                 editor->setFixedHeight(104);
                 editor->setWrap(true);
-                loadInitialText(*editor, control.properties);
+                loadInitialText(*editor, control);
                 const auto update = [this, id = item.id, view = editor.get()] {
                     auto changed = form_;
-                    storeInitialText(changed.find(id)->control()->properties, *view);
+                    storeInitialText(*changed.find(id)->control(), *view);
                     if (save(std::move(changed), "text:" + id)) refreshLater();
                 };
                 editor->setOnChanged(update);
@@ -2620,15 +2684,17 @@ private:
                 auto& format = column->add(std::make_unique<glw::Button>(tr("Format text…"), [this, id = item.id, &initialText] {
                     const auto* source = form_.find(id);
                     if (!source || !source->control()) return;
-                    showInitialTextEditor(*this, *source->control(), [this, id, alive = std::weak_ptr<int>(alive_)](const auto& view) {
+                    const auto styled = callbacks_.project ? callbacks_.project->styled(*source) : *source;
+                    showInitialTextEditor(*this, *styled.control(), [this, id, alive = std::weak_ptr<int>(alive_)](const auto& view) {
                         if (alive.expired()) return;
                         auto changed = form_;
                         auto* target = changed.find(id);
                         if (!target || !target->control()) return;
-                        storeInitialText(target->control()->properties, view);
-                        if (target->control()->properties == form_.find(id)->control()->properties) return;
+                        storeInitialText(*target->control(), view);
+                        if (target->control()->properties == form_.find(id)->control()->properties &&
+                            target->control()->rangeFonts == form_.find(id)->control()->rangeFonts) return;
                         if (save(std::move(changed))) refreshControl(id, true);
-                    }, initialText.selection());
+                    }, initialText.selection(), callbacks_.project);
                 }));
                 format.label().setElide(true);
                 appearance.addRow(tr("Initial text"), std::move(column));
@@ -3286,7 +3352,10 @@ private:
             }
         }
         const auto& type = findControl(catalog_, item.control()->type);
-        auto view = type.createWithActions ? type.createWithActions(item, {}, makeActions(actions())) : type.create(item, {});
+        std::optional<FormItem> styled;
+        if (callbacks_.project && !item.control()->textStyle.empty()) styled = callbacks_.project->styled(item);
+        const auto& display = styled ? *styled : item;
+        auto view = type.createWithActions ? type.createWithActions(display, {}, makeActions(actions())) : type.create(display, {});
         if (auto* chart = dynamic_cast<glw::Chart*>(view.get())) chart->setAnimated(false);
         return view;
     }

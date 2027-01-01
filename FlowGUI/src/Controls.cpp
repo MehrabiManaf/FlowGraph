@@ -1482,6 +1482,16 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
                 else widget.setVisible(visible);
             });
         }, {"Visible"})
+        .method("Set Text Style", [](ControlReference& target, std::string name) {
+            const auto& style = projectTextStyle(name);
+            auto spec = fontSpec(controlFont(style.properties));
+            spec.data = style.fontData;
+            const auto ink = parseChartColor(style.properties["textColor"].asString());
+            target.update<glw::Widget>([spec, ink](glw::Widget& widget) {
+                widget.setFontOverride(spec);
+                setControlTextColor(widget, ink);
+            });
+        }, {"Name"}).describe("Apply a project text style by name. Leave Name empty to follow the theme.")
         .method("Set Font", [](ControlReference& target, fg::Font font) {
             font.validate();
             target.update<glw::Widget>([spec = fontSpec(font)](glw::Widget& widget) { widget.setFontOverride(spec); });
@@ -1597,7 +1607,7 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
     // Keep the original label IDs executable while offering a single shared command in the palette.
     reg.mutableFunction("FormLabel.Set Font Size")->userCreatable = false;
     for (const char* name : {"FormLabel.Set Wrap Text", "FormLabel.Set Elide"})
-        reg.mutableFunction(name)->deprecation = {"0.8.0", "Use Set Text Overflow."};
+        reg.mutableFunction(name)->deprecation = {"0.9.0", "Use Set Text Overflow."};
     for (const char* id : {"m:FormLabel.Set Text Overflow", "m:FormButton.Set Text Overflow"})
         fg::advancedInputs(reg, id, {"Max Lines"});
     reg.mutableFunction("FormLabel.Set Text Color (Color)")->userCreatable = false;

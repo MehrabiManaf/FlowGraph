@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
 #include "FormFonts.hpp"
+#include "ControlFont.hpp"
 #include "FileIo.hpp"
 #include <FlowGraphExtensions/Project.hpp>
 #include <algorithm>
@@ -240,6 +241,10 @@ void FormProject::validate() const {
         if (form.logic.name.find_first_not_of(" \t\r\n") == id.npos || !names.insert(form.logic.name).second)
             throw std::runtime_error("Each form needs a unique name.");
         if (!form.actions.empty()) throw std::runtime_error("Project actions must be defined at application level.");
+        form.forEachControl([&](const FormItem& item) {
+            const auto& name = item.control()->textStyle;
+            if (!name.empty() && !textStyles.contains(name)) throw std::runtime_error("Missing text style: " + name);
+        });
         form.validateActions(actions);
         if (!form.logic.graphs.empty() || !form.logic.variables.empty() || !form.logic.structs.empty() ||
             !form.logic.extensions.empty())
@@ -282,12 +287,48 @@ void FormProject::erase(const std::string& id) {
     forms.erase(id);
 }
 
+// A font is one override, so an explicit regular face can override a bold style.
+void Control::inheritStyle(std::string name) {
+    textStyle = std::move(name);
+    fontData.reset();
+    std::erase_if(properties.members(), [&](const auto& field) {
+        return isFontProperty(field.first) || field.first == (type == "Label" ? "color" : "textColor");
+    });
+}
+
+Control Control::styleSnapshot() const {
+    Control style;
+    style.fontData = fontData;
+    storeControlFont(style.properties, controlFont(properties));
+    const auto& ink = properties[type == "Label" ? "color" : "textColor"];
+    if (ink.isString()) style.properties.set("textColor", ink);
+    return style;
+}
+
+FormItem FormProject::styled(const FormItem& source) const {
+    auto item = source;
+    auto* control = item.control();
+    if (!control) return item;
+    auto it = textStyles.find(control->textStyle);
+    if (it == textStyles.end()) return item;
+    const auto& style = it->second;
+    if (!std::ranges::any_of(control->properties.members(), [](const auto& field) { return isFontProperty(field.first); })) {
+        storeControlFont(control->properties, controlFont(style.properties));
+        control->fontData = style.fontData;
+    }
+    const auto ink = control->type == "Label" ? "color" : "textColor";
+    if (!control->properties.has(ink) && style.properties.has("textColor"))
+        control->properties.set(ink, style.properties["textColor"]);
+    return item;
+}
+
 FormProject FormProject::subset(const std::string& id) const {
     FormProject result;
     result.nextId_ = nextId_;
     result.startup = id;
     result.logic = logic;
     result.actions = actions;
+    result.textStyles = textStyles;
     std::vector<std::string> pending{id};
     // Include the definitions referenced by the application script, even when they are not inline.
     linkedForms(logic, [&](const auto& key) { pending.push_back(key.substr(5)); });
@@ -316,6 +357,18 @@ std::string FormProject::import(FormProject other) {
     // Check version conflicts before moving any forms or rebinding actions.
     const auto requirements = fg::extensions::mergeRequirements(logic.extensions, other.logic.extensions);
     other.logic.extensions.clear();
+    std::map<std::string, std::string> names;
+    for (auto& [name, style] : other.textStyles) {
+        auto key = name;
+        for (int i = 2; textStyles.contains(key); ++i) key = name + " " + std::to_string(i);
+        names.emplace(name, key);
+        textStyles.emplace(key, std::move(style));
+    }
+    for (auto& [id, form] : other.forms)
+        form.forEachControl([&](const FormItem& item) {
+            const auto& key = item.control()->textStyle;
+            if (names.contains(key)) form.find(item.id)->control()->textStyle = names.at(key);
+        });
     std::map<std::string, std::string> ids;
     for (auto& [key, form] : other.forms) ids.emplace(key, add(std::move(form)));
     Bindings keys;
@@ -326,11 +379,18 @@ std::string FormProject::import(FormProject other) {
         remap(forms.at(id), [&](const std::string& source) { return "form:" + ids.at(source.substr(5)); });
     }
     for (auto& graph : other.logic.graphs)
-        for (auto& node : graph.nodes)
+        for (auto& node : graph.nodes) {
+            if ((node.def == "fn:UI.Get Text Style" || node.def == "m:FormControl.Set Text Style") &&
+                node.defaults.contains("Name")) {
+                auto& name = node.defaults.at("Name");
+                if (name.kind() == fg::Value::Kind::String && names.contains(name.str()))
+                    name = fg::Value(names.at(name.str()));
+            }
             if (referencesForm(node) && node.defaults.contains("Form")) {
                 auto& value = node.defaults.at("Form");
                 if (!value.str().empty()) value = fg::Value("form:" + ids.at(value.str().substr(5)));
             }
+        }
     merge(logic, std::move(other.logic), keys);
     logic.extensions = requirements;
     return ids.at(other.startup);
@@ -351,6 +411,13 @@ FormProject FormProject::load(const std::string& path, const ControlCatalog& cat
         const auto storage = version >= 2 ? Form::Storage::Project : Form::Storage::Standalone;
         FormFonts fonts;
         fonts.read(json["fonts"]);
+        for (const auto& [key, data] : json["textStyles"].members()) {
+            if (key.empty() || !data["properties"].isObject()) throw std::runtime_error("Invalid text style.");
+            auto& style = project.textStyles[key];
+            style.properties = data["properties"];
+            if (data.has("fontResource"))
+                style.fontData = fonts.resolve(data["fontResource"], static_cast<int>(controlFont(style.properties).face));
+        }
         for (const auto& entry : json["forms"].items()) {
             const auto id = entry["id"].asString();
             if (!project.forms.emplace(id, Form::fromJson(entry, catalog, storage, &fonts)).second)
@@ -405,6 +472,16 @@ void FormProject::save(const std::string& path) const {
         entries.push(std::move(entry));
     }
     json.set("forms", std::move(entries));
+    if (!textStyles.empty()) {
+        auto entriesByName = fg::Json::object();
+        for (const auto& [key, style] : textStyles) {
+            auto entry = fg::Json::object();
+            entry.set("properties", style.properties);
+            if (style.fontData) entry.set("fontResource", fonts.include(style.fontData));
+            entriesByName.set(key, std::move(entry));
+        }
+        json.set("textStyles", std::move(entriesByName));
+    }
     fonts.write(json);
     fg::file::replace(path, json.dump(2));
 }

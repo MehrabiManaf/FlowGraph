@@ -727,9 +727,29 @@ private:
                     return view;
                 }
             }
-            const FormEvent handler = designProject_ ? FormEvent{} : FormEvent(fireEvent);
-            view = type.createWithActions ? type.createWithActions(item, handler, actions_) : type.create(item, handler);
+            FormEvent handler = designProject_ ? FormEvent{} : FormEvent(fireEvent);
+            const auto* project = designProject_ ? designProject_ : project_.get();
+            std::optional<FormItem> styled;
+            if (project && !item.control()->textStyle.empty()) styled = project->styled(item);
+            const auto row = bindings_->item.lock();
+            if (row) {
+                if (row->edits.contains(item.id)) {
+                    if (!styled) styled = item;
+                    row->restore(*styled);
+                }
+                if (!item.control()->properties["echoMode"].asInt() && type.type != "TextEdit") {
+                    handler = [weak = bindings_->item, id = item.id, kind = item.control()->type, fireEvent]
+                              (std::string_view event, std::vector<fg::Value> args) {
+                        if (auto entry = weak.lock(); entry && !args.empty())
+                            entry->remember(id, kind, event, args.front());
+                        fireEvent(event, std::move(args));
+                    };
+                }
+            }
+            const auto& display = styled ? *styled : item;
+            view = type.createWithActions ? type.createWithActions(display, handler, actions_) : type.create(display, handler);
             if (item.control()->type == "TextEdit") {
+                if (row) controls::ItemContext::trackEditor(*view, row, item.id);
                 const auto name = item.control()->properties["scrollGroup"].asString();
                 if (!name.empty()) {
                     auto& group = scrollGroups_[name];

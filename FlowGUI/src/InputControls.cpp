@@ -19,6 +19,28 @@
 #include <set>
 
 namespace flowgui::controls {
+void ItemContext::remember(const std::string& id, const std::string& type, std::string_view event, const fg::Value& value) {
+    if (type == "LineEdit" && event == "Text Changed")
+        edits[id].properties.set("text", value.str());
+    else if (type == "CheckBox" && event == "Toggled")
+        edits[id].properties.set("checked", value.toBool());
+    else if ((type == "SpinBox" || type == "Slider") && event == "Value Changed")
+        edits[id].properties.set("value", value.toFloat());
+    else if (type == "ComboBox" && event == "Selection Changed")
+        edits[id].properties.set("selected", value.str());
+}
+
+void ItemContext::restore(FormItem& target) const {
+    auto found = edits.find(target.id);
+    if (found == edits.end()) return;
+    auto& control = *target.control();
+    if (control.type == "TextEdit") {
+        std::erase_if(control.properties.members(), [](const auto& member) { return member.first == "textStyles"; });
+        control.rangeFonts = found->second.rangeFonts;
+    }
+    for (const auto& [field, value] : found->second.properties.members()) control.properties.set(field, value);
+}
+
 namespace {
 struct NamedItem {
     std::string key, label;
@@ -122,12 +144,14 @@ public:
 struct BlockFormat {
     ColorInput foreground, background;
     fg::Font font;
-    bool needsFontLoad() const { return !font.file.empty() || font.bold || font.italic; }
+    std::shared_ptr<const std::string> data{};
+    bool needsFontLoad() const { return data || !font.file.empty() || font.bold || font.italic; }
 };
 using FormatInput = std::shared_ptr<const BlockFormat>;
 
 class FormTextEdit final : public glw::TextEdit {
 public:
+    std::function<void()> saveEdit;
     FormTextEdit(const FormItem& item, const FormEvent& fire) {
         const ControlSettings settings(item);
         configureField(*this, settings);
@@ -138,9 +162,11 @@ public:
         setLineNumbers(settings["lineNumbers"].asBool());
         setWrap(settings["wrap"].asBool());
         setReadOnly(settings["readOnly"].asBool());
-        loadInitialText(*this, item.control()->properties);
+        loadInitialText(*this, *item.control());
         if (fire) setOnChanged([this, fire] {
-            if (!programmatic_) emit(fire, "Text Changed", {text()});
+            if (programmatic_) return;
+            if (saveEdit) saveEdit();
+            emit(fire, "Text Changed", {text()});
         });
         if (fire) setOnCaretChanged([this, fire](glw::TextPosition caret) {
             if (!programmatic_) emit(fire, "Caret Changed", {static_cast<std::int64_t>(caret.line),
@@ -159,7 +185,7 @@ public:
                                   static_cast<float>(font.size), font.underline, font.strikeout};
         if (format->needsFontLoad()) {
             if (!context()) throw fg::ScriptError("A custom font needs a mounted Text Edit.");
-            setBlockFont(style, font);
+            setBlockFont(style, font, format->data);
             try { style.font = &context()->fonts.resolve(*style.face); }
             catch (const std::exception& e) { throw fg::ScriptError("Could not load font " + font.file + ". " + e.what()); }
         }
@@ -638,6 +664,13 @@ void addFieldCommands(Commands<View>& commands) {
 
 }
 
+void ItemContext::trackEditor(glw::Widget& widget, std::weak_ptr<ItemContext> item, std::string id) {
+    auto& editor = static_cast<FormTextEdit&>(widget);
+    editor.saveEdit = [item, id = std::move(id), &editor] {
+        if (auto row = item.lock()) storeInitialText(row->edits[id], editor);
+    };
+}
+
 ControlType comboBoxType() {
     return {.type = "ComboBox", .events = {{"Selection Changed", {{"Key", "string"}, {"Text", "string"}}}},
         .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<FormComboBox>(item, fire); },
@@ -791,6 +824,16 @@ ControlType textEditType() {
                 .makePure().withCategory("UI|Text").withResultName("Style").withKeywords("font highlight color format rich text")
                 .withDoc("Leave colors and Font File unset and Size at zero to inherit. Use a TTF or OTF file for a specific face, including bold or italic. Face is the zero-based index in a font collection.");
             reg.mutableFunction("UI.Make Text Style")->userCreatable = false;
+            reg.addFunction("UI.Get Text Style", [](std::string name) {
+                const auto& style = projectTextStyle(name);
+                auto result = std::make_shared<BlockFormat>();
+                result->font = controlFont(style.properties);
+                result->data = style.fontData;
+                const auto& ink = style.properties["textColor"].asString();
+                if (!ink.empty()) result->foreground = std::make_shared<fg::Color>(fg::Color::parse(ink));
+                return result;
+            }, {"Name"}).makePure().withCategory("UI|Text").withResultName("Style")
+                .withDoc("Use a named project style, including its embedded font, in a text block or selection.");
             reg.addFunction("UI.Text Style", [](ColorInput foreground, ColorInput background, fg::Font font) {
                 font.validate();
                 return std::make_shared<BlockFormat>(BlockFormat{std::move(foreground), std::move(background), std::move(font)});

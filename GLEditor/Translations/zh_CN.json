@@ -1,6 +1,17 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Text style": ["Text style", "文本样式"],
+    "Save as style…": ["Save as style…", "保存为样式…"],
+    "Reset overrides": ["Reset overrides", "重置本地设置"],
+    "Update shared style": ["Update shared style", "更新共享样式"],
+    "Detach style": ["Detach style", "解除样式关联"],
+    "Get Text Style": ["Get Text Style", "获取文本样式"],
+    "Set Text Style": ["Set Text Style", "设置文本样式"],
+    "Add Line Edit": ["Add Line Edit", "添加单行输入框"],
+    "Add Check Box": ["Add Check Box", "添加复选框"],
+    "Set Item Field": ["Set Item Field", "设置项目字段"],
+    "Get Item Field": ["Get Item Field", "获取项目字段"],
     "Text overflow": ["Text overflow", "文本溢出"],
     "Clip": ["Clip", "裁剪"],
     "Ellipsis": ["Ellipsis", "省略号"],

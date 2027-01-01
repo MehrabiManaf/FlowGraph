@@ -1,6 +1,17 @@
 {
   "language": "fa",
   "texts": {
+    "Text style": ["Text style", "سبک متن"],
+    "Save as style…": ["Save as style…", "ذخیره به‌عنوان سبک…"],
+    "Reset overrides": ["Reset overrides", "بازنشانی تغییرات محلی"],
+    "Update shared style": ["Update shared style", "به‌روزرسانی سبک مشترک"],
+    "Detach style": ["Detach style", "جدا کردن سبک"],
+    "Get Text Style": ["Get Text Style", "دریافت سبک متن"],
+    "Set Text Style": ["Set Text Style", "تنظیم سبک متن"],
+    "Add Line Edit": ["Add Line Edit", "افزودن ورودی متن"],
+    "Add Check Box": ["Add Check Box", "افزودن کادر انتخاب"],
+    "Set Item Field": ["Set Item Field", "تنظیم فیلد آیتم"],
+    "Get Item Field": ["Get Item Field", "دریافت فیلد آیتم"],
     "Text overflow": ["Text overflow", "سرریز متن"],
     "Clip": ["Clip", "برش"],
     "Ellipsis": ["Ellipsis", "سه‌نقطه"],

@@ -4,6 +4,7 @@
 #include <FlowGraphGLEditor/FontPicker.hpp>
 #include <GLWidgets/Widgets/ColorPicker.hpp>
 #include <GLWidgets/Widgets/Dialog.hpp>
+#include <GLWidgets/Widgets/ComboBox.hpp>
 #include <GLWidgets/Widgets/Layout.hpp>
 #include <GLWidgets/Widgets/UiRoot.hpp>
 
@@ -13,7 +14,7 @@ using glw::tr;
 
 class InitialTextEditor final : public glw::Widget {
 public:
-    explicit InitialTextEditor(const Control& control) {
+    explicit InitialTextEditor(const Control& control, const FormProject* project) {
         setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Vertical, 8.f));
         setMinimumSize({400, 0});
         add(std::make_unique<glw::Label>(glw::Label::Props{
@@ -29,7 +30,27 @@ public:
         base.data = control.fontData;
         editor->setFontOverride(base);
         editor->setTextColorOverride(glw::colorFromHex(control.properties["textColor"].asString(), true));
-        loadInitialText(*editor, control.properties);
+        loadInitialText(*editor, control);
+        if (project && !project->textStyles.empty()) {
+            std::vector<glw::LocalizedText> names{tr("Text style")};
+            std::vector<Control> styles;
+            for (const auto& [name, style] : project->textStyles) {
+                names.emplace_back(name);
+                styles.push_back(style);
+            }
+            auto& picker = add(std::make_unique<glw::ComboBox>(glw::ComboBox::Props{.items = std::move(names)}));
+            picker.setOnChanged([this, &picker, styles](std::size_t i) {
+                if (!i || i > styles.size()) return;
+                const auto& style = styles[i - 1];
+                auto ink = propertyColor(style.properties["textColor"].asString(), *context());
+                editor->formatBlocks(target(), [&](auto& run) {
+                    setBlockFont(run, controlFont(style.properties), style.fontData);
+                    run.foreground = ink;
+                });
+                picker.setCurrent(0);
+                editor->focus();
+            });
+        }
 
         auto& bar = add(std::make_unique<glw::Widget>());
         bar.setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Horizontal, 5.f));
@@ -73,7 +94,8 @@ private:
 
     void chooseFont() {
         const auto range = target();
-        const auto original = blockFont(editor->blockStyleAt(range.from));
+        const auto style = editor->blockStyleAt(range.from);
+        const auto original = blockFont(style);
         fged::gl::showFontPicker(*this, original, [this, alive = std::weak_ptr<int>(lifetime_), range, original](const fg::Font& chosen) {
             if (alive.expired() || chosen == original) return;
             // Changing the size of a mixed selection must preserve its bold and italic runs.
@@ -88,17 +110,17 @@ private:
                     font.file = chosen.file;
                     font.face = chosen.face;
                 }
-                if (font != blockFont(run)) setBlockFont(run, font);
+                if (font != blockFont(run)) setBlockFont(run, font, run.face && run.face->file == font.file ? run.face->data : nullptr);
             });
             editor->focus();
-        }, maximumControlFontSize);
+        }, maximumControlFontSize, style.face ? style.face->data : nullptr);
     }
 };
 } // namespace
 
 void showInitialTextEditor(glw::Widget& owner, const Control& control,
-                           std::function<void(const glw::TextEdit&)> accepted, glw::TextRange selection) {
-    auto content = std::make_unique<InitialTextEditor>(control);
+                           std::function<void(const glw::TextEdit&)> accepted, glw::TextRange selection, const FormProject* project) {
+    auto content = std::make_unique<InitialTextEditor>(control, project);
     auto* editor = content->editor;
     const bool opened = glw::showDialog(owner, {.title = tr("Initial text"), .content = std::move(content),
         .buttons = {tr("Apply"), tr("Cancel")},
