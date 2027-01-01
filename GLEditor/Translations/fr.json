@@ -1,6 +1,12 @@
 {
   "language": "fr",
   "texts": {
+    "Vertical text alignment": ["Vertical text alignment", "Alignement vertical du texte"],
+    "Text direction": ["Text direction", "Sens du texte"],
+    "Left to right": ["Left to right", "De gauche à droite"],
+    "Right to left": ["Right to left", "De droite à gauche"],
+    "Left": ["Left", "Gauche"],
+    "Right": ["Right", "Droite"],
     "Format text…": ["Format text…", "Mettre en forme…"],
     "Background": ["Background", "Arrière-plan"],
     "Clear formatting": ["Clear formatting", "Effacer la mise en forme"],

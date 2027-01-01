@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlColors.hpp"
+#include "ControlText.hpp"
 #include "DynamicControls.hpp"
 #include "Utf8.hpp"
 #include <GLWidgets/Widgets/Layout.hpp>
@@ -19,6 +20,7 @@ public:
     FormButton(const FormItem& item, FormEvent fire)
         : Button(glw::LocalizedText(item.title), [fire] { emit(fire, "Clicked"); }), fire_(std::move(fire)) {
         const ControlSettings props(item);
+        configureTextPlacement(label(), item.control()->properties, 1);
         setToolTip(glw::LocalizedText(props["tooltip"].asString()));
         setEnabled(props["enabled"].asBool());
         appearance_ = std::clamp<std::int64_t>(props["appearance"].asInt(), 0, 3);
@@ -42,6 +44,7 @@ public:
                 glw::Icon image_;
             };
             setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Horizontal, 6.0f));
+            label().setStretch(1);
             addChild(std::make_unique<ButtonIcon>(std::move(icon)), 0);
         }
     }
@@ -141,6 +144,7 @@ class FormLabel final : public ValueWidget<glw::Label, std::string> {
 public:
     explicit FormLabel(const FormItem& item)
         : ValueWidget(props(item), item.title) {
+        configureTextPlacement(*this, item.control()->properties);
         setHitTestVisible(true);
         setToolTip(glw::LocalizedText(ControlSettings(item)["tooltip"].asString()));
         setTextColor(parseChartColor(ControlSettings(item)["color"].asString()));
@@ -159,10 +163,7 @@ private:
 
     static Props props(const FormItem& item) {
         const ControlSettings settings(item);
-        constexpr glw::text::TextAlignment alignments[]{glw::text::TextAlignment::Start, glw::text::TextAlignment::Center,
-                                                        glw::text::TextAlignment::End};
         return {.text = glw::LocalizedText(item.title),
-                .alignment = alignments[std::clamp<std::int64_t>(settings["textAlignment"].asInt(), 0, 2)],
                 .wrap = settings["wrap"].asBool(), .elide = settings["elide"].asBool()};
     }
 };
@@ -253,6 +254,7 @@ ControlType buttonType() {
         .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<FormButton>(item, std::move(fire)); },
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             Commands<FormButton> commands{reg, id, widget, dispatch, "FormButton"};
+            addTextPlacement(commands, [](FormButton& button) -> glw::Label& { return button.label(); });
             commands.add("Set Text", {"Text"}, +[](FormButton& button, std::string text) { button.setText(glw::LocalizedText(std::move(text))); });
             commands.add("Set Enabled", {"Enabled"}, +[](FormButton& button, bool value) { button.setEnabled(value); });
             colorCommand(commands, "Set Accent Color", {"Color"},
@@ -280,16 +282,11 @@ ControlType labelType() {
             if (!id.empty()) return;
             Commands<FormLabel, ValueReference<FormLabel>> commands{reg, id, widget, dispatch, "FormLabel"};
             addValueCommands(commands, "Get Text", "Set Text", "Text");
-            using Alignment = glw::text::TextAlignment;
-            reg.registerEnum<Alignment>("TextAlignment", "UI").value("Start", Alignment::Start)
-                .value("Center", Alignment::Center).value("End", Alignment::End);
+            addTextPlacement(commands);
             commands.add("Set Font Size", {"Size"}, +[](FormLabel& label, double size) {
                 setControlFontSize(label, size);
             });
             commands.methods->describe("Set the font size in device-independent pixels. Zero follows the theme.");
-            commands.add("Set Text Alignment", {"Alignment"}, +[](FormLabel& label, Alignment alignment) {
-                label.setTextAlignment(alignment);
-            });
             commands.add("Set Wrap Text", {"Wrap"}, +[](FormLabel& label, bool wrap) { label.setWrap(wrap); });
             commands.add("Set Elide", {"Elide"}, +[](FormLabel& label, bool elide) { label.setElide(elide); });
             commands.methods->describe("Shorten a single line with an ellipsis. Wrapping takes precedence.");
@@ -299,7 +296,7 @@ ControlType labelType() {
                 +[](FormLabel& label, ChartColor color) { label.setTextColor(color); });
         },
         .properties = {{"tooltip", "Tooltip", ""}, {"color", "Text color", ""}, {"fontSize", "Font size", 0.0, {}, 0, 96},
-                       {"textAlignment", "Text alignment", 0, {"Start", "Center", "End"}}, {"wrap", "Wrap text", false},
+                       {"wrap", "Wrap text", false},
                        {"elide", "Elide text", false}},
         .setTitle = [](glw::Widget& widget, const std::string& text) { static_cast<FormLabel&>(widget).setCaption(text); },
         .targetType = "FormLabel", .targetLabel = "Label", .target = makeTarget<ValueReference<FormLabel>>};
@@ -335,8 +332,11 @@ ControlType lineEditType() {
     return {.type = "LineEdit", .events = {{"Text Changed", {{"Text", "string"}}}, {"Submitted", {{"Text", "string"}}}},
         .create = [](const FormItem& item, FormEvent fire) -> std::unique_ptr<glw::Widget> {
             const ControlSettings settings(item);
-            if (settings["search"].asBool()) return std::make_unique<FormSearch>(settings, fire);
-            return std::make_unique<FormLineEdit>(settings, fire);
+            std::unique_ptr<glw::Widget> view;
+            if (settings["search"].asBool()) view = std::make_unique<FormSearch>(settings, fire);
+            else view = std::make_unique<FormLineEdit>(settings, fire);
+            configureTextPlacement(TextTarget::edit(*view), item.control()->properties);
+            return view;
         },
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             if (!id.empty()) return;
@@ -344,6 +344,7 @@ ControlType lineEditType() {
             reg.registerEnum<Echo>("EchoMode", "UI").value("Normal", Echo::Normal)
                 .value("Password", Echo::Password).value("No Echo", Echo::NoEcho);
             Commands<glw::Widget, TextTarget> commands{reg, id, widget, dispatch, "FormLineEdit"};
+            addTextPlacement(commands, [](glw::Widget& view) -> glw::LineEdit& { return TextTarget::edit(view); });
             commands.methods->method("Get Text", &TextTarget::read);
             commands.methods->method("Set Text", &TextTarget::write, {"Text"});
             commands.methods->method("Clear", [](TextTarget& field) { field.write({}); });

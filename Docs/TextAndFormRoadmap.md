@@ -102,6 +102,14 @@ Typing a path directly into **Font file** keeps an external reference. That file
 
 Copy or cut any part of a styled paragraph and paste it into another **Text Edit** in the same running application. Inline colors, background opacity, font, size, underline and strikeout follow the selected text across line breaks. Unstyled gaps use the destination's defaults. Undo restores the replaced text and formatting together. The system clipboard carries plain text for other applications. A new copy replaces the previous formatting even if the text is identical.
 
+### Text placement
+
+Label, Button, Line Edit, Search and Text Edit support text alignment and reading direction in Details and Logic. The default keeps existing forms intact. Labels and single-line fields use the UI direction for Start and End. Buttons center their captions. Text Edit uses left-to-right paragraphs for code and logs.
+
+Choose **Auto** to follow the first strong character of each paragraph or force a direction for ambiguous content such as numbers. **Start** and **End** follow that direction. **Left**, **Center** and **Right** are independent of it. Soft wrapping keeps the paragraph direction. Reading direction leaves the control layout, line number gutter and scrollbars in place.
+
+Set **Vertical text alignment** in Advanced, or expand **Set Text Alignment** in Logic and choose **Top**, **Center** or **Bottom**. **Keep** leaves the current vertical setting unchanged. A document taller than its viewport scrolls from the top. Text placement does not change the stored text, style ranges or caret indices.
+
 ## Development order
 
 | Step | Scope | Completion check |

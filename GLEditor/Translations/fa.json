@@ -1,6 +1,12 @@
 {
   "language": "fa",
   "texts": {
+    "Vertical text alignment": ["Vertical text alignment", "تراز عمودی متن"],
+    "Text direction": ["Text direction", "جهت متن"],
+    "Left to right": ["Left to right", "چپ به راست"],
+    "Right to left": ["Right to left", "راست به چپ"],
+    "Left": ["Left", "چپ"],
+    "Right": ["Right", "راست"],
     "Format text…": ["Format text…", "قالب‌بندی متن…"],
     "Background": ["Background", "پس‌زمینه"],
     "Clear formatting": ["Clear formatting", "پاک کردن قالب‌بندی"],

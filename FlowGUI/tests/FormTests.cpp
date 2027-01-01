@@ -2864,6 +2864,67 @@ void checkTextRangeStyle() {
     check(edit.blockStyleAt({1, 2}).underline && edit.text(edit.selection()) == "!", "range style redo failed");
 }
 
+void checkTextPlacement() {
+    using namespace flowgui;
+    using A = glw::text::TextAlignment;
+    using D = glw::text::TextDirection;
+    using V = glw::text::VerticalAlignment;
+    for (const std::string mode : {"Label", "Button", "LineEdit", "Search", "TextEdit"}) {
+        const std::string type = mode == "Search" ? "LineEdit" : mode;
+        auto form = Form::blank();
+        form.root.items = {{.id = "Field", .title = "Title", .content = Control{type}}};
+        auto& properties = form.root.items.front().control()->properties;
+        if (mode == "Search") properties.set("search", true);
+        const auto verify = [&](glw::Widget& widget, A alignment, std::optional<D> direction, V vertical) {
+            const auto matches = [&](const auto& text) {
+                return text.textAlignment() == alignment && text.textDirection() == direction &&
+                       text.verticalTextAlignment() == vertical;
+            };
+            if (mode == "Label") return matches(dynamic_cast<glw::Label&>(widget));
+            if (mode == "Button") return matches(dynamic_cast<glw::Button&>(widget).label());
+            if (mode == "TextEdit") return matches(dynamic_cast<glw::TextEdit&>(widget));
+            if (mode == "Search") return matches(dynamic_cast<glw::SearchField&>(widget).field());
+            return matches(dynamic_cast<glw::LineEdit&>(widget));
+        };
+        auto original = findControl(standardControls(), type).create(form.root.items.front(), {});
+        check(verify(*original, mode == "Button" ? A::Center : A::Start, {}, mode == "TextEdit" ? V::Top : V::Center),
+              "legacy text placement changed");
+        if (mode == "Search") {
+            FormTestRoot ui;
+            ui.root().setSize({480, 90});
+            original->setAlignment(glw::Alignment::Stretch, glw::Alignment::Stretch);
+            auto& search = dynamic_cast<glw::SearchField&>(*original);
+            ui.mount(std::move(original));
+            ui.root().layout();
+            check(search.size().height == 90 && search.field().size().height == search.size().height,
+                  "search field did not use the available height for vertical alignment");
+        }
+        properties.set("textAlignment", 1);
+        properties.set("verticalTextAlignment", 2);
+        properties.set("textDirection", 1);
+        auto& graph = form.logic.addEventGraph();
+        const auto target = graph.addNode("hostvar:Field").id;
+        const auto opened = graph.addNode("event:Form.Opened").id;
+        const auto align = graph.addNode("m:Form" + type + ".Set Text Alignment").id;
+        graph.nodes.back().defaults["Alignment"] = static_cast<std::int64_t>(A::End);
+        if (mode != "Label") graph.nodes.back().defaults["Vertical"] = 1;
+        const auto direction = graph.addNode("m:Form" + type + ".Set Text Direction").id;
+        graph.nodes.back().defaults["Direction"] = 3;
+        graph.connections = {{opened, "Then", align, "In"}, {target, "Value", align, "Target"},
+                             {align, "Then", direction, "In"}, {target, "Value", direction, "Target"}};
+        auto loaded = Form::fromJson(form.toJson(), standardControls());
+        UiQueue queue;
+        std::weak_ptr<fg::AsyncExecutor> worker;
+        auto view = makeFormView(loaded, {}, {}, queue.dispatcher(), &worker);
+        auto& field = *view->children().front();
+        check(verify(field, A::Center, D::Auto, V::Bottom), "saved text placement did not reach the control");
+        worker.lock()->postEvent("Form.Opened");
+        queue.applyNext();
+        queue.applyNext();
+        check(verify(field, A::End, D::RightToLeft, mode == "Label" ? V::Bottom : V::Top), "Logic failed to update text placement");
+    }
+}
+
 void checkTextSelection() {
     using namespace flowgui;
     for (const std::string mode : {"LineEdit", "Search", "TextEdit"}) {
@@ -3364,6 +3425,7 @@ int main(int argc, char** argv) {
         checkDialogs();
         checkPanelAndTheme();
         checkBasicControls();
+        checkTextPlacement();
         checkTextSelection();
         checkInitialText();
         checkTextBlocks();

@@ -2,6 +2,7 @@
 #include "ControlSupport.hpp"
 #include "ControlColors.hpp"
 #include "ControlFont.hpp"
+#include "ControlText.hpp"
 #include "InitialText.hpp"
 #include "ItemRow.hpp"
 #include <cmath>
@@ -777,6 +778,7 @@ ControlType textEditType() {
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             if (!id.empty()) return;
             Commands<FormTextEdit> commands{reg, id, widget, dispatch, "FormTextEdit"};
+            addTextPlacement(commands);
             reg.registerClass<BlockFormat>("TextBlockStyle", "UI|Text");
             reg.addFunction("UI.Make Text Style", [](ColorInput foreground, ColorInput background, double size,
                                                        std::string file, std::int64_t face, bool underline, bool strikeout) {

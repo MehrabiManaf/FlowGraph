@@ -1,6 +1,12 @@
 {
   "language": "de",
   "texts": {
+    "Vertical text alignment": ["Vertical text alignment", "Vertikale Textausrichtung"],
+    "Text direction": ["Text direction", "Textrichtung"],
+    "Left to right": ["Left to right", "Von links nach rechts"],
+    "Right to left": ["Right to left", "Von rechts nach links"],
+    "Left": ["Left", "Links"],
+    "Right": ["Right", "Rechts"],
     "Format text…": ["Format text…", "Text formatieren…"],
     "Background": ["Background", "Hintergrund"],
     "Clear formatting": ["Clear formatting", "Formatierung löschen"],

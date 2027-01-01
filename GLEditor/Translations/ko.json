@@ -1,6 +1,12 @@
 {
   "language": "ko",
   "texts": {
+    "Vertical text alignment": ["Vertical text alignment", "텍스트 세로 정렬"],
+    "Text direction": ["Text direction", "텍스트 방향"],
+    "Left to right": ["Left to right", "왼쪽에서 오른쪽"],
+    "Right to left": ["Right to left", "오른쪽에서 왼쪽"],
+    "Left": ["Left", "왼쪽"],
+    "Right": ["Right", "오른쪽"],
     "Format text…": ["Format text…", "텍스트 서식…"],
     "Background": ["Background", "배경"],
     "Clear formatting": ["Clear formatting", "서식 지우기"],

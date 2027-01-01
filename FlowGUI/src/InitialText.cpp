@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "InitialText.hpp"
+#include "ControlText.hpp"
 #include "Utf8.hpp"
 #include <GLWidgets/Widgets/ColorPicker.hpp>
 
@@ -63,6 +64,7 @@ void setBlockFont(glw::TextBlockStyle& style, const fg::Font& font) {
 }
 
 void loadInitialText(glw::TextEdit& editor, const fg::Json& properties) {
+    controls::configureTextPlacement(editor, properties);
     const auto& text = properties["text"].asString();
     Cursor cursor{text};
     std::vector<glw::TextEdit::Block> blocks;

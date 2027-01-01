@@ -1,6 +1,12 @@
 {
   "language": "ja",
   "texts": {
+    "Vertical text alignment": ["Vertical text alignment", "テキストの縦位置"],
+    "Text direction": ["Text direction", "文字の方向"],
+    "Left to right": ["Left to right", "左から右"],
+    "Right to left": ["Right to left", "右から左"],
+    "Left": ["Left", "左"],
+    "Right": ["Right", "右"],
     "Format text…": ["Format text…", "文字の書式設定…"],
     "Background": ["Background", "背景"],
     "Clear formatting": ["Clear formatting", "書式をクリア"],

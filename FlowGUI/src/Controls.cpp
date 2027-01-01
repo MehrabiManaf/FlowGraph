@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "ControlColors.hpp"
 #include "ControlFont.hpp"
+#include "ControlText.hpp"
 #include <FlowGraph/AdvancedPins.hpp>
 #include "DynamicControls.hpp"
 #include "EmbeddedEvents.hpp"
@@ -1187,6 +1188,14 @@ const ControlCatalog& standardControls() {
                                       lineType(), barType(), pieType(), treeMapType(), gaugeType(), sparklineType(),
                                       scatterType(), heatMapType(), histogramType()};
         for (auto& control : catalog) {
+            if (control.type == "Label" || control.type == "Button" || control.type == "LineEdit" || control.type == "TextEdit") {
+                control.properties.push_back({"textAlignment", "Text alignment", control.type == "Button" ? 1 : 0,
+                                              {"Start", "Center", "End", "Left", "Right"}});
+                control.properties.push_back({"verticalTextAlignment", "Vertical text alignment", control.type == "TextEdit" ? 0 : 1,
+                                              {"Top", "Center", "Bottom"}, 0, 0, true});
+                control.properties.push_back({"textDirection", "Text direction", 0,
+                                              {"Default", "Auto", "Left to right", "Right to left"}});
+            }
             // Label already has its own properties and supports a palette reference for ink.
             if (control.type == "Canvas" || control.type == "UserControl" ||
                 control.type == "Image" || control.type == "Spacer" || control.type == "Separator" ||
@@ -1442,6 +1451,16 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
             return std::make_shared<fg::Color>(fg::Color::parse(item.color));
         }, [](ChartItem& item, ColorInput color) { item.color = colorText(color); })
         .property("Parent", &ChartItem::parent);
+    using Alignment = glw::text::TextAlignment;
+    reg.registerEnum<Alignment>("TextAlignment", "UI").value("Start", Alignment::Start)
+        .value("Center", Alignment::Center).value("End", Alignment::End)
+        .value("Left", Alignment::Left).value("Right", Alignment::Right);
+    reg.registerEnum<ReadingDirection>("TextDirection", "UI").value("Default", ReadingDirection::Default)
+        .value("Auto", ReadingDirection::Auto).value("Left to right", ReadingDirection::LeftToRight)
+        .value("Right to left", ReadingDirection::RightToLeft);
+    reg.registerEnum<VerticalTextPlacement>("VerticalTextAlignment", "UI").value("Keep", VerticalTextPlacement::Keep)
+        .value("Top", VerticalTextPlacement::Top).value("Center", VerticalTextPlacement::Center)
+        .value("Bottom", VerticalTextPlacement::Bottom);
     reg.registerClass<ControlReference>("FormControl", "UI")
         .toString([](const ControlReference& target) { return target.label(); })
         .method("Is Valid", &ControlReference::valid)
@@ -1571,6 +1590,8 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
     reg.mutableFunction("FormLabel.Set Text Color (Color)")->userCreatable = false;
     for (const char* id : {"m:FormListView.Add Item", "m:FormTreeView.Add Node", "m:FormTableView.Set Cell"})
         fg::advancedInputs(reg, id, {"Form"});
+    for (const char* type : {"FormLabel", "FormButton", "FormLineEdit", "FormTextEdit"})
+        fg::advancedInputs(reg, std::string("m:") + type + ".Set Text Alignment", {"Vertical"});
     fg::advancedInputs(reg, "m:FormTextEdit.Append Line", {"Tone"});
     fg::advancedInputs(reg, "m:FormTextEdit.Append Text Block", {"Batch Size"});
     fg::advancedInputs(reg, "m:FormTextEdit.Set Selection Style", {"Start", "Length"});
