@@ -2954,9 +2954,71 @@ void checkTextPlacement() {
     }
 }
 
+void checkTextOverflow() {
+    using namespace flowgui;
+    for (const std::string type : {"Label", "Button"}) {
+        const auto& control = findControl(standardControls(), type);
+        const auto caption = [&](glw::Widget& view) -> glw::Label& {
+            if (type == "Button") return dynamic_cast<glw::Button&>(view).label();
+            return dynamic_cast<glw::Label&>(view);
+        };
+        auto form = Form::blank();
+        form.root.items = {{.id = "Field", .title = "Title", .content = Control{type}}};
+        auto& item = form.root.items.front();
+        auto& props = item.control()->properties;
+        auto original = control.create(item, {});
+        check(!caption(*original).wrap() && !caption(*original).elide(), "caption overflow changed on an existing form");
+        if (type == "Label") {
+            props.set("elide", true);
+            check(caption(*control.create(item, {})).elide(), "old label lost its elide flag");
+            props.set("wrap", true);
+            check(caption(*control.create(item, {})).wrap(), "old label lost its wrap flag");
+        }
+        props.set("textOverflow", 2);
+        props.set("maxLines", 3);
+        auto& graph = form.logic.addEventGraph();
+        const auto target = graph.addNode("hostvar:Field").id;
+        auto previous = graph.addNode("event:Form.Opened").id;
+        const auto command = [&](const std::string& name, std::map<std::string, fg::Value> args) {
+            const auto next = graph.addNode("m:Form" + type + "." + name).id;
+            graph.nodes.back().defaults = std::move(args);
+            graph.connections.insert(graph.connections.end(), {{previous, "Then", next, "In"}, {target, "Value", next, "Target"}});
+            previous = next;
+        };
+        command("Set Text Overflow", {{"Mode", 1}});
+        command("Set Text Overflow", {{"Mode", 0}});
+        command("Set Text Overflow", {{"Mode", 2}, {"Max Lines", 2}});
+        command("Set Text Overflow", {{"Mode", 2}});
+        if (type == "Label") {
+            command("Set Wrap Text", {{"Wrap", false}});
+            command("Set Elide", {{"Elide", false}});
+        }
+        auto loaded = Form::fromJson(form.toJson(), standardControls());
+        UiQueue queue;
+        std::weak_ptr<fg::AsyncExecutor> worker;
+        auto view = makeFormView(loaded, {}, {}, queue.dispatcher(), &worker);
+        auto& label = caption(*view->children().front());
+        check(label.wrap() && label.maxLines() == 3, "saved line limit did not reach the caption");
+        worker.lock()->postEvent("Form.Opened");
+        queue.applyNext();
+        check(!label.wrap() && label.elide() && !label.maxLines(), "ellipsis must switch back to one line");
+        queue.applyNext();
+        check(!label.wrap() && !label.elide(), "clip retained previous caption settings");
+        queue.applyNext();
+        check(label.wrap() && label.maxLines() == 2, "Logic did not apply the wrapped line limit");
+        queue.applyNext();
+        check(label.wrap() && !label.maxLines(), "disconnected Max Lines should allow unlimited rows");
+        if (type == "Label") {
+            queue.applyNext();
+            queue.applyNext();
+            check(!label.wrap() && !label.elide(), "legacy caption nodes stopped working");
+        }
+    }
+}
+
 void checkLineSpacing() {
     using namespace flowgui;
-    for (const std::string type : {"Label", "TextEdit"}) {
+    for (const std::string type : {"Label", "Button", "TextEdit"}) {
         const auto& control = findControl(standardControls(), type);
         const auto& fields = control.properties;
         check(std::any_of(fields.begin(), fields.end(), [](const auto& field) {
@@ -2966,6 +3028,7 @@ void checkLineSpacing() {
         form.root.items = {{.id = "Field", .title = "Title", .content = Control{type}}};
         const auto spacing = [&](glw::Widget& view) {
             if (type == "Label") return dynamic_cast<glw::Label&>(view).lineSpacing();
+            if (type == "Button") return dynamic_cast<glw::Button&>(view).label().lineSpacing();
             return dynamic_cast<glw::TextEdit&>(view).lineSpacing();
         };
         auto& item = form.root.items.front();
@@ -3495,6 +3558,7 @@ int main(int argc, char** argv) {
         checkPanelAndTheme();
         checkBasicControls();
         checkTextPlacement();
+        checkTextOverflow();
         checkLineSpacing();
         checkTextSelection();
         checkInitialText();

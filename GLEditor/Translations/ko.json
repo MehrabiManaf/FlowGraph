@@ -1,6 +1,11 @@
 {
   "language": "ko",
   "texts": {
+    "Text overflow": ["Text overflow", "텍스트 넘침"],
+    "Clip": ["Clip", "자르기"],
+    "Ellipsis": ["Ellipsis", "말줄임표"],
+    "Wrap": ["Wrap", "줄 바꿈"],
+    "Max lines": ["Max lines", "최대 줄 수"],
     "Letter spacing": ["Letter spacing", "자간"],
     "Line spacing": ["Line spacing", "줄 간격"],
     "Vertical text alignment": ["Vertical text alignment", "텍스트 세로 정렬"],

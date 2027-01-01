@@ -1197,7 +1197,11 @@ const ControlCatalog& standardControls() {
                                               {"Default", "Auto", "Left to right", "Right to left"}});
                 control.properties.push_back({"letterSpacing", "Letter spacing", 0.0, {}, minLetterSpacing, maxLetterSpacing, true, 2, .1});
             }
-            if (control.type == "Label" || control.type == "TextEdit")
+            if (control.type == "Label" || control.type == "Button") {
+                control.properties.push_back({"textOverflow", "Text overflow", 0, {"Clip", "Ellipsis", "Wrap"}});
+                control.properties.push_back({"maxLines", "Max lines", 0, {}, 0, 1000000, true});
+            }
+            if (control.type == "Label" || control.type == "Button" || control.type == "TextEdit")
                 control.properties.push_back({"lineSpacing", "Line spacing", 1.0, {}, minLineSpacing, maxLineSpacing, true, 2, .1});
             // Label already has its own properties and supports a palette reference for ink.
             if (control.type == "Canvas" || control.type == "UserControl" ||
@@ -1455,6 +1459,8 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
         }, [](ChartItem& item, ColorInput color) { item.color = colorText(color); })
         .property("Parent", &ChartItem::parent);
     using Alignment = glw::text::TextAlignment;
+    reg.registerEnum<TextOverflow>("TextOverflow", "UI").value("Clip", TextOverflow::Clip)
+        .value("Ellipsis", TextOverflow::Ellipsis).value("Wrap", TextOverflow::Wrap);
     reg.registerEnum<Alignment>("TextAlignment", "UI").value("Start", Alignment::Start)
         .value("Center", Alignment::Center).value("End", Alignment::End)
         .value("Left", Alignment::Left).value("Right", Alignment::Right);
@@ -1590,6 +1596,10 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
     }
     // Keep the original label IDs executable while offering a single shared command in the palette.
     reg.mutableFunction("FormLabel.Set Font Size")->userCreatable = false;
+    for (const char* name : {"FormLabel.Set Wrap Text", "FormLabel.Set Elide"})
+        reg.mutableFunction(name)->deprecation = {"0.8.0", "Use Set Text Overflow."};
+    for (const char* id : {"m:FormLabel.Set Text Overflow", "m:FormButton.Set Text Overflow"})
+        fg::advancedInputs(reg, id, {"Max Lines"});
     reg.mutableFunction("FormLabel.Set Text Color (Color)")->userCreatable = false;
     for (const char* id : {"m:FormListView.Add Item", "m:FormTreeView.Add Node", "m:FormTableView.Set Cell"})
         fg::advancedInputs(reg, id, {"Form"});

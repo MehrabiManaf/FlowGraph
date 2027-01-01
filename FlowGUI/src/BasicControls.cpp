@@ -15,12 +15,43 @@
 
 namespace flowgui::controls {
 namespace {
+void applyOverflow(glw::Label& caption, TextOverflow mode, std::int64_t lines) {
+    const bool wrap = mode == TextOverflow::Wrap;
+    caption.setWrap(wrap);
+    caption.setElide(wrap || mode == TextOverflow::Ellipsis);
+    caption.setMaxLines(wrap && lines > 0 ? static_cast<std::size_t>(lines) : 0);
+}
+
+void configureCaption(glw::Label& caption, const fg::Json& properties, int alignment) {
+    configureTextPlacement(caption, properties, alignment);
+    caption.setLineSpacing(lineSpacing(properties["lineSpacing"].asFloat(1)));
+    if (properties["textOverflow"].isNull() && properties["maxLines"].isNull()) {
+        // Existing labels allowed both flags. Wrapping took precedence.
+        caption.setWrap(properties["wrap"].asBool());
+        caption.setElide(properties["elide"].asBool());
+    } else {
+        applyOverflow(caption, textOverflow(properties), properties["maxLines"].asInt());
+    }
+}
+
+template<class Widget, class Target, class Access = std::identity>
+void addCaptionCommands(Commands<Widget, Target>& commands, Access access = {}) {
+    if (!commands.methods) return;
+    addTextPlacement(commands, access);
+    addLineSpacing(commands, access);
+    commands.add("Set Text Overflow", {"Mode", "Max Lines"}, +[](Widget& widget, TextOverflow mode, std::int64_t lines) {
+        applyOverflow(Access{}(widget), mode, lines);
+    });
+    commands.methods->describe("Clip, shorten with an ellipsis or wrap the caption. Max Lines limits wrapping. Zero uses the available height.")
+        .keywords("wrap elide ellipsis truncate caption");
+}
+
 class FormButton final : public glw::Button {
 public:
     FormButton(const FormItem& item, FormEvent fire)
         : Button(glw::LocalizedText(item.title), [fire] { emit(fire, "Clicked"); }), fire_(std::move(fire)) {
         const ControlSettings props(item);
-        configureTextPlacement(label(), item.control()->properties, 1);
+        configureCaption(label(), item.control()->properties, 1);
         setToolTip(glw::LocalizedText(props["tooltip"].asString()));
         setEnabled(props["enabled"].asBool());
         appearance_ = std::clamp<std::int64_t>(props["appearance"].asInt(), 0, 3);
@@ -143,9 +174,8 @@ private:
 class FormLabel final : public ValueWidget<glw::Label, std::string> {
 public:
     explicit FormLabel(const FormItem& item)
-        : ValueWidget(props(item), item.title) {
-        configureTextPlacement(*this, item.control()->properties);
-        setLineSpacing(controls::lineSpacing(item.control()->properties["lineSpacing"].asFloat(1)));
+        : ValueWidget({.text = glw::LocalizedText(item.title)}, item.title) {
+        configureCaption(*this, item.control()->properties, 0);
         setHitTestVisible(true);
         setToolTip(glw::LocalizedText(ControlSettings(item)["tooltip"].asString()));
         setTextColor(parseChartColor(ControlSettings(item)["color"].asString()));
@@ -161,12 +191,6 @@ private:
     void onRootChanged() override { Label::onRootChanged(); applyColor(); }
     void applyColor() { setColor(resolveColor(color_, context())); }
     ChartColor color_;
-
-    static Props props(const FormItem& item) {
-        const ControlSettings settings(item);
-        return {.text = glw::LocalizedText(item.title),
-                .wrap = settings["wrap"].asBool(), .elide = settings["elide"].asBool()};
-    }
 };
 
 template<class Field>
@@ -255,7 +279,7 @@ ControlType buttonType() {
         .create = [](const FormItem& item, FormEvent fire) { return std::make_unique<FormButton>(item, std::move(fire)); },
         .operations = [](fg::Registry& reg, const std::string& id, glw::Widget* widget, const UiDispatch& dispatch) {
             Commands<FormButton> commands{reg, id, widget, dispatch, "FormButton"};
-            addTextPlacement(commands, [](FormButton& button) -> glw::Label& { return button.label(); });
+            addCaptionCommands(commands, [](FormButton& button) -> glw::Label& { return button.label(); });
             commands.add("Set Text", {"Text"}, +[](FormButton& button, std::string text) { button.setText(glw::LocalizedText(std::move(text))); });
             commands.add("Set Enabled", {"Enabled"}, +[](FormButton& button, bool value) { button.setEnabled(value); });
             colorCommand(commands, "Set Accent Color", {"Color"},
@@ -283,8 +307,7 @@ ControlType labelType() {
             if (!id.empty()) return;
             Commands<FormLabel, ValueReference<FormLabel>> commands{reg, id, widget, dispatch, "FormLabel"};
             addValueCommands(commands, "Get Text", "Set Text", "Text");
-            addTextPlacement(commands);
-            addLineSpacing(commands);
+            addCaptionCommands(commands);
             commands.add("Set Font Size", {"Size"}, +[](FormLabel& label, double size) {
                 setControlFontSize(label, size);
             });
@@ -297,9 +320,7 @@ ControlType labelType() {
                 +[](ColorInput color) { return parseChartColor(colorText(color)); },
                 +[](FormLabel& label, ChartColor color) { label.setTextColor(color); });
         },
-        .properties = {{"tooltip", "Tooltip", ""}, {"color", "Text color", ""}, {"fontSize", "Font size", 0.0, {}, 0, 96},
-                       {"wrap", "Wrap text", false},
-                       {"elide", "Elide text", false}},
+        .properties = {{"tooltip", "Tooltip", ""}, {"color", "Text color", ""}, {"fontSize", "Font size", 0.0, {}, 0, 96}},
         .setTitle = [](glw::Widget& widget, const std::string& text) { static_cast<FormLabel&>(widget).setCaption(text); },
         .targetType = "FormLabel", .targetLabel = "Label", .target = makeTarget<ValueReference<FormLabel>>};
 }

@@ -1,6 +1,11 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Text overflow": ["Text overflow", "文本溢出"],
+    "Clip": ["Clip", "裁剪"],
+    "Ellipsis": ["Ellipsis", "省略号"],
+    "Wrap": ["Wrap", "自动换行"],
+    "Max lines": ["Max lines", "最大行数"],
     "Letter spacing": ["Letter spacing", "字间距"],
     "Line spacing": ["Line spacing", "行距"],
     "Vertical text alignment": ["Vertical text alignment", "文本垂直对齐方式"],

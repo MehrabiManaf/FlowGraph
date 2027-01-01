@@ -1,6 +1,11 @@
 {
   "language": "fa",
   "texts": {
+    "Text overflow": ["Text overflow", "سرریز متن"],
+    "Clip": ["Clip", "برش"],
+    "Ellipsis": ["Ellipsis", "سه‌نقطه"],
+    "Wrap": ["Wrap", "شکستن سطرها"],
+    "Max lines": ["Max lines", "حداکثر سطرها"],
     "Letter spacing": ["Letter spacing", "فاصلهٔ حروف"],
     "Line spacing": ["Line spacing", "فاصلهٔ سطرها"],
     "Vertical text alignment": ["Vertical text alignment", "تراز عمودی متن"],

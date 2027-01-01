@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Designer.hpp"
 #include "ControlFont.hpp"
+#include "ControlText.hpp"
 #include "InitialTextEditor.hpp"
 #include "FormFonts.hpp"
 #include "DesignerPage.hpp"
@@ -2636,9 +2637,11 @@ private:
             if ((key == "yMin" || key == "yMax") && control.properties["yMode"].asInt() != 1) continue;
             if ((key == "y2Min" || key == "y2Max") && control.properties["y2Mode"].asInt() != 1) continue;
             if (type.type == "Button" && key == "color" && control.properties["appearance"].asInt() != 3) continue;
+            if (key == "maxLines" && controls::textOverflow(control.properties) != controls::TextOverflow::Wrap) continue;
             const bool decoration = key.starts_with("title") || key.starts_with("legend") || key == "textColor";
             auto& group = field.advanced ? *advanced : axes && !decoration ? *axes : appearance;
             auto property = field;
+            if (key == "textOverflow") property.initial = static_cast<int>(controls::textOverflow(control.properties));
             if (type.type == "DateEdit" && key == "day") property.maximum = controls::dateEditDayLimit(item);
             propertyField(group, property, control.properties[field.key], [this, id = item.id, key = field.key, initialEditor](fg::Json value) {
                 auto changed = form_;
@@ -2661,7 +2664,7 @@ private:
                                       fieldKey == "verticalTextAlignment" || fieldKey == "textDirection"))
                     applyInitialTextPlacement(*initialEditor, form_.find(id)->control()->properties);
                 const bool details = adjustDay || fieldKey == "autoStart" || fieldKey == "appearance" ||
-                                     fieldKey == "yMode" || fieldKey == "y2Mode";
+                                     fieldKey == "yMode" || fieldKey == "y2Mode" || fieldKey == "textOverflow";
                 refreshControl(id, details);
             }, key == "color" && type.type != "ColorPicker");
         }

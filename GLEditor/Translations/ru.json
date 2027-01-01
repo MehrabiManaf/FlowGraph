@@ -1,6 +1,11 @@
 {
   "language": "ru",
   "texts": {
+    "Text overflow": ["Text overflow", "Переполнение текста"],
+    "Clip": ["Clip", "Обрезать"],
+    "Ellipsis": ["Ellipsis", "Многоточие"],
+    "Wrap": ["Wrap", "Переносить"],
+    "Max lines": ["Max lines", "Максимум строк"],
     "Letter spacing": ["Letter spacing", "Межбуквенный интервал"],
     "Line spacing": ["Line spacing", "Межстрочный интервал"],
     "Vertical text alignment": ["Vertical text alignment", "Вертикальное выравнивание текста"],

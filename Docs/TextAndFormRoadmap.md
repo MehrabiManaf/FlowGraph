@@ -112,7 +112,9 @@ Choose **Auto** to follow the first strong character of each paragraph or force 
 
 Set **Vertical text alignment** in Advanced, or expand **Set Text Alignment** in Logic and choose **Top**, **Center** or **Bottom**. **Keep** leaves the current vertical setting unchanged. A document taller than its viewport scrolls from the top. Text placement does not change the stored text, style ranges or caret indices.
 
-**Line spacing** scales the natural height of each visual line in Label and Text Edit. The initial text editor, Designer and runtime use the same multiplier. **Set Line Spacing** changes it in Logic without editing the text, changing the selection or recording an undo step. The default is 1 and the supported range in forms is 0.8–4.
+**Line spacing** scales the natural height of each visual line in Label, Button and Text Edit. The initial text editor, Designer and runtime use the same multiplier. **Set Line Spacing** changes it in Logic without editing the text, changing the selection or recording an undo step. The default is 1 and the supported range in forms is 0.8–4.
+
+**Text overflow** gives Label and Button a choice of Clip, Ellipsis or Wrap. With Wrap, **Max lines** limits the number of visible lines. The default of zero follows the available height. A shortened caption keeps its full text for hover and for later resizing. **Set Text Overflow** replaces the two separate Label operations in new graphs.
 
 **Letter spacing** adjusts horizontal spacing in Label, Button, Line Edit, Search and Text Edit. **Set Letter Spacing** uses the same units as Details. The default of 0 keeps the font's normal shaping. Spacing respects combining marks and keeps Persian letters joined.
 

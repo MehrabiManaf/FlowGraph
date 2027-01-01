@@ -10,6 +10,19 @@
 namespace flowgui::controls {
 enum class ReadingDirection { Default, Auto, LeftToRight, RightToLeft };
 enum class VerticalTextPlacement { Keep, Top, Center, Bottom };
+enum class TextOverflow { Clip, Ellipsis, Wrap };
+
+inline TextOverflow textOverflow(const fg::Json& properties) {
+    if (properties["textOverflow"].isNull()) {
+        if (properties["wrap"].asBool()) return TextOverflow::Wrap;
+        if (properties["elide"].asBool()) return TextOverflow::Ellipsis;
+    }
+    switch (properties["textOverflow"].asInt()) {
+    case 1: return TextOverflow::Ellipsis;
+    case 2: return TextOverflow::Wrap;
+    default: return TextOverflow::Clip;
+    }
+}
 
 inline constexpr double minLineSpacing = .8, maxLineSpacing = 4;
 inline constexpr double minLetterSpacing = -4, maxLetterSpacing = 32;
@@ -22,11 +35,11 @@ inline float lineSpacing(double multiplier) {
     return std::isfinite(multiplier) ? static_cast<float>(std::clamp(multiplier, minLineSpacing, maxLineSpacing)) : 1.f;
 }
 
-template<class Widget, class Target>
-void addLineSpacing(Commands<Widget, Target>& commands) {
+template<class Widget, class Target, class Access = std::identity>
+void addLineSpacing(Commands<Widget, Target>& commands, Access = {}) {
     if (!commands.methods) return;
-    commands.add("Set Line Spacing", {"Multiplier"}, +[](Widget& view, double multiplier) {
-        view.setLineSpacing(lineSpacing(multiplier));
+    commands.add("Set Line Spacing", {"Multiplier"}, +[](Widget& widget, double multiplier) {
+        Access{}(widget).setLineSpacing(lineSpacing(multiplier));
     });
     commands.methods->describe("Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.");
     commands.registry.mutableFunction(commands.methods->type()->name + ".Set Line Spacing")->withDefault(0, 1.0);

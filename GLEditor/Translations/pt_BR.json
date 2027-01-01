@@ -1,6 +1,11 @@
 {
   "language": "pt_BR",
   "texts": {
+    "Text overflow": ["Text overflow", "Excesso de texto"],
+    "Clip": ["Clip", "Recortar"],
+    "Ellipsis": ["Ellipsis", "Reticências"],
+    "Wrap": ["Wrap", "Quebrar linha"],
+    "Max lines": ["Max lines", "Máximo de linhas"],
     "Letter spacing": ["Letter spacing", "Espaçamento entre letras"],
     "Line spacing": ["Line spacing", "Espaçamento entre linhas"],
     "Vertical text alignment": ["Vertical text alignment", "Alinhamento vertical do texto"],
