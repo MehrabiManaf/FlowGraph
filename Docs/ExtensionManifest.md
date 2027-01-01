@@ -10,7 +10,7 @@ controls/SignalUI.dll
 controls/Meter.flowui
 ~~~
 
-Use the same stable ID on all platforms. File names identify package contents, while project requirements refer to IDs. This development build still reports application version 0.8.0 but uses plugin ABI 6 because the shared Drawing command layout changed. Rebuild plugins made for the released ABI 4 SDK or development ABI 5. The sample build reads its actual target from the checker.
+Use the same stable ID on all platforms. File names identify package contents, while project requirements refer to IDs. FlowGraph 0.9.0 uses plugin ABI 6 because the shared Drawing command layout changed. Rebuild plugins made for the released ABI 4 SDK or development ABI 5. The sample build reads its actual target from the checker.
 
 ~~~json
 {
@@ -23,7 +23,7 @@ Use the same stable ID on all platforms. File names identify package contents, w
   "category": "Examples",
   "description": "Clamp a signal level in scripts and show it in a form.",
   "compatibility": {
-    "flowgraph": "0.8.0",
+    "flowgraph": "0.9.0",
     "pluginAbi": 6,
     "platform": "windows",
     "architecture": "x64"

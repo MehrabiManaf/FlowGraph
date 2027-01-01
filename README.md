@@ -37,7 +37,15 @@ Text File Compare reads one line at a time with the bundled FileSystem plugin. O
 
 The x64 packages target Windows 10 or later and Linux with glibc 2.28 or newer. FlowStudio and FlowGUI use Direct3D 12 on Windows or Vulkan on Linux with X11 or Wayland. GLWidgets also provides an OpenGL fallback. The command-line runner `flow` works without a graphics device.
 
-## What's new in 0.8.0
+## What's new in 0.9.0
+
+- **Compare text files** with the Advanced example. Filter before comparing, align insertions and deletions, and highlight changes inside a line. Text inputs can reject binary data.
+- **Style a form once** with named text styles and embedded fonts. Format selected ranges, set alignment and spacing, or mix colors and fonts on one line. Try [text and dynamic controls](Docs/TextAndFormRoadmap.md).
+- **Build interactive rows** with project forms in lists, trees and tables. Run `examples/DownloadQueue.flowui` and finish a transfer. The item keeps its progress even if its widgets are recycled.
+- **Find nodes faster** with category and initials search. Expand **Advanced** to see additional pins. Existing connections remain visible. Reroutes no longer add VM steps to a profile.
+- **Manage extensions** in FlowStudio. FileSystem and Graphics ship with the applications. See [Extension Manager](Docs/ExtensionManager.md) for installing optional packages and [Extension SDK](Docs/ExtensionSDK.md) for building them. Rebuild native extensions with the 0.9.0 SDK for ABI 6.
+
+## Explore FlowGUI
 
 ### Design several windows and debug one application
 

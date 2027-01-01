@@ -1,6 +1,6 @@
 # Strings, dynamic controls and text
 
-## Available in development builds
+## Available in 0.9.0
 
 ### Finding nodes and showing optional pins
 
@@ -29,7 +29,7 @@ The example enables **Advanced → Validate Text** on **Read Line** before filte
 
 In Advanced, enable **Inline** to split a replacement into matching and changed blocks. **First Block** marks the beginning of each aligned row. **Row Changed** applies to the whole row and **Changed** to the current block. The example uses these flags in **WriteBlock** to choose a background and append each block to a Text Edit. To link views, assign the same **Vertical scroll group** within a form. Use equal line heights and disable wrapping for row alignment.
 
-#### Compatibility notes for the next release
+#### Compatibility with 0.8.0
 
 Saved graphs using `fn:String.To Upper`, `fn:String.To Lower` or `fn:String.Trim` retain their original behavior and receive a deprecation warning. For Unicode behavior, replace the node with the identically titled entry from the palette and reconnect String and Result. Their new IDs are `fn:String.Uppercase`, `fn:String.Lowercase` and `fn:String.Trim Whitespace`. Existing Parse Int and Parse Float still accept numeric prefixes. Existing search nodes default to case-sensitive matching.
 
@@ -55,6 +55,8 @@ Open [Reading List](../FlowGUI/examples/ReadingList.flowui) in FlowStudio and ru
 4. Handle **Rows → Button Clicked**. Its Key identifies the button even when nested inside a runtime layout. Use distinct keys for independent actions.
 5. Call **Remove Control** on the saved row to remove its entire subtree. **Clear Dynamic Children** keeps all Designer children. **Is Valid** tests a previously created reference after removal or form close. Access through an expired reference reports a script error.
 
+Use **Add Line Edit** or **Add Check Box** for editable rows. Connect **Text Changed**, **Submitted** or **Toggled** on the original layout. Each event supplies the child key with the new text or checked state.
+
 Runtime children belong to the live form instance. Closing the form discards them. The host must be a named stack. Grids and dock containers cannot host these dynamic children. A List View has its own item model, described below.
 
 ### Forms in lists, trees and tables
@@ -67,7 +69,18 @@ Open [Download Queue](../FlowGUI/examples/DownloadQueue.flowui) in FlowStudio. T
 4. Use **Send to Parent** from a child event to report a string. Lists and trees receive **Item Message** with Key and Message. Tables receive **Cell Message** with Row, Column and Message.
 5. A visible card can be released and rebuilt after scrolling, filtering or sorting. Save persistent data with **Set Item State** and read **State** from **Get Item Context** on each **Opened** event. The state starts as an empty string. Keep more complex records in application variables indexed by a stable item identifier. Widget references are valid only while that card is mounted.
 
+**Set Item Field** stores a named string, integer, float or Boolean in the current item. Connect the same type to **Get Item Field**. If the name is absent or the type differs, the node returns **Default** and sets **Found** to false. These fields survive recycling and never share mutable widgets across rows.
+
+User edits to Line Edit, Text Edit, Check Box, Spin Box, Slider and Combo Box survive remounting automatically. Password and hidden entry fields are excluded. The form restores values before **Opened**, so unconditional assignments in that event can overwrite them.
+
 Replacing the item or cell starts a fresh instance. **Set Items**, **Set Rows** and **Clear** discard existing card state. Removing a tree branch also removes the state for its descendants. Form cells handle interaction through their own controls. Plain table cells continue to support inline editing.
+
+### Reuse a text style
+
+1. Set the font and text color on a control. To distribute the font with the form, use **Embed font in form**.
+2. Choose **Text style → Save as style…** and enter a unique name. Select that style on controls in any form in the project.
+3. Edit the font or text color on one control to override that part. **Reset overrides** restores both from the shared style. **Update shared style** publishes the local appearance to all linked controls. **Detach style** preserves its current appearance without further updates. Alignment and overflow stay local.
+4. In Logic use **Set Text Style** on a control or connect **Get Text Style** to a text block or range. Supply the style name. An empty name follows the theme. Applied ranges keep a snapshot of the style.
 
 ### Editing text in Logic
 
@@ -87,7 +100,7 @@ Open [Inline Text](../FlowGUI/examples/InlineText.flowui) and resize the window.
 
 The **Status** prefix is authored in Designer. Select the Text Edit and open **Details → Appearance → Initial text → Format text…**. Select a range or leave it unselected to format everything. Use **Font**, **Text color** and **Background** to change individual attributes. **Clear formatting** restores the control defaults for that range. **Apply** commits the draft as one Designer edit. **Cancel** leaves the form unchanged.
 
-The form keeps the initial plain string in `text`. Optional `textStyles` entries use sorted, non-overlapping ranges with a zero-based `start` and a `length` in Unicode code points. A newline counts once. Explicit colors include alpha. Unstyled text inherits the control font, including an embedded face. Font files selected for individual ranges are external references.
+The form keeps the initial plain string in `text`. Optional `textStyles` entries use sorted, non-overlapping ranges with a zero-based `start` and a `length` in Unicode code points. A newline counts once. Explicit colors include alpha. Unstyled text inherits the control font, including an embedded face. Apply a project style from the formatting dialog to copy its embedded font into a range. A filename entered directly stays external.
 
 1. Enable **Wrap text** in Details or call **Set Wrap Text** in Logic. The default is off so existing logs keep horizontal scrolling.
 2. Use **Make Text Style** for each distinct appearance. Foreground and Background accept Color values including alpha. Leave them disconnected for inherited text and a transparent background. Connect a **Make Font** result, click the **T** beside the Font pin, or enter a literal such as `18, Bold, Italic, Underline`. Size is in device-independent pixels, with zero following the control. **Break Font** and **Split Pin** expose individual properties.
@@ -131,13 +144,7 @@ Set **Vertical text alignment** in Advanced, or expand **Set Text Alignment** in
 | 7 | Full typography and rich text in FlowGUI | Designer, preview and running forms agree. Logic can style an entire control, a selection or a range. |
 | 8 | Optional Text Processing extension | Evaluate regex matching, search, captures, replacement and splitting as a separately installable package. |
 
-## Remaining work on dynamic controls and views
+## Later releases
 
-Evaluate typed data bindings and automatic restoration of editable fields across mounts. A future direct-control API should use the same item lifetime and event routing as the project form templates.
-
-## Text in FlowGUI
-
-- Provide a shared text style in Details and Logic for text-bearing controls, including labels, inputs, buttons, view items and chart text where applicable. Allow theme inheritance, reusable styles, local overrides and a reset to inherited values.
-- Cover font family and fallback, size, weight, italic, underline, strikeout, foreground and background color including alpha, letter and line spacing, horizontal and vertical alignment, direction, wrapping and overflow. Define font resources and fallback behavior so a form can be deployed on another machine.
-- Extend inline styles to interchange with external editors and embedded font choices in Logic and individual text ranges.
-- Extend GLWidgets text layout and painting together. Keep caret navigation, selection and hit testing consistent for mixed Persian and Latin text, combining characters and different baselines. Preserve the efficient plain-text path and visible-line layout for large logs.
+- Exchange rich text with external editors. Formatted clipboard data currently stays within the application.
+- Build arbitrary controls directly inside List View, Tree View and Table View. Use project forms as row and cell templates in 0.9.0.

@@ -1,6 +1,6 @@
 # Extension Manager
 
-This feature is available in development builds after 0.8.0. FileSystem and Graphics still ship with the applications. Optional extensions are installed once per user and selected independently for each project.
+FlowStudio 0.9.0 includes Extension Manager. FileSystem and Graphics still ship with the applications. Optional extensions are installed once per user and selected independently for each project.
 
 ## Browse and update
 

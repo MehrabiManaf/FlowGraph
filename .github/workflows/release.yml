@@ -63,7 +63,7 @@ jobs:
           cp -r LICENSE LICENSES README.md "dist/$PACKAGE/"
           mkdir -p "dist/$PACKAGE/examples" "dist/$PACKAGE/Docs" "dist/$PACKAGE/FlowGUI"
           cp Examples/Scripts/*.flow FlowGUI/examples/DrawBadge.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "dist/$PACKAGE/examples/"
-          cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md Docs/Extension*.md "dist/$PACKAGE/Docs/"
+          cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md Docs/TextAndFormRoadmap.md Docs/Extension*.md "dist/$PACKAGE/Docs/"
           cp FlowGUI/README.md "dist/$PACKAGE/FlowGUI/"
       - name: Check that the package runs on its own
         shell: pwsh
@@ -172,7 +172,7 @@ jobs:
           cp -r LICENSE LICENSES README.md "$dist/"
           mkdir -p "$dist/examples" "$dist/Docs" "$dist/FlowGUI"
           cp Examples/Scripts/*.flow FlowGUI/examples/DrawBadge.flow FlowGUI/examples/*.flowui FlowGUI/examples/prices.csv "$dist/examples/"
-          cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md Docs/Extension*.md "$dist/Docs/"
+          cp -r Docs/Images Docs/Embedding.md Docs/Scripting.md Docs/NodeReference.md Docs/TextAndFormRoadmap.md Docs/Extension*.md "$dist/Docs/"
           cp FlowGUI/README.md "$dist/FlowGUI/"
       - name: Check that the package runs on its own
         run: |
@@ -273,6 +273,14 @@ jobs:
           cd assets
           sha256sum * > SHA256SUMS.txt
           cat > ../notes.md <<EOF
+          ## Highlights
+
+          * Search by category or initials and expand Advanced pins to tune a node.
+          * Try Text File Compare in Examples, or use Unicode string operations and Diff Lines in your own graph.
+          * Create dynamic layouts, display project forms in view items and share embedded text styles.
+          * Draw text, arcs and sectors with Graphics. Profile execution without reroute nodes.
+          * Install optional extensions through FlowStudio. This release uses plugin ABI 6. Rebuild native plugins with the matching Extension SDK.
+
           ## Downloads
 
           - **FlowGraph-$VERSION-windows-x64.zip**: \`flow\`, \`flowgui\`, \`flowstudio\` (FlowGraph Studio) and the SDK of the runtime: headers,

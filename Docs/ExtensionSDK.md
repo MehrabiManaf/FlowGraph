@@ -4,7 +4,7 @@ Build a native `.fgext` without a FlowGraph source checkout. The separate SDK co
 
 Use CMake 3.21 or newer and a native C++20 toolchain compatible with the application. Match the CPU, C++ runtime, compiler ABI and build configuration. On Windows use the x64 Visual Studio developer shell. On Linux use a compatible compiler and standard library on the oldest distribution you support.
 
-Run `bin/fgext-check --host` in the SDK directory to see the version, plugin ABI, platform and architecture. The development build after 0.8.0 reports ABI 6. Rebuild plugins compiled against development ABI 5. The original 0.8.0 release uses ABI 4 and cannot load these samples.
+Run `bin/fgext-check --host` in the SDK directory to see the version, plugin ABI, platform and architecture. FlowGraph 0.9.0 reports ABI 6. Rebuild plugins compiled against development ABI 5. The original 0.8.0 release uses ABI 4 and cannot load these samples.
 
 ## Start with a single node
 
