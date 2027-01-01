@@ -86,7 +86,9 @@ Open [Inline Text](../FlowGUI/examples/InlineText.flowui) and resize the window.
 1. Enable **Wrap text** in Details or call **Set Wrap Text** in Logic. The default is off so existing logs keep horizontal scrolling.
 2. Use **Make Text Style** for each distinct appearance. Foreground and Background accept Color values including alpha. Leave them disconnected for inherited text and a transparent background. Connect a **Make Font** result, click the **T** beside the Font pin, or enter a literal such as `18, Bold, Italic, Underline`. Size is in device-independent pixels, with zero following the control. **Break Font** and **Split Pin** expose individual properties.
 3. Pass the style to **Append Text Block**. Each call continues the last line. Include a newline in Text when you want a new logical line. Leaving Style disconnected appends plain text.
-4. Use **Set Selection Style** to format existing text, optionally following **Set Selection**. Leaving Style disconnected clears explicit formatting. Undo and Redo include formatting changes.
+4. Use **Set Selection Style** to format existing text. With **Start** at its default of -1, the node uses the current selection. Leaving Style disconnected clears explicit formatting. Undo and Redo include formatting changes.
+
+To mark a search result while preserving the user's caret and selection, open **Advanced** on **Set Selection Style**. Check that **Find** returned a nonnegative index, connect that index to **Start** and set **Length** to the search string's character count. A negative Length extends to the end of the document. Zero Length and ranges starting past the end leave the document unchanged. The indices count Unicode code points, including one for each newline. Soft wrapping does not change them.
 
 **Font File** takes a path to a TTF or OTF face, including a bold or italic variant. **Face** selects a zero-based index in a font collection. The file must be present on the running machine. Font files are cached by path and face for the lifetime of the font library. No font file is required for the sample.
 

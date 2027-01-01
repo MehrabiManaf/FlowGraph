@@ -2715,6 +2715,66 @@ void checkTextBlocks() {
     check(line == 1 && column == 2, "caret column must count Unicode code points");
 }
 
+void checkTextRangeStyle() {
+    using namespace flowgui;
+    auto form = Form::blank();
+    form.root.items = {{.id = "Editor", .content = Control{"TextEdit", fg::Json::parse(R"({"wrap":true})")}}};
+    auto& graph = form.logic.addEventGraph();
+    auto previous = graph.addNode("event:Form.Opened").id;
+    const auto editor = graph.addNode("hostvar:Editor").id;
+    const auto style = graph.addNode("fn:UI.Text Style").id;
+    graph.nodes.back().defaults["Font"] = "18, Underline";
+    auto command = [&](const char* name, std::map<std::string, fg::Value> args, bool styled = false) {
+        const auto id = graph.addNode(std::string("m:FormTextEdit.") + name).id;
+        graph.nodes.back().defaults = std::move(args);
+        graph.connections.insert(graph.connections.end(), {{previous, "Then", id, "In"}, {editor, "Value", id, "Target"}});
+        if (styled) graph.connections.push_back({style, "Style", id, "Style"});
+        previous = id;
+    };
+    const std::string text = "آ😀\nبZ!";
+    command("Append Text Block", {{"Text", text}, {"Batch Size", 0}});
+    command("Set Selection", {{"Start", 5}, {"Length", 1}});
+    command("Set Selection Style", {}, true); // Original selection-only graphs
+    command("Set Selection Style", {{"Start", 1}, {"Length", 3}}, true);
+    command("Set Selection Style", {{"Start", 3}, {"Length", 1}});
+    command("Set Selection Style", {{"Start", 4}}, true);
+    command("Set Selection Style", {{"Start", 0}, {"Length", 0}}, true);
+    command("Set Selection Style", {{"Start", 999}}, true);
+
+    UiQueue queue;
+    FormTestRoot ui;
+    auto view = makeFormView(form, {}, {}, queue.dispatcher());
+    auto& edit = dynamic_cast<glw::TextEdit&>(*view->children()[0]);
+    ui.root().setSize({360, 240});
+    ui.mount(std::move(view));
+    ui.root().layout();
+    queue.applyNext(); // Form.Opened
+    queue.applyNext(); // Batched text
+    queue.applyNext(); // Selection
+    const auto caret = edit.caret();
+    queue.applyNext();
+    check(edit.blockStyleAt({1, 3}).underline && !edit.blockStyleAt({1, 2}).underline,
+          "selection-only graphs must still style the selected characters");
+    queue.applyNext();
+    check(!edit.blockStyleAt({0, 0}).underline && edit.blockStyleAt({0, 2}).underline &&
+          edit.blockStyleAt({1, 0}).underline && !edit.blockStyleAt({1, 2}).underline,
+          "range style must count the emoji and newline as one code point each");
+    queue.applyNext();
+    check(!edit.blockStyleAt({1, 0}).underline && edit.blockStyleAt({0, 2}).underline,
+          "clearing part of a range lost adjacent formatting");
+    queue.applyNext();
+    queue.applyNext();
+    queue.applyNext();
+    check(edit.blockStyleAt({1, 2}).underline && !edit.blockStyleAt({0, 0}).underline &&
+          edit.caret() == caret && edit.text(edit.selection()) == "!" && edit.text() == text,
+          "range styling altered the selection, caret or document");
+    edit.undo();
+    check(!edit.blockStyleAt({1, 2}).underline && edit.blockStyleAt({1, 3}).underline,
+          "empty and out-of-bounds ranges must not create undo records");
+    edit.redo();
+    check(edit.blockStyleAt({1, 2}).underline && edit.text(edit.selection()) == "!", "range style redo failed");
+}
+
 void checkTextSelection() {
     using namespace flowgui;
     for (const std::string mode : {"LineEdit", "Search", "TextEdit"}) {
@@ -3149,6 +3209,7 @@ int main(int argc, char** argv) {
         checkBasicControls();
         checkTextSelection();
         checkTextBlocks();
+        checkTextRangeStyle();
         checkControlLifetime();
         checkControlTypography();
         checkDynamicControls();

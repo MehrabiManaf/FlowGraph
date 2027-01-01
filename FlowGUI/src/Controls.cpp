@@ -1571,6 +1571,7 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
         fg::advancedInputs(reg, id, {"Form"});
     fg::advancedInputs(reg, "m:FormTextEdit.Append Line", {"Tone"});
     fg::advancedInputs(reg, "m:FormTextEdit.Append Text Block", {"Batch Size"});
+    fg::advancedInputs(reg, "m:FormTextEdit.Set Selection Style", {"Start", "Length"});
     fg::advancedInputs(reg, "std.exit", {"Exit Code"});
     fg::advancedInputs(reg, "form.exit", {"Exit Code"});
     fg::advancedInputs(reg, "fn:UI.Make Text Style", {"Font File", "Face", "Underline", "Strikeout"});

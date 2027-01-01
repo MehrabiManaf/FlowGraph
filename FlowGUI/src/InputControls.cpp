@@ -120,6 +120,7 @@ public:
 struct BlockFormat {
     ColorInput foreground, background;
     fg::Font font;
+    bool needsFontLoad() const { return !font.file.empty() || font.bold || font.italic; }
 };
 using FormatInput = std::shared_ptr<const BlockFormat>;
 
@@ -154,7 +155,7 @@ public:
         const auto& font = format->font;
         glw::TextBlockStyle style{color(format->foreground), color(format->background), nullptr,
                                   static_cast<float>(font.size), font.underline, font.strikeout};
-        if (!font.file.empty() || font.bold || font.italic) {
+        if (format->needsFontLoad()) {
             if (!context()) throw fg::ScriptError("A custom font needs a mounted Text Edit.");
             auto spec = fontSpec(font);
             spec.underline = spec.strikeout = false; // TextEdit paints these per span.
@@ -177,13 +178,19 @@ public:
     }
     // The graph sees the same code point offsets as Get Text. GLWidgets stores
     // line numbers and UTF-8 byte columns. Avoid joining the document for a query.
-    glw::TextPosition position(std::uint64_t index) const {
-        for (std::size_t i = 0; i < lineCount(); ++i) {
-            const auto count = fg::utf8::length(line(i));
-            if (index <= count) return {i, fg::utf8::offset(line(i), static_cast<std::size_t>(index))};
+    glw::TextPosition advance(glw::TextPosition from, std::uint64_t index) const {
+        for (auto i = from.line; i < lineCount(); ++i) {
+            const auto column = i == from.line ? from.column : 0;
+            const auto rest = std::string_view(line(i)).substr(column);
+            const auto count = fg::utf8::length(rest);
+            if (index <= count) return {i, column + fg::utf8::offset(rest, static_cast<std::size_t>(index))};
             index -= count + 1;
         }
         return endPosition();
+    }
+    glw::TextRange range(std::int64_t start, std::int64_t length) const {
+        const auto first = advance({}, std::max<std::int64_t>(0, start));
+        return {first, length < 0 ? endPosition() : advance(first, static_cast<std::uint64_t>(length))};
     }
     glw::TextPosition endPosition() const { return {lineCount() - 1, line(lineCount() - 1).size()}; }
     std::int64_t indexOf(glw::TextPosition position) const {
@@ -194,6 +201,31 @@ public:
 private:
     bool programmatic_ = false;
 };
+
+using TextTarget = TypedControlReference<FormTextEdit>;
+
+// Keep font errors at the originating node, but let ordinary formatting and
+// appends share the same ordered UI queue without waiting for each operation.
+template<class Apply>
+std::shared_future<void> postTextEdit(TextTarget& target, const FormatInput& style, Apply apply,
+                                      std::optional<std::int64_t> batchSize = {}) {
+    if (style && style->needsFontLoad())
+        return Commands<FormTextEdit>::invokeOnUi<void>(target, std::move(apply)).share();
+    if (batchSize) {
+        target.requireValid();
+        target.dispatch()(TextAppend{*batchSize, [binding = target.binding(), apply = std::move(apply)] {
+            if (binding->widget) apply(static_cast<FormTextEdit&>(*binding->widget));
+        }});
+    } else {
+        target.update<FormTextEdit>(std::move(apply));
+    }
+    static const auto queued = [] {
+        std::promise<void> done;
+        done.set_value();
+        return done.get_future().share();
+    }();
+    return queued;
+}
 
 class FormTableModel final : public glw::TableModel {
 public:
@@ -762,33 +794,27 @@ ControlType textEditType() {
             }, {"Foreground", "Background", "Font"}).makePure().withCategory("UI|Text").withResultName("Style")
                 .withTitle("Make Text Style").withKeywords("font highlight color format rich text")
                 .withDoc("Combine text and background colors with a Font. Unset colors and size zero inherit from Text Edit.");
-            commands.methods->method("Append Text Block", [](TypedControlReference<FormTextEdit>& target,
+            commands.methods->method("Append Text Block", [](TextTarget& target,
                     std::string text, FormatInput style, std::int64_t batchSize) -> std::shared_future<void> {
                 if (batchSize < 0) throw fg::ScriptError("Batch Size cannot be negative.");
-                target.requireValid();
-                // Font loading can fail. Keep the checked UI call for those styles
-                // so the script still receives the error at the originating node.
-                if (style && (!style->font.file.empty() || style->font.bold || style->font.italic)) {
-                    return Commands<FormTextEdit>::invokeOnUi<void>(target,
-                        [text = std::move(text), style](FormTextEdit& view) { view.appendFormatted(text, style); }).share();
-                }
-                target.dispatch()(TextAppend{batchSize,
-                    [binding = target.binding(), text = std::move(text), style = std::move(style)] {
-                        if (binding->widget) static_cast<FormTextEdit&>(*binding->widget).appendFormatted(text, style);
-                    }});
-                static const auto queued = [] {
-                    std::promise<void> done;
-                    done.set_value();
-                    return done.get_future().share();
-                }();
-                return queued;
+                return postTextEdit(target, style, [text = std::move(text), style](FormTextEdit& view) {
+                    view.appendFormatted(text, style);
+                }, batchSize);
             }, {"Text", "Style", "Batch Size"}).describe(
                 "Append styled text. Only explicit newlines start a new line. Batch Size counts consecutive blocks across editors in this form. "
                 "1 posts immediately, 0 groups until the event ends. Other UI commands and custom font loads flush pending blocks.");
             reg.mutableFunction("FormTextEdit.Append Text Block")->withDefault(2, fg::Value(1));
-            commands.change("Set Selection Style", {"Style"}, +[](FormTextEdit& view, FormatInput style) {
-                view.setBlockStyle(view.selection(), view.resolve(style));
-            }, "Style the selected text. Leave Style disconnected to restore inherited formatting.");
+            commands.methods->method("Set Selection Style", [](TextTarget& target, FormatInput style,
+                                                               std::int64_t start, std::int64_t length) {
+                return postTextEdit(target, style, [style, start, length](FormTextEdit& view) {
+                    const auto range = start < 0 ? view.selection() : view.range(start, length);
+                    if (range.from != range.to) view.setBlockStyle(range, view.resolve(style));
+                });
+            }, {"Style", "Start", "Length"}).describe(
+                "Style the current selection (Start = -1) or a zero-based character range without moving the caret. "
+                "A negative Length extends to the end. Leave Style disconnected to clear formatting.");
+            reg.mutableFunction("FormTextEdit.Set Selection Style")->withDefault(1, -1).withDefault(2, -1)
+                .withKeywords("set text style range highlight format");
             commands.add("Set Wrap Text", {"Wrap"}, +[](FormTextEdit& view, bool value) { view.setWrap(value); });
             using Tone = glw::LineTone;
             reg.registerEnum<Tone>("LineTone", "UI").value("Normal", Tone::Normal).value("Muted", Tone::Muted)
@@ -805,8 +831,8 @@ ControlType textEditType() {
             commands.add("Scroll To End", {}, +[](FormTextEdit& view) { view.scrollTo(view.endPosition()); });
             commands.add("Select All", {}, +[](FormTextEdit& view) { view.selectAll(); });
             commands.add("Set Selection", {"Start", "Length"}, +[](FormTextEdit& view, std::int64_t start, std::int64_t length) {
-                const auto first = static_cast<std::uint64_t>(std::max<std::int64_t>(0, start));
-                view.select(view.position(first), length < 0 ? view.endPosition() : view.position(first + length));
+                const auto range = view.range(start, length);
+                view.select(range.from, range.to);
             });
             commands.methods->describe("Start is a zero-based character index. A negative Length selects to the end.");
             commands.read("Get Selected Text", {}, +[](const FormTextEdit& view) { return view.text(view.selection()); });
