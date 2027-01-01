@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Minimal test runner: TEST(name) { CHECK(cond); }
 #include <FlowGraph/Encoding.hpp>
+#include <FlowGraph/SharedTypes/Geometry.hpp>
 #include <FlowGraph/SharedTypes/Image.hpp>
 #include <FlowGraph/SharedTypes/Drawing.hpp>
 #include <FlowGraph/Runtime.hpp>
@@ -107,6 +108,23 @@ TEST(json_roundtrip) {
     CHECK_EQ(j["b"]["c"].asString(), std::string("d\n"));
     Json k = Json::parse(j.dump());
     CHECK(j == k);
+}
+
+TEST(geometry_coordinates_consume_the_whole_decimal) {
+    TestRuntime rt;
+    auto& reg = rt.registry();
+    const auto* type = reg.findType("Point2D");
+    const auto point = reg.unwrap<Point2D>(geometryLiteral(reg, type, "-1.25e2, 3.5"));
+    CHECK(point && point->x == -125 && point->y == 3.5);
+    for (const char* text : {"1x,2", "1e,2", "1e999,2", "1e-999,2", "nan,2", "inf,2"}) {
+        bool rejected = false;
+        try {
+            geometryLiteral(reg, type, text);
+        } catch (const ScriptError&) {
+            rejected = true;
+        }
+        CHECK(rejected);
+    }
 }
 
 TEST(type_parse) {

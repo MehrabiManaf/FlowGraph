@@ -10,6 +10,8 @@
 #include <FlowGraph/SharedTypes/Geometry.hpp>
 
 #include <charconv>
+#include <FlowGraph/Decimal.hpp>
+#include <type_traits>
 #include <cstdio>
 #include <cmath>
 
@@ -144,9 +146,13 @@ bool number(std::string_view text, Number& result) {
         if (text.starts_with('-')) return false;
     }
     if (text.empty()) return false;
-    const auto end = text.data() + text.size();
-    const auto parsed = std::from_chars(text.data(), end, result);
-    return parsed.ec == std::errc{} && parsed.ptr == end;
+    if constexpr (std::is_same_v<Number, double>) {
+        return fg::detail::decimalNumber(text, result);
+    } else {
+        const auto end = text.data() + text.size();
+        const auto parsed = std::from_chars(text.data(), end, result);
+        return parsed.ec == std::errc{} && parsed.ptr == end;
+    }
 }
 
 bool validInteger(std::string_view text, bool byte, std::int64_t& result) {
