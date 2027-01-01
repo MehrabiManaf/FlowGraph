@@ -197,8 +197,10 @@ public:
     void startTextInput() override {}
     void stopTextInput() override {}
     void setTextInputArea(const glw::Rect&) override {}
-    std::string clipboardText() const override { return {}; }
-    void setClipboardText(const std::string&) override {}
+    std::string clipboardText() const override { return clipboard_; }
+    void setClipboardText(const std::string& value) override { clipboard_ = value; styles_.reset(); }
+    void setClipboardStyles(std::shared_ptr<const glw::TextClipboard> value) override { styles_ = std::move(value); }
+    std::shared_ptr<const glw::TextClipboard> clipboardStyles() const override { return styles_; }
     glw::UiRoot* openPopup(glw::PopupRequest request) override {
         popup_.setContent(std::move(request.content));
         popup_.setSize(popup_.content()->measure({glw::unbounded, glw::unbounded}));
@@ -211,6 +213,8 @@ public:
 
 private:
     glw::text::FontLibrary fonts_;
+    std::string clipboard_;
+    std::shared_ptr<const glw::TextClipboard> styles_;
     glw::text::GlyphAtlas atlas_{0, 2048, 1};
     glw::Translator translator_;
     glw::UiContext context_{.fonts = fonts_, .atlas = atlas_, .translator = translator_,
@@ -2703,6 +2707,17 @@ void checkTextBlocks() {
         check(copy.text() == notes.text() && copy.blockStyleAt({0, 7}).background == style.background,
               "batch did not preserve text and formatting on event completion");
     }
+
+    const auto original = notes.text();
+    notes.select({0, 6}, {0, 7 + std::string_view("سلام").size()});
+    notes.copy();
+    check(ui.clipboardText() == " سلام", "clipboard must expose plain UTF-8 text");
+    notes.select(end, end);
+    notes.paste();
+    check(notes.text() == original + " سلام" && notes.blockStyleAt(end) == glw::TextBlockStyle{} &&
+          notes.blockStyleAt({0, end.column + 1}) == style, "paste lost the inline style supplied by Logic");
+    notes.undo();
+    check(notes.text() == original, "undo failed to restore the original form text");
 
     std::int64_t line = -1, column = -1;
     auto widget = findControl(standardControls(), "TextEdit").create(form.root.items[0],

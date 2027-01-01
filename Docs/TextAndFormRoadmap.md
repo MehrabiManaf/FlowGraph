@@ -94,7 +94,9 @@ To distribute a control's font with a form, use the folder button **Embed font i
 
 Typing a path directly into **Font file** keeps an external reference. That file must be available on the target machine. Changing the filename in the dialog replaces an embedded font with an external reference. Fonts passed explicitly from Logic through **Make Font** also use external paths. No font file is required for the sample.
 
-**Caret Changed** reports zero-based Line and Column. Column counts Unicode code points in the logical line. Soft wraps and layout changes leave both values intact. **Get Text** and clipboard operations return plain text. An explicit **Set Text** replaces the document and clears its formatting.
+**Caret Changed** reports zero-based Line and Column. Column counts Unicode code points in the logical line. Soft wraps and layout changes leave both values intact. **Get Text** returns plain text. An explicit **Set Text** replaces the document and clears its formatting.
+
+Copy or cut any part of a styled paragraph and paste it into another **Text Edit** in the same running application. Inline colors, background opacity, font, size, underline and strikeout follow the selected text across line breaks. Unstyled gaps use the destination's defaults. Undo restores the replaced text and formatting together. The system clipboard carries plain text for other applications. A new copy replaces the previous formatting even if the text is identical.
 
 ## Development order
 
@@ -117,5 +119,5 @@ Evaluate typed data bindings and automatic restoration of editable fields across
 
 - Provide a shared text style in Details and Logic for text-bearing controls, including labels, inputs, buttons, view items and chart text where applicable. Allow theme inheritance, reusable styles, local overrides and a reset to inherited values.
 - Cover font family and fallback, size, weight, italic, underline, strikeout, foreground and background color including alpha, letter and line spacing, horizontal and vertical alignment, direction, wrapping and overflow. Define font resources and fallback behavior so a form can be deployed on another machine.
-- Extend inline styles to clipboard interchange, embedded font choices in Logic and design-time authoring.
+- Extend inline styles to interchange with external editors, embedded font choices in Logic and design-time authoring.
 - Extend GLWidgets text layout and painting together. Keep caret navigation, selection and hit testing consistent for mixed Persian and Latin text, combining characters and different baselines. Preserve the efficient plain-text path and visible-line layout for large logs.
