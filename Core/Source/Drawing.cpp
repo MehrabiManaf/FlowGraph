@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <charconv>
+#include <FlowGraph/Decimal.hpp>
 #include <unordered_map>
 
 namespace fg {
@@ -194,8 +195,7 @@ double coordinate(std::string_view& text) {
     const auto v = part(text);
     double out{};
     if (!v.empty()) {
-        const auto result = std::from_chars(v.data(), v.data() + v.size(), out);
-        if (result.ec == std::errc{} && result.ptr == v.data() + v.size() && std::isfinite(out)) return out;
+        if (detail::decimalNumber(v, out) && std::isfinite(out)) return out;
     }
     throw ScriptError("Expected comma-separated numeric coordinates.");
 }

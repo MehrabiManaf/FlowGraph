@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include <FlowGraphEditorCore/RunSession.hpp>
 
+#include <FlowGraph/Decimal.hpp>
 #include <FlowGraph/Encoding.hpp>
 
 #include <algorithm>
@@ -32,10 +33,9 @@ int64_t toInt(const std::string& text) {
 double toFloat(const std::string& text) {
     const std::string t = trimmed(text);
     double v = 0;
-    const char* first = t.data();
-    if (!t.empty() && t.front() == '+') ++first;
-    auto [end, ec] = std::from_chars(first, t.data() + t.size(), v);
-    return ec == std::errc() && end == t.data() + t.size() ? v : 0.0;
+    std::string_view number(t);
+    if (number.starts_with('+')) number.remove_prefix(1);
+    return fg::detail::decimalNumber(number, v) ? v : 0.0;
 }
 
 } // namespace
