@@ -2,6 +2,12 @@
   "language": "zh_CN",
   "note": "Machine translation: to be reviewed by a native speaker.",
   "texts": {
+    "node:m:FormLabel.Set Line Spacing": ["Set Line Spacing", "设置行距"],
+    "node:m:FormLabel.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "将每行的自然高度调整为原来的 0.8 到 4 倍。设为 1 可恢复正常行距。"],
+    "pin:m:FormLabel.Set Line Spacing/Multiplier": ["Multiplier", "倍数"],
+    "node:m:FormTextEdit.Set Line Spacing": ["Set Line Spacing", "设置行距"],
+    "node:m:FormTextEdit.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "将每行的自然高度调整为原来的 0.8 到 4 倍。设为 1 可恢复正常行距。"],
+    "pin:m:FormTextEdit.Set Line Spacing/Multiplier": ["Multiplier", "倍数"],
     "enum:VerticalTextAlignment.Keep": ["Keep", "保持不变"],
     "enum:VerticalTextAlignment.Top": ["Top", "顶部"],
     "enum:VerticalTextAlignment.Center": ["Center", "居中"],

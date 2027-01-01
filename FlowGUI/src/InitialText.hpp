@@ -5,6 +5,7 @@
 
 namespace flowgui {
 // The same document is used by Details, the form preview and the running control.
+void applyInitialTextPlacement(glw::TextEdit& editor, const fg::Json& properties);
 void loadInitialText(glw::TextEdit& editor, const fg::Json& properties);
 void storeInitialText(fg::Json& properties, const glw::TextEdit& editor);
 fg::Font blockFont(const glw::TextBlockStyle& style);

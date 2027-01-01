@@ -1,6 +1,12 @@
 {
   "language": "fa",
   "texts": {
+    "node:m:FormLabel.Set Line Spacing": ["Set Line Spacing", "تنظیم فاصلهٔ سطرها"],
+    "node:m:FormLabel.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "ارتفاع طبیعی هر سطر را در عددی بین ۰٫۸ تا ۴ ضرب می‌کند. برای فاصلهٔ معمولی از ۱ استفاده کنید."],
+    "pin:m:FormLabel.Set Line Spacing/Multiplier": ["Multiplier", "ضریب"],
+    "node:m:FormTextEdit.Set Line Spacing": ["Set Line Spacing", "تنظیم فاصلهٔ سطرها"],
+    "node:m:FormTextEdit.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "ارتفاع طبیعی هر سطر را در عددی بین ۰٫۸ تا ۴ ضرب می‌کند. برای فاصلهٔ معمولی از ۱ استفاده کنید."],
+    "pin:m:FormTextEdit.Set Line Spacing/Multiplier": ["Multiplier", "ضریب"],
     "enum:VerticalTextAlignment.Keep": ["Keep", "بدون تغییر"],
     "enum:VerticalTextAlignment.Top": ["Top", "بالا"],
     "enum:VerticalTextAlignment.Center": ["Center", "وسط"],

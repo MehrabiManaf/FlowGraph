@@ -2,6 +2,12 @@
   "language": "ja",
   "note": "Machine translation: to be reviewed by a native speaker.",
   "texts": {
+    "node:m:FormLabel.Set Line Spacing": ["Set Line Spacing", "行間を設定"],
+    "node:m:FormLabel.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "各行の標準の高さを 0.8～4 倍にします。標準の行間にするには 1 を指定します。"],
+    "pin:m:FormLabel.Set Line Spacing/Multiplier": ["Multiplier", "倍率"],
+    "node:m:FormTextEdit.Set Line Spacing": ["Set Line Spacing", "行間を設定"],
+    "node:m:FormTextEdit.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "各行の標準の高さを 0.8～4 倍にします。標準の行間にするには 1 を指定します。"],
+    "pin:m:FormTextEdit.Set Line Spacing/Multiplier": ["Multiplier", "倍率"],
     "enum:VerticalTextAlignment.Keep": ["Keep", "変更しない"],
     "enum:VerticalTextAlignment.Top": ["Top", "上"],
     "enum:VerticalTextAlignment.Center": ["Center", "中央"],

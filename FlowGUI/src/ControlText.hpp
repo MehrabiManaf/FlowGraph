@@ -2,12 +2,30 @@
 #pragma once
 #include "ControlSupport.hpp"
 #include <GLWidgets/Text/TextLayout.hpp>
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <optional>
 
 namespace flowgui::controls {
 enum class ReadingDirection { Default, Auto, LeftToRight, RightToLeft };
 enum class VerticalTextPlacement { Keep, Top, Center, Bottom };
+
+inline constexpr double minLineSpacing = .8, maxLineSpacing = 4;
+
+inline float lineSpacing(double multiplier) {
+    return std::isfinite(multiplier) ? static_cast<float>(std::clamp(multiplier, minLineSpacing, maxLineSpacing)) : 1.f;
+}
+
+template<class Widget, class Target>
+void addLineSpacing(Commands<Widget, Target>& commands) {
+    if (!commands.methods) return;
+    commands.add("Set Line Spacing", {"Multiplier"}, +[](Widget& view, double multiplier) {
+        view.setLineSpacing(lineSpacing(multiplier));
+    });
+    commands.methods->describe("Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.");
+    commands.registry.mutableFunction(commands.methods->type()->name + ".Set Line Spacing")->withDefault(0, 1.0);
+}
 
 inline std::optional<glw::text::TextDirection> paragraphDirection(ReadingDirection direction) {
     using D = glw::text::TextDirection;

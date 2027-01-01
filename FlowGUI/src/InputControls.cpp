@@ -779,6 +779,7 @@ ControlType textEditType() {
             if (!id.empty()) return;
             Commands<FormTextEdit> commands{reg, id, widget, dispatch, "FormTextEdit"};
             addTextPlacement(commands);
+            addLineSpacing(commands);
             reg.registerClass<BlockFormat>("TextBlockStyle", "UI|Text");
             reg.addFunction("UI.Make Text Style", [](ColorInput foreground, ColorInput background, double size,
                                                        std::string file, std::int64_t face, bool underline, bool strikeout) {

@@ -2,6 +2,12 @@
   "language": "ru",
   "note": "Machine translation: to be reviewed by a native speaker.",
   "texts": {
+    "node:m:FormLabel.Set Line Spacing": ["Set Line Spacing", "Задать межстрочный интервал"],
+    "node:m:FormLabel.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "Умножает обычную высоту каждой строки на коэффициент от 0,8 до 4. Для обычного интервала укажите 1."],
+    "pin:m:FormLabel.Set Line Spacing/Multiplier": ["Multiplier", "Множитель"],
+    "node:m:FormTextEdit.Set Line Spacing": ["Set Line Spacing", "Задать межстрочный интервал"],
+    "node:m:FormTextEdit.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "Умножает обычную высоту каждой строки на коэффициент от 0,8 до 4. Для обычного интервала укажите 1."],
+    "pin:m:FormTextEdit.Set Line Spacing/Multiplier": ["Multiplier", "Множитель"],
     "enum:VerticalTextAlignment.Keep": ["Keep", "Оставить как есть"],
     "enum:VerticalTextAlignment.Top": ["Top", "Сверху"],
     "enum:VerticalTextAlignment.Center": ["Center", "По центру"],

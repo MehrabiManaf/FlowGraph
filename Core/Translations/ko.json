@@ -2,6 +2,12 @@
   "language": "ko",
   "note": "Machine translation: to be reviewed by a native speaker.",
   "texts": {
+    "node:m:FormLabel.Set Line Spacing": ["Set Line Spacing", "줄 간격 설정"],
+    "node:m:FormLabel.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "각 줄의 기본 높이를 0.8~4배로 조정합니다. 기본 줄 간격은 1입니다."],
+    "pin:m:FormLabel.Set Line Spacing/Multiplier": ["Multiplier", "배율"],
+    "node:m:FormTextEdit.Set Line Spacing": ["Set Line Spacing", "줄 간격 설정"],
+    "node:m:FormTextEdit.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "각 줄의 기본 높이를 0.8~4배로 조정합니다. 기본 줄 간격은 1입니다."],
+    "pin:m:FormTextEdit.Set Line Spacing/Multiplier": ["Multiplier", "배율"],
     "enum:VerticalTextAlignment.Keep": ["Keep", "유지"],
     "enum:VerticalTextAlignment.Top": ["Top", "위"],
     "enum:VerticalTextAlignment.Center": ["Center", "가운데"],

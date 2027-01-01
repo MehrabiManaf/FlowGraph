@@ -63,8 +63,13 @@ void setBlockFont(glw::TextBlockStyle& style, const fg::Font& font) {
     }
 }
 
-void loadInitialText(glw::TextEdit& editor, const fg::Json& properties) {
+void applyInitialTextPlacement(glw::TextEdit& editor, const fg::Json& properties) {
     controls::configureTextPlacement(editor, properties);
+    editor.setLineSpacing(controls::lineSpacing(properties["lineSpacing"].asFloat(1)));
+}
+
+void loadInitialText(glw::TextEdit& editor, const fg::Json& properties) {
+    applyInitialTextPlacement(editor, properties);
     const auto& text = properties["text"].asString();
     Cursor cursor{text};
     std::vector<glw::TextEdit::Block> blocks;

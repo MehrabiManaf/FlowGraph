@@ -205,6 +205,7 @@ struct ControlType {
         double minimum = 0, maximum = 100;
         bool advanced = false;
         int decimals = 2;
+        double step = 1;
     };
     std::string type;
     std::vector<Event> events;

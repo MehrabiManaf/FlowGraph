@@ -2,6 +2,12 @@
   "language": "de",
   "note": "Machine translation: to be reviewed by a native speaker.",
   "texts": {
+    "node:m:FormLabel.Set Line Spacing": ["Set Line Spacing", "Zeilenabstand festlegen"],
+    "node:m:FormLabel.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "Skaliert die natürliche Höhe jeder Zeile mit einem Faktor von 0,8 bis 4. Für normalen Abstand 1 verwenden."],
+    "pin:m:FormLabel.Set Line Spacing/Multiplier": ["Multiplier", "Faktor"],
+    "node:m:FormTextEdit.Set Line Spacing": ["Set Line Spacing", "Zeilenabstand festlegen"],
+    "node:m:FormTextEdit.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "Skaliert die natürliche Höhe jeder Zeile mit einem Faktor von 0,8 bis 4. Für normalen Abstand 1 verwenden."],
+    "pin:m:FormTextEdit.Set Line Spacing/Multiplier": ["Multiplier", "Faktor"],
     "enum:VerticalTextAlignment.Keep": ["Keep", "Beibehalten"],
     "enum:VerticalTextAlignment.Top": ["Top", "Oben"],
     "enum:VerticalTextAlignment.Center": ["Center", "Mitte"],

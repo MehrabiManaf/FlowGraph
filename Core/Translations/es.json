@@ -2,6 +2,12 @@
   "language": "es",
   "note": "Machine translation: to be reviewed by a native speaker.",
   "texts": {
+    "node:m:FormLabel.Set Line Spacing": ["Set Line Spacing", "Establecer interlineado"],
+    "node:m:FormLabel.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "Multiplica la altura natural de cada línea por un valor entre 0,8 y 4. Usa 1 para el interlineado normal."],
+    "pin:m:FormLabel.Set Line Spacing/Multiplier": ["Multiplier", "Multiplicador"],
+    "node:m:FormTextEdit.Set Line Spacing": ["Set Line Spacing", "Establecer interlineado"],
+    "node:m:FormTextEdit.Set Line Spacing#doc": ["Scale each line's natural height from 0.8 to 4. Use 1 for normal spacing.", "Multiplica la altura natural de cada línea por un valor entre 0,8 y 4. Usa 1 para el interlineado normal."],
+    "pin:m:FormTextEdit.Set Line Spacing/Multiplier": ["Multiplier", "Multiplicador"],
     "enum:VerticalTextAlignment.Keep": ["Keep", "Mantener"],
     "enum:VerticalTextAlignment.Top": ["Top", "Arriba"],
     "enum:VerticalTextAlignment.Center": ["Center", "Centro"],

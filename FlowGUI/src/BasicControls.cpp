@@ -145,6 +145,7 @@ public:
     explicit FormLabel(const FormItem& item)
         : ValueWidget(props(item), item.title) {
         configureTextPlacement(*this, item.control()->properties);
+        setLineSpacing(controls::lineSpacing(item.control()->properties["lineSpacing"].asFloat(1)));
         setHitTestVisible(true);
         setToolTip(glw::LocalizedText(ControlSettings(item)["tooltip"].asString()));
         setTextColor(parseChartColor(ControlSettings(item)["color"].asString()));
@@ -283,6 +284,7 @@ ControlType labelType() {
             Commands<FormLabel, ValueReference<FormLabel>> commands{reg, id, widget, dispatch, "FormLabel"};
             addValueCommands(commands, "Get Text", "Set Text", "Text");
             addTextPlacement(commands);
+            addLineSpacing(commands);
             commands.add("Set Font Size", {"Size"}, +[](FormLabel& label, double size) {
                 setControlFontSize(label, size);
             });

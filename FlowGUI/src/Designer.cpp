@@ -2356,6 +2356,7 @@ private:
             const bool integral = field.initial.isInt();
             body.addRow(label, std::make_unique<glw::SpinBox>(glw::SpinBox::Props{
                 .value = current.asFloat(field.initial.asFloat()), .minimum = field.minimum, .maximum = field.maximum,
+                .step = field.step,
                 .decimals = integral ? 0 : field.decimals, .onChanged = [apply, integral](double value) {
                     apply(integral ? fg::Json(static_cast<std::int64_t>(value)) : fg::Json(value));
                 }
@@ -2586,6 +2587,7 @@ private:
                                  }) ||
                                  std::ranges::any_of(type.events, &ControlType::Event::advanced);
         auto* advanced = hasAdvanced ? &section(body, "Advanced", false).addContent(std::make_unique<PropertyGrid>()) : nullptr;
+        glw::TextEdit* initialEditor = nullptr;
         for (const auto& field : type.properties) {
             const std::string_view key = field.key;
             if (isFontProperty(key)) {
@@ -2613,6 +2615,7 @@ private:
                 auto column = std::make_unique<glw::Widget>();
                 stack(*column);
                 auto& initialText = column->add(std::move(editor));
+                initialEditor = &initialText;
                 auto& format = column->add(std::make_unique<glw::Button>(tr("Format text…"), [this, id = item.id, &initialText] {
                     const auto* source = form_.find(id);
                     if (!source || !source->control()) return;
@@ -2637,7 +2640,7 @@ private:
             auto& group = field.advanced ? *advanced : axes && !decoration ? *axes : appearance;
             auto property = field;
             if (type.type == "DateEdit" && key == "day") property.maximum = controls::dateEditDayLimit(item);
-            propertyField(group, property, control.properties[field.key], [this, id = item.id, key = field.key](fg::Json value) {
+            propertyField(group, property, control.properties[field.key], [this, id = item.id, key = field.key, initialEditor](fg::Json value) {
                 auto changed = form_;
                 auto* edited = changed.find(id)->control();
                 edited->properties.set(key, std::move(value));
@@ -2653,6 +2656,10 @@ private:
                     if (edited->properties["day"].asInt() > limit) edited->properties.set("day", limit);
                 }
                 if (!save(std::move(changed))) return;
+                // Refresh the existing editor in place so selection and undo history survive.
+                if (initialEditor && (fieldKey == "lineSpacing" || fieldKey == "textAlignment" ||
+                                      fieldKey == "verticalTextAlignment" || fieldKey == "textDirection"))
+                    applyInitialTextPlacement(*initialEditor, form_.find(id)->control()->properties);
                 const bool details = adjustDay || fieldKey == "autoStart" || fieldKey == "appearance" ||
                                      fieldKey == "yMode" || fieldKey == "y2Mode";
                 refreshControl(id, details);

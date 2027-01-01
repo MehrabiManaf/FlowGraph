@@ -1196,6 +1196,8 @@ const ControlCatalog& standardControls() {
                 control.properties.push_back({"textDirection", "Text direction", 0,
                                               {"Default", "Auto", "Left to right", "Right to left"}});
             }
+            if (control.type == "Label" || control.type == "TextEdit")
+                control.properties.push_back({"lineSpacing", "Line spacing", 1.0, {}, minLineSpacing, maxLineSpacing, true, 2, .1});
             // Label already has its own properties and supports a palette reference for ink.
             if (control.type == "Canvas" || control.type == "UserControl" ||
                 control.type == "Image" || control.type == "Spacer" || control.type == "Separator" ||

@@ -110,6 +110,8 @@ Choose **Auto** to follow the first strong character of each paragraph or force 
 
 Set **Vertical text alignment** in Advanced, or expand **Set Text Alignment** in Logic and choose **Top**, **Center** or **Bottom**. **Keep** leaves the current vertical setting unchanged. A document taller than its viewport scrolls from the top. Text placement does not change the stored text, style ranges or caret indices.
 
+**Line spacing** scales the natural height of each visual line in Label and Text Edit. The initial text editor, Designer and runtime use the same multiplier. **Set Line Spacing** changes it in Logic without editing the text, changing the selection or recording an undo step. The default is 1 and the supported range in forms is 0.8–4.
+
 ## Development order
 
 | Step | Scope | Completion check |

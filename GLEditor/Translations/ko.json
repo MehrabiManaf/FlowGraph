@@ -1,6 +1,7 @@
 {
   "language": "ko",
   "texts": {
+    "Line spacing": ["Line spacing", "줄 간격"],
     "Vertical text alignment": ["Vertical text alignment", "텍스트 세로 정렬"],
     "Text direction": ["Text direction", "텍스트 방향"],
     "Left to right": ["Left to right", "왼쪽에서 오른쪽"],

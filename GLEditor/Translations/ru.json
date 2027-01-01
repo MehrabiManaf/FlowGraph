@@ -1,6 +1,7 @@
 {
   "language": "ru",
   "texts": {
+    "Line spacing": ["Line spacing", "Межстрочный интервал"],
     "Vertical text alignment": ["Vertical text alignment", "Вертикальное выравнивание текста"],
     "Text direction": ["Text direction", "Направление текста"],
     "Left to right": ["Left to right", "Слева направо"],

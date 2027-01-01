@@ -2683,6 +2683,14 @@ void checkInitialText() {
     glw::TextEdit preview;
     loadInitialText(preview, properties);
     check(preview.text() == notes.text() && blockFont(preview.blockStyleAt({0, 6})) == face, "reopening the editor lost the font");
+    preview.replace({{}, {}}, "x");
+    preview.select({0, 0}, {0, 1});
+    properties.set("lineSpacing", 1.25);
+    applyInitialTextPlacement(preview, properties);
+    check(preview.lineSpacing() == 1.25f && preview.text(preview.selection()) == "x" && preview.canUndo(),
+          "changing spacing in Details reset the editor selection or undo history");
+    preview.undo();
+    check(preview.text() == notes.text() && preview.lineSpacing() == 1.25f, "undo affected the spacing setting");
 #ifdef FLOWGUI_TEST_DESIGNER
     for (bool apply : {false, true}) {
         FormTestRoot host;
@@ -2922,6 +2930,46 @@ void checkTextPlacement() {
         queue.applyNext();
         queue.applyNext();
         check(verify(field, A::End, D::RightToLeft, mode == "Label" ? V::Bottom : V::Top), "Logic failed to update text placement");
+    }
+}
+
+void checkLineSpacing() {
+    using namespace flowgui;
+    for (const std::string type : {"Label", "TextEdit"}) {
+        const auto& control = findControl(standardControls(), type);
+        const auto& fields = control.properties;
+        check(std::any_of(fields.begin(), fields.end(), [](const auto& field) {
+            return std::string_view(field.key) == "lineSpacing" && field.advanced && field.initial.asFloat() == 1 && field.step == .1;
+        }), "line spacing must be an advanced option with the natural height as default");
+        auto form = Form::blank();
+        form.root.items = {{.id = "Field", .title = "Title", .content = Control{type}}};
+        const auto spacing = [&](glw::Widget& view) {
+            if (type == "Label") return dynamic_cast<glw::Label&>(view).lineSpacing();
+            return dynamic_cast<glw::TextEdit&>(view).lineSpacing();
+        };
+        auto& item = form.root.items.front();
+        check(spacing(*control.create(item, {})) == 1, "line spacing changed on an existing form");
+        item.control()->properties.set("lineSpacing", 1.5);
+        auto& graph = form.logic.addEventGraph();
+        const auto target = graph.addNode("hostvar:Field").id;
+        auto previous = graph.addNode("event:Form.Opened").id;
+        for (const double value : {2.0, 10.0, 0.0}) {
+            const auto next = graph.addNode("m:Form" + type + ".Set Line Spacing").id;
+            if (value) graph.nodes.back().defaults["Multiplier"] = value;
+            graph.connections.insert(graph.connections.end(), {{previous, "Then", next, "In"}, {target, "Value", next, "Target"}});
+            previous = next;
+        }
+        auto loaded = Form::fromJson(form.toJson(), standardControls());
+        UiQueue queue;
+        std::weak_ptr<fg::AsyncExecutor> worker;
+        auto view = makeFormView(loaded, {}, {}, queue.dispatcher(), &worker);
+        auto& field = *view->children().front();
+        check(spacing(field) == 1.5f, "line spacing did not survive the form round trip");
+        worker.lock()->postEvent("Form.Opened");
+        for (const float expected : {2.f, 4.f, 1.f}) {
+            queue.applyNext();
+            check(spacing(field) == expected, "Logic did not apply line spacing, clamp the multiplier or restore the default");
+        }
     }
 }
 
@@ -3426,6 +3474,7 @@ int main(int argc, char** argv) {
         checkPanelAndTheme();
         checkBasicControls();
         checkTextPlacement();
+        checkLineSpacing();
         checkTextSelection();
         checkInitialText();
         checkTextBlocks();

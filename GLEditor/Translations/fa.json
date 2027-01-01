@@ -1,6 +1,7 @@
 {
   "language": "fa",
   "texts": {
+    "Line spacing": ["Line spacing", "فاصلهٔ سطرها"],
     "Vertical text alignment": ["Vertical text alignment", "تراز عمودی متن"],
     "Text direction": ["Text direction", "جهت متن"],
     "Left to right": ["Left to right", "چپ به راست"],
