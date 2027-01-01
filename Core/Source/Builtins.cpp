@@ -1058,6 +1058,7 @@ void registerBuiltins(Registry& reg) {
     advancedInputs(reg, "fn:Bytes.To Hex", {"Spaced"});
     advancedInputs(reg, "fn:Graphics.Make Font", {"Font File", "Face", "Strikeout"});
     advancedInputs(reg, "fn:Graphics.Make Color", {"Alpha"});
+    advancedInputs(reg, "fn:Graphics.Make Color HSV", {"Alpha"});
     advancedInputs(reg, "time.make", {"Millisecond", "Local"});
     advancedInputs(reg, "time.break", {"Local"});
     advancedOutputs(reg, "time.break", {"Millisecond", "Weekday", "Day Of Year"});

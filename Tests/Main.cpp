@@ -3730,6 +3730,24 @@ TEST(combined_graphics_getters_keep_legacy_nodes) {
     CHECK_EQ(run.go(), std::string("21,21,149,1,1,2,6,"));
 }
 
+TEST(hsv_color_uses_picker_units) {
+    TestRuntime rt;
+    constexpr auto id = "fn:Graphics.Make Color HSV";
+    CHECK(rt.registry().findNode(id)->pure);
+    auto color = [&](double h, double s = 100., double v = 100., int a = 255) {
+        const auto out = nodeOutputs(rt, id, {{"Hue", h}, {"Saturation", s}, {"Value", v}, {"Alpha", a}}, {"Color"});
+        return rt.registry().unwrap<Color>(out.at(0))->text();
+    };
+    CHECK_EQ(rt.registry().unwrap<Color>(nodeOutputs(rt, id, {}, {"Color"}).at(0))->text(), std::string("#FF0000"));
+    CHECK_EQ(color(360), std::string("#FF0000"));
+    CHECK_EQ(color(120), std::string("#00FF00"));
+    CHECK_EQ(color(-120), std::string("#0000FF"));
+    CHECK_EQ(color(390, 100, 100, 128), std::string("#FF800080"));
+    CHECK_EQ(color(45, 0, 50), std::string("#808080"));
+    CHECK_EQ(color(180, 50, 80), std::string("#66CCCC"));
+    CHECK_EQ(color(300, 80, 0, 0), std::string("#00000000"));
+}
+
 TEST(advanced_builtin_signatures_and_presets) {
     TestRuntime rt;
     // Host registration refreshes generated nodes. Their advanced flags survive.
@@ -3741,6 +3759,7 @@ TEST(advanced_builtin_signatures_and_presets) {
         });
     };
     CHECK(optional("fn:Graphics.Make Color", "Alpha"));
+    CHECK(optional("fn:Graphics.Make Color HSV", "Alpha"));
     CHECK(optional("time.break", "Weekday", PinDir::Out));
     CHECK(optional("fn:String.Find", "Direction"));
     CHECK(optional("array.add", "Added", PinDir::Out));

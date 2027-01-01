@@ -250,6 +250,41 @@ public:
     }
 };
 
+// The serial script worker owns the buffer. A batch can include both sides of
+// a comparison, but cannot cross a form, a different UI command or an event.
+class TextBatch {
+    std::vector<std::function<void()>> blocks_;
+    UiDispatch submit_;
+    const FormUpdates* owner_ = nullptr;
+    std::int64_t limit_ = 0;
+public:
+    void flush() {
+        if (blocks_.empty()) return;
+        auto submit = std::move(submit_);
+        owner_ = nullptr;
+        submit([blocks = std::exchange(blocks_, {})] {
+            for (const auto& append : blocks) append();
+        });
+    }
+
+    void dispatch(const FormUpdates* owner, const UiDispatch& submit, std::function<void()> action) {
+        auto* append = action.target<controls::TextAppend>();
+        if (!append || append->batchSize == 1) {
+            flush();
+            submit(std::move(action));
+            return;
+        }
+        if (owner_ != owner || limit_ != append->batchSize) flush();
+        if (blocks_.empty()) {
+            owner_ = owner;
+            limit_ = append->batchSize;
+            submit_ = submit;
+        }
+        blocks_.push_back(std::move(append->apply));
+        if (limit_ && blocks_.size() >= static_cast<std::size_t>(limit_)) flush();
+    }
+};
+
 // Floating docks have their own event route, outside the form root.
 class ContextDock final : public FormDockContent {
 public:
@@ -271,6 +306,7 @@ struct ProjectRun {
     std::shared_ptr<FormBindings> primary;
     std::shared_ptr<FormWindows> windows;
     std::shared_ptr<UpdateBacklog> backlog = std::make_shared<UpdateBacklog>();
+    std::shared_ptr<TextBatch> textBatch = std::make_shared<TextBatch>();
     fg::Executor* scheduler = nullptr; // accessed only on the script thread
 
     ProjectRun(const FormProject& project, const std::string& path, const std::string& plugins,
@@ -287,6 +323,7 @@ struct ProjectRun {
             std::osyncstream(level == fg::LogLevel::Info ? std::cout : std::cerr) << message << '\n';
         };
         callbacks.completed = [this](const fg::Executor::Completion& done) {
+            textBatch->flush();
             if (!done.result.exited && done.result.state != fg::TaskState::Failed) return;
             auto* source = static_cast<FormBindings*>(done.context ? done.context.get() : scheduler->instance().userData());
             if (!source) return;
@@ -359,10 +396,13 @@ public:
         : run_(run ? run : std::make_shared<ProjectRun>(*project, path, plugins, std::move(session))), id_(id),
           post_(post), app_(app), path_(path), plugins_(plugins), ancestors_(ancestry(std::move(parents), path, id)),
           project_(std::move(project)), executor_(run_->executor) {
-        const UiDispatch dispatch = [updates = updates_, backlog = run_->backlog, post, worker = std::weak_ptr(executor_),
+        const UiDispatch submit = [updates = updates_, backlog = run_->backlog, post, worker = std::weak_ptr(executor_),
                                      alive = std::weak_ptr<int>(alive_)](std::function<void()> action) {
             if (alive.expired()) return;
             if (auto executor = worker.lock()) updates->enqueue(std::move(action), post, alive, executor, backlog);
+        };
+        const UiDispatch dispatch = [batch = run_->textBatch, owner = updates_.get(), submit](std::function<void()> action) {
+            batch->dispatch(owner, submit, std::move(action));
         };
         bindings_->formId = id;
         bindings_->project = project_;

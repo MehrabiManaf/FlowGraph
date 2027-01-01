@@ -2,6 +2,12 @@
   "language": "ru",
   "note": "Machine translation: to be reviewed by a native speaker.",
   "texts": {
+    "node:fn:Graphics.Make Color HSV": ["Make Color HSV", "Создать цвет HSV"],
+    "pin:fn:Graphics.Make Color HSV/Hue": ["Hue", "Оттенок"],
+    "pin:fn:Graphics.Make Color HSV/Saturation": ["Saturation", "Насыщенность"],
+    "pin:fn:Graphics.Make Color HSV/Value": ["Value", "Яркость"],
+    "node:fn:Graphics.Make Color HSV#doc": ["Hue wraps every 360 degrees. Saturation and Value are percentages (0-100). Alpha is 0-255.", "Оттенок повторяется каждые 360 градусов. Насыщенность и яркость указываются в процентах (0–100). Альфа принимает значения от 0 до 255."],
+    "pin:m:FormTextEdit.Append Text Block/Batch Size": ["Batch Size", "Размер пакета"],
     "pin:fn:String.Concat/New Line": ["New Line", "Новая строка"],
     "pin:fn:String.Concat/New Line#doc": ["Use a line break (LF) between parts instead of Separator.", "Использовать перевод строки (LF) между частями вместо разделителя."],
     "pin:string.diff/Left Text": ["Left Text", "Текст слева"],

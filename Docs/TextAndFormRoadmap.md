@@ -31,6 +31,18 @@ In Advanced, enable **Inline** to split a replacement into matching and changed 
 
 Saved graphs using `fn:String.To Upper`, `fn:String.To Lower` or `fn:String.Trim` retain their original behavior and receive a deprecation warning. For Unicode behavior, replace the node with the identically titled entry from the palette and reconnect String and Result. Their new IDs are `fn:String.Uppercase`, `fn:String.Lowercase` and `fn:String.Trim Whitespace`. Existing Parse Int and Parse Float still accept numeric prefixes. Existing search nodes default to case-sensitive matching.
 
+### Controlling text updates
+
+Open **Advanced → Batch Size** on **Append Text Block** to group consecutive writes within a form. Each block keeps its text and style. The setting counts blocks across editors, so two panes can update together. The UI can paint several batches in one frame.
+
+- **1** (default) queues each block immediately.
+- **128** queues each group of 128 blocks together. **Text File Compare** uses this setting in **WriteBlock**.
+- **0** holds consecutive blocks until the current event ends. This keeps more text in memory and works best for bounded output.
+
+Reading the text, issuing another UI command, changing the batch size or switching forms sends any pending blocks first. Styles that require font loading (a font file, bold or italic) also flush the batch so the node can report loading errors.
+
+Use **Graphics → Color → Make Color HSV** to build a foreground or background color for **Make Text Style**. Hue is in degrees and wraps around the color wheel. Saturation and Value are percentages. For example, 120, 100, 100 gives green. **Advanced → Alpha** ranges from 0 to 255 and defaults to opaque.
+
 ### Building a row in Logic
 
 Open [Reading List](../FlowGUI/examples/ReadingList.flowui) in FlowStudio and run it. Add two books with different progress values. Click **Log book** on each row, then **Clear list**. The rows disappear while the log remains. The example uses the book title as the button key.

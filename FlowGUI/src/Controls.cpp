@@ -1570,6 +1570,7 @@ void registerFormNodes(fg::Registry& reg, bool standalone) {
     for (const char* id : {"m:FormListView.Add Item", "m:FormTreeView.Add Node", "m:FormTableView.Set Cell"})
         fg::advancedInputs(reg, id, {"Form"});
     fg::advancedInputs(reg, "m:FormTextEdit.Append Line", {"Tone"});
+    fg::advancedInputs(reg, "m:FormTextEdit.Append Text Block", {"Batch Size"});
     fg::advancedInputs(reg, "std.exit", {"Exit Code"});
     fg::advancedInputs(reg, "form.exit", {"Exit Code"});
     fg::advancedInputs(reg, "fn:UI.Make Text Style", {"Font File", "Face", "Underline", "Strikeout"});

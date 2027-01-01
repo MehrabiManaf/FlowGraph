@@ -762,9 +762,30 @@ ControlType textEditType() {
             }, {"Foreground", "Background", "Font"}).makePure().withCategory("UI|Text").withResultName("Style")
                 .withTitle("Make Text Style").withKeywords("font highlight color format rich text")
                 .withDoc("Combine text and background colors with a Font. Unset colors and size zero inherit from Text Edit.");
-            commands.change("Append Text Block", {"Text", "Style"}, +[](FormTextEdit& view, std::string text, FormatInput style) {
-                view.appendFormatted(text, style);
-            }, "Continue the current line with an optional Make Text Style result. Only explicit newlines start a new logical line.");
+            commands.methods->method("Append Text Block", [](TypedControlReference<FormTextEdit>& target,
+                    std::string text, FormatInput style, std::int64_t batchSize) -> std::shared_future<void> {
+                if (batchSize < 0) throw fg::ScriptError("Batch Size cannot be negative.");
+                target.requireValid();
+                // Font loading can fail. Keep the checked UI call for those styles
+                // so the script still receives the error at the originating node.
+                if (style && (!style->font.file.empty() || style->font.bold || style->font.italic)) {
+                    return Commands<FormTextEdit>::invokeOnUi<void>(target,
+                        [text = std::move(text), style](FormTextEdit& view) { view.appendFormatted(text, style); }).share();
+                }
+                target.dispatch()(TextAppend{batchSize,
+                    [binding = target.binding(), text = std::move(text), style = std::move(style)] {
+                        if (binding->widget) static_cast<FormTextEdit&>(*binding->widget).appendFormatted(text, style);
+                    }});
+                static const auto queued = [] {
+                    std::promise<void> done;
+                    done.set_value();
+                    return done.get_future().share();
+                }();
+                return queued;
+            }, {"Text", "Style", "Batch Size"}).describe(
+                "Append styled text. Only explicit newlines start a new line. Batch Size counts consecutive blocks across editors in this form. "
+                "1 posts immediately, 0 groups until the event ends. Other UI commands and custom font loads flush pending blocks.");
+            reg.mutableFunction("FormTextEdit.Append Text Block")->withDefault(2, fg::Value(1));
             commands.change("Set Selection Style", {"Style"}, +[](FormTextEdit& view, FormatInput style) {
                 view.setBlockStyle(view.selection(), view.resolve(style));
             }, "Style the selected text. Leave Style disconnected to restore inherited formatting.");

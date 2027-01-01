@@ -1,6 +1,12 @@
 {
   "language": "fa",
   "texts": {
+    "node:fn:Graphics.Make Color HSV": ["Make Color HSV", "ایجاد رنگ HSV"],
+    "pin:fn:Graphics.Make Color HSV/Hue": ["Hue", "فام"],
+    "pin:fn:Graphics.Make Color HSV/Saturation": ["Saturation", "اشباع"],
+    "pin:fn:Graphics.Make Color HSV/Value": ["Value", "روشنایی"],
+    "node:fn:Graphics.Make Color HSV#doc": ["Hue wraps every 360 degrees. Saturation and Value are percentages (0-100). Alpha is 0-255.", "فام هر ۳۶۰ درجه تکرار می‌شود. اشباع و روشنایی درصدی (۰ تا ۱۰۰) هستند. آلفا بین ۰ تا ۲۵۵ است."],
+    "pin:m:FormTextEdit.Append Text Block/Batch Size": ["Batch Size", "اندازهٔ دسته"],
     "pin:fn:String.Concat/New Line": ["New Line", "خط جدید"],
     "pin:fn:String.Concat/New Line#doc": ["Use a line break (LF) between parts instead of Separator.", "بین بخش‌ها به‌جای جداکننده از نویسهٔ خط جدید (LF) استفاده کن."],
     "pin:string.diff/Left Text": ["Left Text", "متن چپ"],

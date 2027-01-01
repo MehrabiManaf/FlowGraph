@@ -333,6 +333,30 @@ Value combinePinFields(const Registry& reg, const TypeDesc* type, const Value* v
     throw ScriptError("Unsupported split pin.");
 }
 
+static Color makeColorHSV(double hue, double saturation, double value, std::int64_t alpha) {
+    if (!std::isfinite(hue)) throw ScriptError("Hue must be finite.");
+    if (!(saturation >= 0 && saturation <= 100 && value >= 0 && value <= 100))
+        throw ScriptError("Saturation and Value must be between 0 and 100 percent.");
+    if (alpha < 0 || alpha > 255) throw ScriptError("Alpha must be between 0 and 255.");
+    double degrees = std::fmod(hue, 360.);
+    if (degrees < 0) degrees += 360.;
+    const double sector = degrees / 60.;
+    const double peak = value / 100.;
+    const double chroma = peak * (saturation / 100.);
+    const double middle = chroma * (1. - std::abs(std::fmod(sector, 2.) - 1.));
+    const auto channel = [](double x) { return static_cast<std::uint8_t>(std::lround(x * 255.)); };
+    const auto high = channel(peak), low = channel(peak - chroma), mid = channel(peak - chroma + middle);
+    const auto a = static_cast<std::uint8_t>(alpha);
+    switch (static_cast<int>(sector)) {
+    case 1: return {mid, high, low, a};
+    case 2: return {low, high, mid, a};
+    case 3: return {low, mid, high, a};
+    case 4: return {mid, low, high, a};
+    case 5: return {high, low, mid, a};
+    default: return {high, mid, low, a};
+    }
+}
+
 void registerGraphicsTypes(Registry& r) {
     r.registerEnum<PixelFormat>("PixelFormat", "Graphics")
         .value("RGBA8", PixelFormat::RGBA8).value("BGRA8", PixelFormat::BGRA8)
@@ -365,6 +389,11 @@ void registerGraphicsTypes(Registry& r) {
             if (component < 0 || component > 255) throw ScriptError("Color channels must be between 0 and 255.");
         return Color{std::uint8_t(red), std::uint8_t(green), std::uint8_t(blue), std::uint8_t(alpha)};
     }, {"Red", "Green", "Blue", "Alpha"}).makePure().withCategory("Graphics|Color").withDefault(3, Value(255)).withResultName("Color");
+    r.addFunction("Graphics.Make Color HSV", makeColorHSV, {"Hue", "Saturation", "Value", "Alpha"})
+        .makePure().withCategory("Graphics|Color").withResultName("Color")
+        .withDefault(1, Value(100.)).withDefault(2, Value(100.)).withDefault(3, Value(255))
+        .withKeywords("hsva hue saturation brightness")
+        .withDoc("Hue wraps every 360 degrees. Saturation and Value are percentages (0-100). Alpha is 0-255.");
     r.registerClass<Size2D>("Size2D", "Graphics")
         .readonly("Width", &Size2D::width).readonly("Height", &Size2D::height).toString(sizeText);
     r.registerClass<Rect2D>("Rect2D", "Graphics")

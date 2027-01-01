@@ -45,6 +45,13 @@ struct ControlBinding {
 };
 using Binding = std::shared_ptr<ControlBinding>;
 
+// Unlike chart value assignments, text appends must keep every block in order.
+struct TextAppend {
+    std::int64_t batchSize;
+    std::function<void()> apply;
+    void operator()() const { apply(); }
+};
+
 // A path assignment can share a UI turn with adjacent assignments. Dispatchers
 // without batching support simply apply it as a normal widget command.
 struct PartUpdate {

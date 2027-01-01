@@ -2,6 +2,12 @@
   "language": "fr",
   "note": "Machine translation: to be reviewed by a native speaker.",
   "texts": {
+    "node:fn:Graphics.Make Color HSV": ["Make Color HSV", "Créer une couleur HSV"],
+    "pin:fn:Graphics.Make Color HSV/Hue": ["Hue", "Teinte"],
+    "pin:fn:Graphics.Make Color HSV/Saturation": ["Saturation", "Saturation"],
+    "pin:fn:Graphics.Make Color HSV/Value": ["Value", "Valeur"],
+    "node:fn:Graphics.Make Color HSV#doc": ["Hue wraps every 360 degrees. Saturation and Value are percentages (0-100). Alpha is 0-255.", "La teinte se répète tous les 360 degrés. La saturation et la valeur sont des pourcentages (0–100). Alpha va de 0 à 255."],
+    "pin:m:FormTextEdit.Append Text Block/Batch Size": ["Batch Size", "Taille du lot"],
     "pin:fn:String.Concat/New Line": ["New Line", "Nouvelle ligne"],
     "pin:fn:String.Concat/New Line#doc": ["Use a line break (LF) between parts instead of Separator.", "Utilise un saut de ligne (LF) entre les parties à la place du séparateur."],
     "pin:string.diff/Left Text": ["Left Text", "Texte de gauche"],

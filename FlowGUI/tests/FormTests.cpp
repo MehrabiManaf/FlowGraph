@@ -2165,11 +2165,13 @@ void checkTextFileCompare(const std::filesystem::path& examples, const std::stri
         compare->click();
         using namespace std::chrono_literals;
         const auto deadline = std::chrono::steady_clock::now() + 10s;
+        int actions = 0;
         while (!queue.empty() || !worker.lock()->waitIdle(0) || !queue.empty()) {
             check(std::chrono::steady_clock::now() < deadline, "comparison timed out");
-            queue.applyWithin(2ms);
+            if (queue.applyWithin(2ms)) ++actions;
         }
         ui.root().layout();
+        return actions;
     };
     run();
     auto& left = *panes[0];
@@ -2196,6 +2198,18 @@ void checkTextFileCompare(const std::filesystem::path& examples, const std::stri
     run();
     check(left.text().empty() && right.text().empty() && status->message()->source.starts_with("Changed rows: 0"),
           "empty selections should clear both panes");
+    {
+        std::ofstream l(a), r(b);
+        for (int i = 0; i < 1000; ++i) {
+            l << "log example " << i << " value A\n";
+            r << "log example " << i << (i % 10 ? " value A\n" : " value B\n");
+        }
+    }
+    check(run() < 50, "comparison should batch UI posts across both panes");
+    check(left.lineCount() == 1000 && right.lineCount() == 1000 &&
+          left.line(990) == "log example 990 value A" && right.line(990) == "log example 990 value B" &&
+          left.line(999) == right.line(999) && left.blockStyleAt({990, 22}).background &&
+          status->message()->source.starts_with("Changed rows: 100"), "batched comparison lost text or styles");
     std::filesystem::remove(b);
     run();
     check(!status->message()->source.empty() && !status->message()->source.starts_with("Changed rows") &&
@@ -2671,6 +2685,24 @@ void checkTextBlocks() {
     ui.root().setSize({1300, 420});
     ui.root().layout();
     check(notes.pointOf(end).y < y && notes.lineCount() == 1, "reflow did not preserve the paragraph");
+
+    // Both an explicitly full batch and a final, incomplete batch must reach
+    // the UI in a single turn, including styles and UTF-8 text.
+    for (int size : {0, 2, 128}) {
+        for (auto& node : graph.nodes)
+            if (node.def == "m:FormTextEdit.Append Text Block") node.defaults["Batch Size"] = size;
+        UiQueue pending;
+        FormTestRoot host;
+        auto batched = makeFormView(form, {}, {}, pending.dispatcher());
+        auto& copy = dynamic_cast<glw::TextEdit&>(*batched->children()[0]);
+        host.root().setSize({260, 420});
+        host.mount(std::move(batched));
+        host.root().layout();
+        pending.applyNext(); // Form.Opened
+        pending.applyNext(); // Both appends
+        check(copy.text() == notes.text() && copy.blockStyleAt({0, 7}).background == style.background,
+              "batch did not preserve text and formatting on event completion");
+    }
 
     std::int64_t line = -1, column = -1;
     auto widget = findControl(standardControls(), "TextEdit").create(form.root.items[0],

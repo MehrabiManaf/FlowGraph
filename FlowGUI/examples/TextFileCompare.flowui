@@ -294,7 +294,7 @@
           {"id": 6, "def": "fn:UI.Text Style", "x": 350, "y": 550},
           {"id": 7, "def": "flow.select", "x": 700, "y": 380},
           {"id": 8, "def": "flow.select", "x": 1040, "y": 280},
-          {"id": 9, "def": "m:FormTextEdit.Append Text Block", "x": 1410, "y": 80},
+          {"id": 9, "def": "m:FormTextEdit.Append Text Block", "x": 1410, "y": 80, "defaults": {"Batch Size": 128}},
           {"id": 10, "def": "func.return", "x": 1780, "y": 80}
         ],
         "connections": [
