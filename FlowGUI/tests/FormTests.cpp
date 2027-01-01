@@ -2872,6 +2872,74 @@ void checkControlLifetime() {
     check(rejected && stack.valid(), "Logic removed a Designer control");
 }
 
+void checkPortableFonts(const std::filesystem::path& examples) {
+    using namespace flowgui;
+    std::ifstream source(examples.parent_path().parent_path() / "ThirdParty/GLWidgets/Library/Fonts/Vazirmatn-Regular.ttf",
+                         std::ios::binary);
+    auto bytes = std::make_shared<const std::string>(std::istreambuf_iterator<char>(source), std::istreambuf_iterator<char>());
+    check(!bytes->empty(), "missing test font");
+    const fg::Font chosen{22., true, false, false, false, "Portable-only.ttf", 0};
+    auto form = Form::blank();
+    form.root.items = {{.id = "Caption", .title = "Title", .content = Control{"Label"}},
+                       {.id = "Action", .title = "Confirm", .content = Control{"Button"}}};
+    for (auto& item : form.root.items) {
+        auto& control = *item.control();
+        storeControlFont(control.properties, chosen);
+        control.fontData = std::make_shared<const std::string>(*bytes);
+    }
+    auto document = form.toJson();
+    check(document["fonts"].size() == 1, "equal font files serialized more than once");
+    const auto restored = Form::fromJson(document, standardControls());
+    const auto& caption = *restored.find("Caption")->control();
+    check(caption.fontData && *caption.fontData == *bytes &&
+          caption.fontData == restored.find("Action")->control()->fontData &&
+          controlFont(caption.properties) == chosen, "standalone form lost its embedded font");
+    auto project = FormProject::blank();
+    project.forms.at(project.startup).root = form.root;
+    const auto second = project.add(form);
+    project.save("PortableFont.flowui");
+    std::ifstream input("PortableFont.flowui", std::ios::binary);
+    const auto json = fg::Json::parse(std::string(std::istreambuf_iterator<char>(input), {}));
+    check(json["fonts"].size() == 1 && !json["forms"].items().front().has("fonts"),
+          "project did not share the embedded font table across forms");
+    auto loaded = FormProject::load("PortableFont.flowui", standardControls());
+    auto& main = loaded.forms.at(loaded.startup);
+    check(main.find("Caption")->control()->fontData == loaded.forms.at(second).find("Action")->control()->fontData,
+          "different forms loaded separate copies of the same font");
+
+    FormTestRoot ui;
+    ui.root().setSize({480, 260});
+    UiQueue queue;
+    auto view = makeFormView(restored, {}, {}, queue.dispatcher());
+    auto& label = *view->children().front();
+    ui.mount(std::move(view));
+    ui.root().layout();
+    auto& fonts = ui.root().context().fonts;
+    const auto spec = label.fontOverride();
+    check(spec.data && spec.file == chosen.file && spec.bold, "font override lost bytes or style");
+    const auto& face = fonts.resolve(spec);
+    auto same = spec;
+    same.data = bytes;
+    same.file = "renamed.ttf";
+    check(&face == &fonts.resolve(same) && &face != &fonts.defaultFont(), "embedded font cache used its filename");
+    label.setFontSizeOverride(34);
+    ui.root().styleChanged();
+    glw::paint::DrawList list;
+    ui.root().paint(list);
+    check(label.fontOverride().data == spec.data, "font size change dropped embedded data");
+    main.root.items.clear();
+    check(!main.toJson().has("fonts"), "unused fonts remained in the saved document");
+    auto rejects = [](const fg::Json& invalid) {
+        try { (void)Form::fromJson(invalid, standardControls()); }
+        catch (const std::exception&) { return true; }
+        return false;
+    };
+    document["fonts"].items().clear();
+    check(rejects(document), "missing embedded font reference was silently ignored");
+    document["fonts"].push("YWJj");
+    check(rejects(document), "invalid font data was silently ignored");
+}
+
 void checkControlTypography() {
     using namespace flowgui;
     auto form = Form::blank();
@@ -3212,6 +3280,7 @@ int main(int argc, char** argv) {
         checkTextRangeStyle();
         checkControlLifetime();
         checkControlTypography();
+        checkPortableFonts(std::filesystem::path(argv[3]).parent_path());
         checkDynamicControls();
         checkMenusAndDocks();
         checkDockableToolbar();

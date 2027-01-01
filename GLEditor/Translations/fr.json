@@ -1,6 +1,8 @@
 {
   "language": "fr",
   "texts": {
+    "Embed font in form": ["Embed font in form", "Intégrer la police au formulaire"],
+    "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "Choisissez un fichier de police lisible de 32 Mio maximum."],
     "Text File Compare": ["Text File Compare", "Comparaison de fichiers texte"],
     "Compare two text files side by side.": ["Compare two text files side by side.", "Comparez deux fichiers texte côte à côte."],
     "Vertical scroll group": ["Vertical scroll group", "Groupe de défilement vertical"],

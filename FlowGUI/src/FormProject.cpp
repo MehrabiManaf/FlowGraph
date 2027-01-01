@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
+#include "FormFonts.hpp"
 #include "FileIo.hpp"
 #include <FlowGraphExtensions/Project.hpp>
 #include <algorithm>
@@ -348,9 +349,11 @@ FormProject FormProject::load(const std::string& path, const ControlCatalog& cat
         if (version == 3) project.actions = readActions(json["actions"]);
         if (version >= 2) project.logic = readFormLogic(json["logic"]);
         const auto storage = version >= 2 ? Form::Storage::Project : Form::Storage::Standalone;
+        FormFonts fonts;
+        fonts.read(json["fonts"]);
         for (const auto& entry : json["forms"].items()) {
             const auto id = entry["id"].asString();
-            if (!project.forms.emplace(id, Form::fromJson(entry, catalog, storage)).second)
+            if (!project.forms.emplace(id, Form::fromJson(entry, catalog, storage, &fonts)).second)
                 throw std::runtime_error("Duplicate form ID.");
             if (version == 1) project.absorb(id);
             if (version == 2) {
@@ -394,13 +397,15 @@ void FormProject::save(const std::string& path) const {
     json.set("logic", logic.toJson());
     json.set("startup", startup);
     json.set("nextId", nextId_);
+    FormFonts fonts;
     auto entries = fg::Json::array();
     for (const auto& [id, form] : forms) {
-        auto entry = form.toJson(Form::Storage::Project);
+        auto entry = form.toJson(Form::Storage::Project, &fonts);
         entry.set("id", id);
         entries.push(std::move(entry));
     }
     json.set("forms", std::move(entries));
+    fonts.write(json);
     fg::file::replace(path, json.dump(2));
 }
 } // namespace flowgui

@@ -19,9 +19,11 @@ struct Cell {
     bool operator==(const Cell&) const = default;
 };
 
+class FormFonts;
 struct Control {
     std::string type;
     fg::Json properties = fg::Json::object();
+    std::shared_ptr<const std::string> fontData;
 };
 
 enum class LayoutKind { Grid, Horizontal, Vertical, Overlay, Tabs, Splitter };
@@ -253,8 +255,9 @@ struct Form {
     static Form blank();
     static Form load(const std::string& path, const ControlCatalog& catalog);
     enum class Storage { Standalone, Project };
-    static Form fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage storage = Storage::Standalone);
-    fg::Json toJson(Storage storage = Storage::Standalone) const;
+    static Form fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage storage = Storage::Standalone,
+                         FormFonts* projectFonts = nullptr);
+    fg::Json toJson(Storage storage = Storage::Standalone, FormFonts* projectFonts = nullptr) const;
     void save(const std::string& path) const;
     void rebaseUserControls(const std::string& previous, const std::string& destination);
     FormItem* find(const std::string& id);

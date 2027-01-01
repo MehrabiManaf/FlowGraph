@@ -1,6 +1,8 @@
 {
   "language": "ru",
   "texts": {
+    "Embed font in form": ["Embed font in form", "Встроить шрифт в форму"],
+    "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "Выберите доступный для чтения файл шрифта размером до 32 МиБ."],
     "Text File Compare": ["Text File Compare", "Сравнение текстовых файлов"],
     "Compare two text files side by side.": ["Compare two text files side by side.", "Сравните два текстовых файла рядом."],
     "Vertical scroll group": ["Vertical scroll group", "Группа вертикальной прокрутки"],

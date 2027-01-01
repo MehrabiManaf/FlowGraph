@@ -90,7 +90,9 @@ Open [Inline Text](../FlowGUI/examples/InlineText.flowui) and resize the window.
 
 To mark a search result while preserving the user's caret and selection, open **Advanced** on **Set Selection Style**. Check that **Find** returned a nonnegative index, connect that index to **Start** and set **Length** to the search string's character count. A negative Length extends to the end of the document. Zero Length and ranges starting past the end leave the document unchanged. The indices count Unicode code points, including one for each newline. Soft wrapping does not change them.
 
-**Font File** takes a path to a TTF or OTF face, including a bold or italic variant. **Face** selects a zero-based index in a font collection. The file must be present on the running machine. Font files are cached by path and face for the lifetime of the font library. No font file is required for the sample.
+To distribute a control's font with a form, use the folder button **Embed font in form** beside **Details → Appearance → Font**. Choose a TTF, OTF, TTC or OTC file up to 32 MiB that you have permission to share. For a collection, choose the zero-based **Face** in the font dialog. The form stores the filename and font bytes. Controls and forms in one project share a single copy of each file. Resetting the last control that uses it removes the resource on the next save.
+
+Typing a path directly into **Font file** keeps an external reference. That file must be available on the target machine. Changing the filename in the dialog replaces an embedded font with an external reference. Fonts passed explicitly from Logic through **Make Font** also use external paths. No font file is required for the sample.
 
 **Caret Changed** reports zero-based Line and Column. Column counts Unicode code points in the logical line. Soft wraps and layout changes leave both values intact. **Get Text** and clipboard operations return plain text. An explicit **Set Text** replaces the document and clears its formatting.
 
@@ -115,5 +117,5 @@ Evaluate typed data bindings and automatic restoration of editable fields across
 
 - Provide a shared text style in Details and Logic for text-bearing controls, including labels, inputs, buttons, view items and chart text where applicable. Allow theme inheritance, reusable styles, local overrides and a reset to inherited values.
 - Cover font family and fallback, size, weight, italic, underline, strikeout, foreground and background color including alpha, letter and line spacing, horizontal and vertical alignment, direction, wrapping and overflow. Define font resources and fallback behavior so a form can be deployed on another machine.
-- Extend inline styles to clipboard interchange, portable font resources and design-time authoring.
+- Extend inline styles to clipboard interchange, embedded font choices in Logic and design-time authoring.
 - Extend GLWidgets text layout and painting together. Keep caret navigation, selection and hit testing consistent for mixed Persian and Latin text, combining characters and different baselines. Preserve the efficient plain-text path and visible-line layout for large logs.

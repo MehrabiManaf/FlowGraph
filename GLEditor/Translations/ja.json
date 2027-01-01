@@ -1,6 +1,8 @@
 {
   "language": "ja",
   "texts": {
+    "Embed font in form": ["Embed font in form", "フォームにフォントを埋め込む"],
+    "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "読み取り可能な 32 MiB 以下のフォントファイルを選択してください。"],
     "Text File Compare": ["Text File Compare", "テキストファイル比較"],
     "Compare two text files side by side.": ["Compare two text files side by side.", "2 つのテキストファイルを並べて比較します。"],
     "Vertical scroll group": ["Vertical scroll group", "縦スクロールグループ"],

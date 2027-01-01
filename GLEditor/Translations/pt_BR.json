@@ -1,6 +1,8 @@
 {
   "language": "pt_BR",
   "texts": {
+    "Embed font in form": ["Embed font in form", "Incorporar fonte ao formulário"],
+    "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "Escolha um arquivo de fonte legível de até 32 MiB."],
     "Text File Compare": ["Text File Compare", "Comparar arquivos de texto"],
     "Compare two text files side by side.": ["Compare two text files side by side.", "Compare dois arquivos de texto lado a lado."],
     "Vertical scroll group": ["Vertical scroll group", "Grupo de rolagem vertical"],

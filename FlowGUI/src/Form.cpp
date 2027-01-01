@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Form.hpp"
 #include "FormChoices.hpp"
+#include "FormFonts.hpp"
+#include "ControlFont.hpp"
 #include "FileIo.hpp"
 #include <algorithm>
 #include <cmath>
@@ -147,6 +149,7 @@ fg::Json writeMargins(glw::Insets insets) {
 
 struct FormReader {
     const ControlCatalog& catalog;
+    FormFonts& fonts;
     std::set<std::string> ids;
 
     void readItems(FormLayout& layout, const fg::Json& items, int depth, bool docks = false) {
@@ -204,6 +207,8 @@ struct FormReader {
             } else {
                 Control control{entry["type"].asString()};
                 if (const auto& properties = entry["properties"]; properties.isObject()) control.properties = properties;
+                if (entry.has("fontResource"))
+                    control.fontData = fonts.resolve(entry["fontResource"], static_cast<int>(controlFont(control.properties).face));
                 if (control.type == "SearchField") {
                     control.type = "LineEdit";
                     control.properties.set("search", true);
@@ -277,7 +282,7 @@ struct FormReader {
     }
 };
 
-fg::Json writeLayout(const FormLayout& layout) {
+fg::Json writeLayout(const FormLayout& layout, FormFonts& fonts) {
     auto json = fg::Json::object();
     if (hasPages(layout.kind)) {
         json.set("kind", std::ranges::find(pageLayouts, layout.kind, &FormChoice<LayoutKind>::value)->key);
@@ -338,9 +343,10 @@ fg::Json writeLayout(const FormLayout& layout) {
         if (placement.size()) entry.set("placement", std::move(placement));
         if (const auto* control = item.control()) {
             entry.set("type", control->type);
+            if (control->fontData) entry.set("fontResource", fonts.include(control->fontData));
             if (control->properties.size()) entry.set("properties", control->properties);
         } else {
-            entry.set("layout", writeLayout(*item.layout()));
+            entry.set("layout", writeLayout(*item.layout(), fonts));
         }
         items.push(std::move(entry));
     }
@@ -361,7 +367,7 @@ fg::Json writeLayout(const FormLayout& layout) {
                 placement.set("visible", false);
                 entry.set("placement", std::move(placement));
             }
-            entry.set("layout", writeLayout(*item.layout()));
+            entry.set("layout", writeLayout(*item.layout(), fonts));
             docks.push(std::move(entry));
         }
         json.set("docks", std::move(docks));
@@ -592,12 +598,14 @@ fg::Script readFormLogic(const fg::Json& json, const Form* owner) {
     return script;
 }
 
-Form Form::fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage storage) {
+Form Form::fromJson(const fg::Json& json, const ControlCatalog& catalog, Storage storage, FormFonts* projectFonts) {
     if (json["format"].asString() != "flowgraph-form" || !json["version"].isInt() || json["version"].asInt() != formVersion)
         throw std::runtime_error("Unrecognized form format or version.");
 
     Form form;
-    FormReader reader{catalog};
+    FormFonts local;
+    if (!projectFonts) local.read(json["fonts"]);
+    FormReader reader{catalog, projectFonts ? *projectFonts : local};
     form.colors = readChoice(json["colors"], formColors);
     form.style = readChoice(json["style"], formStyles);
     if (json.has("fixedSize")) {
@@ -665,7 +673,7 @@ void Form::save(const std::string& path) const {
     fg::file::replace(path, toJson().dump(2));
 }
 
-fg::Json Form::toJson(Storage storage) const {
+fg::Json Form::toJson(Storage storage, FormFonts* projectFonts) const {
     fg::Json json = fg::Json::object();
     json.set("format", "flowgraph-form");
     json.set("version", formVersion);
@@ -677,7 +685,9 @@ fg::Json Form::toJson(Storage storage) const {
         size.set("height", static_cast<int>(fixedSize->height));
         json.set("fixedSize", std::move(size));
     }
-    json.set("layout", writeLayout(root));
+    FormFonts local;
+    json.set("layout", writeLayout(root, projectFonts ? *projectFonts : local));
+    if (!projectFonts) local.write(json);
     if (storage == Storage::Project) json.set("name", logic.name);
     else json.set("logic", logic.toJson());
     if (!actions.empty()) json.set("actions", writeActions(actions));

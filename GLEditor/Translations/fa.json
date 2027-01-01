@@ -1,6 +1,8 @@
 {
   "language": "fa",
   "texts": {
+    "Embed font in form": ["Embed font in form", "جاسازی قلم در فرم"],
+    "Choose a readable font file up to 32 MiB.": ["Choose a readable font file up to 32 MiB.", "یک فایل قلم خوانا با حجم حداکثر ۳۲ مگابایت انتخاب کنید."],
     "Text File Compare": ["Text File Compare", "مقایسهٔ فایل‌های متنی"],
     "Compare two text files side by side.": ["Compare two text files side by side.", "دو فایل متنی را کنار هم مقایسه کنید."],
     "Vertical scroll group": ["Vertical scroll group", "گروه پیمایش عمودی"],

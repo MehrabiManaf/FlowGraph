@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Designer.hpp"
 #include "ControlFont.hpp"
+#include "FormFonts.hpp"
 #include "DesignerPage.hpp"
 #include "DesignerSearch.hpp"
 #include <GLWidgets/Widgets/SearchField.hpp>
@@ -2405,12 +2406,25 @@ private:
 
     void fontField(PropertyGrid& fields, const FormItem& item) {
         const auto font = controlFont(item.control()->properties);
-        const auto apply = [this, id = item.id, alive = std::weak_ptr<int>(alive_)](const fg::Font& value) {
-            if (alive.expired()) return;
+        const auto data = item.control()->fontData;
+        const auto apply = [this, id = item.id, alive = std::weak_ptr<int>(alive_)](const fg::Font& value, FormFonts::Data file) {
+            if (alive.expired() || !context()) return;
+            if (file) {
+                try {
+                    auto spec = fontSpec(value);
+                    spec.data = file;
+                    context()->fonts.resolve(spec);
+                } catch (const std::exception& e) {
+                    error(*this, e.what());
+                    return;
+                }
+            }
             auto changed = form_;
             auto* target = changed.find(id);
-            if (!target || !target->control() || controlFont(target->control()->properties) == value) return;
+            if (!target || !target->control()) return;
+            if (controlFont(target->control()->properties) == value && file == target->control()->fontData) return;
             storeControlFont(target->control()->properties, value);
+            target->control()->fontData = std::move(file);
             if (save(std::move(changed))) refreshControl(id, true);
         };
         auto row = std::make_unique<glw::Widget>();
@@ -2420,18 +2434,52 @@ private:
         auto caption = font.size ? sizeOnly.text() : translate(tr("Default"));
         if (font.bold) caption += " · " + translate(tr("Bold"));
         if (font.italic) caption += " · " + translate(tr("Italic"));
-        auto button = std::make_unique<glw::Button>(glw::LocalizedText("Aa   " + caption), [this, font, apply] {
-            fged::gl::showFontPicker(*this, font, apply, maximumControlFontSize);
+        if (data) caption = font.file + " · " + caption;
+        auto button = std::make_unique<glw::Button>(glw::LocalizedText("Aa   " + caption), [this, font, data, apply] {
+            fged::gl::showFontPicker(*this, font, [apply, data, name = font.file](const fg::Font& edited) {
+                apply(edited, edited.file == name ? data : nullptr);
+            }, maximumControlFontSize, data);
         });
         auto preview = fontSpec(font);
+        preview.data = data;
         preview.size = 0; // A large document font must not enlarge the property grid.
         button->label().setFontOverride(preview);
         button->label().setElide(true);
         button->setStretch(1);
         button->setToolTip(font == fg::Font{} ? tr("Font") : glw::LocalizedText(font.text()));
         row->add(std::move(button));
-        if (font != fg::Font{}) {
-            auto reset = std::make_shared<glw::Action>(tr("Reset to Default"), [apply] { apply({}); });
+        const auto title = tr("Embed font in form");
+        auto embed = std::make_shared<glw::Action>(title, [this, title, apply, font] {
+            app_.showFileDialog({.kind = glw::platform::FileDialogKind::Open, .title = translate(title),
+                .filters = {{"TrueType / OpenType", "ttf;otf;ttc;otc"}}},
+                [this, alive = std::weak_ptr<int>(alive_), apply, font](glw::platform::FileDialogResult result) {
+                    if (alive.expired() || !context()) return;
+                    if (result.failed()) { error(*this, result.error); return; }
+                    if (result.files.empty()) return;
+                    const auto path = fg::file::path(result.files.front());
+                    std::ifstream input(path, std::ios::binary | std::ios::ate);
+                    const auto size = input.tellg();
+                    if (size <= 0 || size > static_cast<std::streamoff>(FormFonts::maxBytes)) {
+                        error(*this, translate(tr("Choose a readable font file up to 32 MiB.")));
+                        return;
+                    }
+                    auto bytes = std::make_shared<std::string>(static_cast<std::size_t>(size), '\0');
+                    input.seekg(0);
+                    if (!input.read(bytes->data(), static_cast<std::streamsize>(bytes->size()))) {
+                        error(*this, result.files.front());
+                        return;
+                    }
+                    auto selected = font;
+                    selected.file = fg::file::utf8(path.filename());
+                    selected.face = 0;
+                    apply(selected, std::move(bytes));
+                }, root() ? dynamic_cast<glw::Window*>(root()->host()) : nullptr);
+        });
+        embed->setIcon(fged::gl::studioIcon("open"));
+        embed->setToolTip(title);
+        row->add(std::make_unique<glw::ToolButton>(std::move(embed)));
+        if (font != fg::Font{} || data) {
+            auto reset = std::make_shared<glw::Action>(tr("Reset to Default"), [apply] { apply({}, {}); });
             reset->setIcon(fged::gl::studioIcon("undo"));
             reset->setToolTip(tr("Reset to Default"));
             row->add(std::make_unique<glw::ToolButton>(std::move(reset)));
