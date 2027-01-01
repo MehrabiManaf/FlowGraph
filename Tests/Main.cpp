@@ -5486,6 +5486,31 @@ NodeId method(GoGraph& t, NodeId open, NodeId after, const char* pin, const char
 enum { kRead = 0, kWrite = 1, kAppend = 2 };
 } // namespace
 
+TEST(filesystem_text_validation_is_optional_and_rejects_malformed_input) {
+    FileSystemRuntime rt;
+    if (!rt.loaded) return;
+    TempFolder dir("validate");
+    const std::string path = dir["input"];
+    for (const char* reader : {"Read Line", "Read Text"}) {
+        auto read = [&](bool validate) {
+            return withFile(rt, path, kRead, [&](GoGraph& t, NodeId open) {
+                const auto node = method(t, open, open, "Then", reader, {{"Validate Text", Value(validate)}});
+                t.link(node, "Failed", t.say("failed"), "In");
+                t.link(node, "Then", t.say("ok"), "In");
+                return node;
+            });
+        };
+        for (const auto& data : {std::string("abc\0rest", 8), std::string("\xFF"), std::string("\xED\xA0\x80"),
+                                 std::string("\xC0\x80"), std::string("end\xE2\x82")}) {
+            writeRaw(path, data);
+            CHECK_EQ(read(true), std::string("failed,"));
+            CHECK_EQ(read(false), std::string("ok,"));
+        }
+        writeRaw(path, "\xEF\xBB\xBFسلام 😀\r\ntext");
+        CHECK_EQ(read(true), std::string("ok,"));
+    }
+}
+
 TEST(filesystem_file_writes_and_reads_a_piece_at_a_time) {
     FileSystemRuntime rt;
     if (!rt.loaded) return;

@@ -12,6 +12,11 @@ enum class ReadingDirection { Default, Auto, LeftToRight, RightToLeft };
 enum class VerticalTextPlacement { Keep, Top, Center, Bottom };
 
 inline constexpr double minLineSpacing = .8, maxLineSpacing = 4;
+inline constexpr double minLetterSpacing = -4, maxLetterSpacing = 32;
+
+inline float letterSpacing(double spacing) {
+    return std::isfinite(spacing) ? static_cast<float>(std::clamp(spacing, minLetterSpacing, maxLetterSpacing)) : 0.f;
+}
 
 inline float lineSpacing(double multiplier) {
     return std::isfinite(multiplier) ? static_cast<float>(std::clamp(multiplier, minLineSpacing, maxLineSpacing)) : 1.f;
@@ -40,6 +45,7 @@ inline std::optional<glw::text::TextDirection> paragraphDirection(ReadingDirecti
 inline void configureTextPlacement(auto& view, const fg::Json& properties, int defaultAlignment = 0) {
     using A = glw::text::TextAlignment;
     using V = glw::text::VerticalAlignment;
+    view.setLetterSpacing(letterSpacing(properties["letterSpacing"].asFloat()));
     // Keep the original Label indices independent of GLWidgets' enum order.
     constexpr A choices[]{A::Start, A::Center, A::End, A::Left, A::Right};
     const auto index = properties["textAlignment"].asInt(defaultAlignment);
@@ -71,5 +77,9 @@ void addTextPlacement(Commands<Widget, Target>& commands, Access = {}) {
         Access{}(widget).setTextDirection(paragraphDirection(value));
     });
     commands.methods->describe("Auto uses the first strong character of each paragraph. Default restores the control's original behavior.");
+    commands.add("Set Letter Spacing", {"Spacing"}, +[](Widget& widget, double spacing) {
+        Access{}(widget).setLetterSpacing(letterSpacing(spacing));
+    });
+    commands.methods->describe("Adjust the gap between letters in device-independent pixels. Zero restores normal spacing. Joined letters stay connected.");
 }
 } // namespace flowgui::controls

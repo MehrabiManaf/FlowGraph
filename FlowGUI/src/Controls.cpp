@@ -1195,6 +1195,7 @@ const ControlCatalog& standardControls() {
                                               {"Top", "Center", "Bottom"}, 0, 0, true});
                 control.properties.push_back({"textDirection", "Text direction", 0,
                                               {"Default", "Auto", "Left to right", "Right to left"}});
+                control.properties.push_back({"letterSpacing", "Letter spacing", 0.0, {}, minLetterSpacing, maxLetterSpacing, true, 2, .1});
             }
             if (control.type == "Label" || control.type == "TextEdit")
                 control.properties.push_back({"lineSpacing", "Line spacing", 1.0, {}, minLineSpacing, maxLineSpacing, true, 2, .1});

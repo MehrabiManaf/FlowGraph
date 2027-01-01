@@ -15,6 +15,8 @@
     "pin:*/Recursive": ["Recursive", "Рекурсивно"],
     "pin:*/Recursive#doc": ["Also what the folders inside it hold", "Также содержимое вложенных папок"],
     "pin:*/To": ["To", "Куда"],
+    "pin:*/Validate Text": ["Validate Text", "Проверять текст"],
+    "pin:*/Validate Text#doc": ["Fail on invalid UTF-8 or embedded NUL bytes. Leave off to preserve the original bytes.", "Завершить с ошибкой при неверном UTF-8 или нулевых байтах. Отключите для сохранения исходных байтов."],
     "node:cast:File": ["Cast To File", "Привести к File"],
     "pin:cast:File/As File": ["As File", "Как File"],
     "node:enum:FileMode#doc": ["How Open File opens a file.", "Как Открыть файл открывает файл."],

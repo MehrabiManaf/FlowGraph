@@ -9,6 +9,9 @@
 
 namespace fg {
 
+// Check Unicode scalar encoding without allocating a decoded copy. NUL is a valid scalar.
+FG_CORE_EXPORT bool isValidUtf8(std::string_view bytes);
+
 // The UTF-8 text of the bytes `b`. A byte that is not part of a valid UTF-8 sequence becomes U+FFFD (one for each longest invalid
 // piece, as the Unicode standard recommends); `valid` says whether there was none.
 FG_CORE_EXPORT std::string bytesToText(std::string_view b, bool* valid = nullptr);

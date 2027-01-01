@@ -1,6 +1,7 @@
 {
   "language": "ja",
   "texts": {
+    "Letter spacing": ["Letter spacing", "文字間隔"],
     "Line spacing": ["Line spacing", "行間"],
     "Vertical text alignment": ["Vertical text alignment", "テキストの縦位置"],
     "Text direction": ["Text direction", "文字の方向"],

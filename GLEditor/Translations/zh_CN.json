@@ -1,6 +1,7 @@
 {
   "language": "zh_CN",
   "texts": {
+    "Letter spacing": ["Letter spacing", "字间距"],
     "Line spacing": ["Line spacing", "行距"],
     "Vertical text alignment": ["Vertical text alignment", "文本垂直对齐方式"],
     "Text direction": ["Text direction", "文本方向"],

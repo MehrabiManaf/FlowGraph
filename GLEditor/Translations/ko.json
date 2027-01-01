@@ -1,6 +1,7 @@
 {
   "language": "ko",
   "texts": {
+    "Letter spacing": ["Letter spacing", "자간"],
     "Line spacing": ["Line spacing", "줄 간격"],
     "Vertical text alignment": ["Vertical text alignment", "텍스트 세로 정렬"],
     "Text direction": ["Text direction", "텍스트 방향"],

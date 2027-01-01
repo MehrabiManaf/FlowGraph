@@ -15,6 +15,8 @@
     "pin:*/Recursive": ["Recursive", "再帰"],
     "pin:*/Recursive#doc": ["Also what the folders inside it hold", "中のフォルダーの内容も"],
     "pin:*/To": ["To", "先"],
+    "pin:*/Validate Text": ["Validate Text", "テキストを検証"],
+    "pin:*/Validate Text#doc": ["Fail on invalid UTF-8 or embedded NUL bytes. Leave off to preserve the original bytes.", "不正な UTF-8 または NUL バイトがある場合は失敗します。元のバイトを保持するにはオフにします。"],
     "node:cast:File": ["Cast To File", "File にキャスト"],
     "pin:cast:File/As File": ["As File", "File として"],
     "node:enum:FileMode#doc": ["How Open File opens a file.", "「ファイルを開く」がファイルを開く方法。"],

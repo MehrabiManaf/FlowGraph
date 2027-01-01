@@ -23,6 +23,8 @@ To put each part of **String → Concat** on a separate line, expand **Advanced*
 
 [Text File Compare](../FlowGUI/examples/TextFileCompare.flowui) in **Examples > Advanced** uses **While Loop**, **Is At End** and **Read Line** to read two UTF-8 files. **Contains** selects lines before **Add** stores them in string arrays. Leave the filter empty to keep all lines. You can replace that condition in the **ReadTextFile** graph, or extract only part of each line before adding it. The form's single-string limit applies to individual lines and generated text blocks. Memory and rendering costs depend on how much text passes the filter.
 
+The example enables **Advanced → Validate Text** on **Read Line** before filtering. An embedded NUL or malformed UTF-8 sends the read to **Failed**, closes the file and reports the error in the status bar. The previous comparison stays visible. **Read Text** has the same option. Both default to off for compatibility. Use **Read Bytes** for binary files.
+
 **Diff Lines** accepts two string arrays in Flow Script or FlowGUI. Each item represents one line. The loop emits matching and changed rows in order. **Left Index** and **Right Index** are zero-based, with -1 for a gap. A real empty string has a valid index. **Changes** counts changed rows. **Ignore Case** and **Trim Lines** affect matching only. Very large edits can use a non-minimal alignment to bound memory.
 
 In Advanced, enable **Inline** to split a replacement into matching and changed blocks. **First Block** marks the beginning of each aligned row. **Row Changed** applies to the whole row and **Changed** to the current block. The example uses these flags in **WriteBlock** to choose a background and append each block to a Text Edit. To link views, assign the same **Vertical scroll group** within a form. Use equal line heights and disable wrapping for row alignment.
@@ -111,6 +113,8 @@ Choose **Auto** to follow the first strong character of each paragraph or force 
 Set **Vertical text alignment** in Advanced, or expand **Set Text Alignment** in Logic and choose **Top**, **Center** or **Bottom**. **Keep** leaves the current vertical setting unchanged. A document taller than its viewport scrolls from the top. Text placement does not change the stored text, style ranges or caret indices.
 
 **Line spacing** scales the natural height of each visual line in Label and Text Edit. The initial text editor, Designer and runtime use the same multiplier. **Set Line Spacing** changes it in Logic without editing the text, changing the selection or recording an undo step. The default is 1 and the supported range in forms is 0.8–4.
+
+**Letter spacing** adjusts horizontal spacing in Label, Button, Line Edit, Search and Text Edit. **Set Letter Spacing** uses the same units as Details. The default of 0 keeps the font's normal shaping. Spacing respects combining marks and keeps Persian letters joined.
 
 ## Development order
 

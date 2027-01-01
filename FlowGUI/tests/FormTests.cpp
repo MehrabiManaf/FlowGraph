@@ -2193,6 +2193,20 @@ void checkTextFileCompare(const std::filesystem::path& examples, const std::stri
           left.blockStyleAt({2, 12}).background == faint && left.blockStyleAt({2, 15}).background == strong &&
           !left.blockStyleAt({0, 0}).background, "inline highlights should distinguish both changed words and unchanged text");
     check(status->message() && status->message()->source.starts_with("Changed rows: 2"), "incorrect change count");
+    // The sample must reject binary input before the filter or the diff can
+    // hand any of its bytes to the text editors. Preserve the last good result.
+    const auto previousLeft = left.text(), previousRight = right.text();
+    const std::string fontHeader("\0\1\0\0\0\x10\0\x80", 8);
+    std::ofstream(a, std::ios::binary) << fontHeader;
+    std::ofstream(b, std::ios::binary) << fontHeader;
+    run();
+    check(status->message() && status->message()->source.find("UTF-8") != std::string::npos &&
+          left.text() == previousLeft && right.text() == previousRight, "binary input did not stop the comparison");
+    std::ofstream(a, std::ios::binary) << "log A\nlog port 80 on old" << tail;
+    std::ofstream(b, std::ios::binary) << "log first\nlog invalid \xff";
+    run();
+    check(status->message() && status->message()->source.find("UTF-8") != std::string::npos &&
+          left.text() == previousLeft && right.text() == previousRight, "invalid revised file was not rejected");
     left.setVerticalOffset(87);
     check(right.verticalOffset() == 87, "left scroll did not reach right editor");
     right.setVerticalOffset(45);
@@ -2686,7 +2700,9 @@ void checkInitialText() {
     preview.replace({{}, {}}, "x");
     preview.select({0, 0}, {0, 1});
     properties.set("lineSpacing", 1.25);
+    properties.set("letterSpacing", 1.75);
     applyInitialTextPlacement(preview, properties);
+    check(preview.letterSpacing() == 1.75f, "initial text did not pick up letter spacing");
     check(preview.lineSpacing() == 1.25f && preview.text(preview.selection()) == "x" && preview.canUndo(),
           "changing spacing in Details reset the editor selection or undo history");
     preview.undo();
@@ -2883,10 +2899,10 @@ void checkTextPlacement() {
         form.root.items = {{.id = "Field", .title = "Title", .content = Control{type}}};
         auto& properties = form.root.items.front().control()->properties;
         if (mode == "Search") properties.set("search", true);
-        const auto verify = [&](glw::Widget& widget, A alignment, std::optional<D> direction, V vertical) {
+        const auto verify = [&](glw::Widget& widget, A alignment, std::optional<D> direction, V vertical, float spacing = 0) {
             const auto matches = [&](const auto& text) {
                 return text.textAlignment() == alignment && text.textDirection() == direction &&
-                       text.verticalTextAlignment() == vertical;
+                       text.verticalTextAlignment() == vertical && text.letterSpacing() == spacing;
             };
             if (mode == "Label") return matches(dynamic_cast<glw::Label&>(widget));
             if (mode == "Button") return matches(dynamic_cast<glw::Button&>(widget).label());
@@ -2909,6 +2925,7 @@ void checkTextPlacement() {
         }
         properties.set("textAlignment", 1);
         properties.set("verticalTextAlignment", 2);
+        properties.set("letterSpacing", 2.5);
         properties.set("textDirection", 1);
         auto& graph = form.logic.addEventGraph();
         const auto target = graph.addNode("hostvar:Field").id;
@@ -2918,18 +2935,22 @@ void checkTextPlacement() {
         if (mode != "Label") graph.nodes.back().defaults["Vertical"] = 1;
         const auto direction = graph.addNode("m:Form" + type + ".Set Text Direction").id;
         graph.nodes.back().defaults["Direction"] = 3;
+        const auto tracking = graph.addNode("m:Form" + type + ".Set Letter Spacing").id;
+        graph.nodes.back().defaults["Spacing"] = -.5;
         graph.connections = {{opened, "Then", align, "In"}, {target, "Value", align, "Target"},
-                             {align, "Then", direction, "In"}, {target, "Value", direction, "Target"}};
+                             {align, "Then", direction, "In"}, {target, "Value", direction, "Target"},
+                             {direction, "Then", tracking, "In"}, {target, "Value", tracking, "Target"}};
         auto loaded = Form::fromJson(form.toJson(), standardControls());
         UiQueue queue;
         std::weak_ptr<fg::AsyncExecutor> worker;
         auto view = makeFormView(loaded, {}, {}, queue.dispatcher(), &worker);
         auto& field = *view->children().front();
-        check(verify(field, A::Center, D::Auto, V::Bottom), "saved text placement did not reach the control");
+        check(verify(field, A::Center, D::Auto, V::Bottom, 2.5f), "saved text placement did not reach the control");
         worker.lock()->postEvent("Form.Opened");
         queue.applyNext();
         queue.applyNext();
-        check(verify(field, A::End, D::RightToLeft, mode == "Label" ? V::Bottom : V::Top), "Logic failed to update text placement");
+        queue.applyNext();
+        check(verify(field, A::End, D::RightToLeft, mode == "Label" ? V::Bottom : V::Top, -.5f), "Logic failed to update text placement");
     }
 }
 

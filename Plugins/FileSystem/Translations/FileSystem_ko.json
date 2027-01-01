@@ -15,6 +15,8 @@
     "pin:*/Recursive": ["Recursive", "하위 포함"],
     "pin:*/Recursive#doc": ["Also what the folders inside it hold", "안에 있는 폴더의 내용도"],
     "pin:*/To": ["To", "대상"],
+    "pin:*/Validate Text": ["Validate Text", "텍스트 검사"],
+    "pin:*/Validate Text#doc": ["Fail on invalid UTF-8 or embedded NUL bytes. Leave off to preserve the original bytes.", "잘못된 UTF-8 또는 NUL 바이트가 있으면 실패합니다. 원본 바이트를 유지하려면 끄세요."],
     "node:cast:File": ["Cast To File", "File로 캐스트"],
     "pin:cast:File/As File": ["As File", "File로"],
     "node:enum:FileMode#doc": ["How Open File opens a file.", "파일 열기가 파일을 여는 방식."],

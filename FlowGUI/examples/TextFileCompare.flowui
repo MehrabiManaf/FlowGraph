@@ -206,7 +206,7 @@
           {"id": 3, "def": "m:File.Is At End", "x": 570, "y": 270},
           {"id": 4, "def": "logic.not", "x": 870, "y": 270},
           {"id": 5, "def": "flow.while", "x": 1100, "y": 0},
-          {"id": 6, "def": "filesystem.file.readline", "x": 1410, "y": 90},
+          {"id": 6, "def": "filesystem.file.readline", "x": 1410, "y": 90, "defaults": {"Validate Text": true}},
           {"id": 9, "def": "fn:String.Contains", "x": 1830, "y": 435},
           {"id": 10, "def": "flow.branch", "x": 2160, "y": 90},
           {"id": 12, "def": "var.get", "x": 2500, "y": 0, "props": {"name": "Selected", "scope": "local"}},

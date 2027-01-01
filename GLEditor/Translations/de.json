@@ -1,6 +1,7 @@
 {
   "language": "de",
   "texts": {
+    "Letter spacing": ["Letter spacing", "Zeichenabstand"],
     "Line spacing": ["Line spacing", "Zeilenabstand"],
     "Vertical text alignment": ["Vertical text alignment", "Vertikale Textausrichtung"],
     "Text direction": ["Text direction", "Textrichtung"],

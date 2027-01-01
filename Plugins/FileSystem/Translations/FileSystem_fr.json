@@ -15,6 +15,8 @@
     "pin:*/Recursive": ["Recursive", "Récursif"],
     "pin:*/Recursive#doc": ["Also what the folders inside it hold", "Aussi ce que contiennent les dossiers qu'il contient"],
     "pin:*/To": ["To", "Vers"],
+    "pin:*/Validate Text": ["Validate Text", "Valider le texte"],
+    "pin:*/Validate Text#doc": ["Fail on invalid UTF-8 or embedded NUL bytes. Leave off to preserve the original bytes.", "Échoue si le texte contient de l’UTF-8 invalide ou des octets nuls. Désactivez pour conserver les octets d’origine."],
     "node:cast:File": ["Cast To File", "Convertir en File"],
     "pin:cast:File/As File": ["As File", "En tant que File"],
     "node:enum:FileMode#doc": ["How Open File opens a file.", "Comment Ouvrir un fichier ouvre un fichier."],

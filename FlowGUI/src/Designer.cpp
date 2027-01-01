@@ -2657,7 +2657,7 @@ private:
                 }
                 if (!save(std::move(changed))) return;
                 // Refresh the existing editor in place so selection and undo history survive.
-                if (initialEditor && (fieldKey == "lineSpacing" || fieldKey == "textAlignment" ||
+                if (initialEditor && (fieldKey == "lineSpacing" || fieldKey == "letterSpacing" || fieldKey == "textAlignment" ||
                                       fieldKey == "verticalTextAlignment" || fieldKey == "textDirection"))
                     applyInitialTextPlacement(*initialEditor, form_.find(id)->control()->properties);
                 const bool details = adjustDay || fieldKey == "autoStart" || fieldKey == "appearance" ||

@@ -11,6 +11,8 @@
 //   When the script stops waiting (Stop, a hot reload, the end of the instance) the work stops at its next chunk.
 // * The quick questions (Exists, File Size...) and the paths are pure functions: they never fail, they say false / -1 / "".
 #include <FlowGraph/Plugin.hpp>
+#include <FlowGraph/AdvancedPins.hpp>
+#include <FlowGraph/Encoding.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -41,6 +43,13 @@ using namespace fg;
 namespace {
 
 // ------------------------------------------------------------------ paths and text
+
+bool validateText(std::string& data, std::string& error) {
+    if (data.find('\0') == std::string::npos && isValidUtf8(data)) return true;
+    data.clear();
+    error = "Expected UTF-8 text. The file contains binary data or uses another encoding.";
+    return false;
+}
 
 fs::path pathOf(const std::string& utf8) { return fs::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size())); }
 
@@ -814,19 +823,22 @@ void registerOpenFiles(Registry& reg) {
         };
         reg.addNode(std::move(d));
     };
+    const auto validate = advanced(doc(dataIn("Validate Text", "bool", Value(false)),
+        "Fail on invalid UTF-8 or embedded NUL bytes. Leave off to preserve the original bytes."));
     fileNode("filesystem.file.readline", "Read Line", "file read line next text",
-             "Reads the next line of the file, without its line break; empty at the end (Is At End says when).", {},
+             "Reads the next line of the file, without its line break; empty at the end (Is At End says when).", {validate},
              {doc(dataOut("Line", "string"), "The line (empty when it failed)")}, [](NodeCtx& c, OpenFile& f, std::string& error) {
                  std::string line;
-                 const bool ok = f.readLine(line, error);
+                 const bool ok = f.readLine(line, error) && (!c.inBool(1) || validateText(line, error));
                  c.out(0, Value(std::move(line)));
                  return ok;
              });
     // Read Text / Read Bytes: the rest (or Count bytes) can be big - on a work thread, as Copy. A small count is read at once (a
     // thread for each read of a loop would cost more than the read).
-    auto readNode = [&reg](const char* id, const char* title, const char* keywords, std::string text, bool binary) {
+    auto readNode = [&reg, &validate](const char* id, const char* title, const char* keywords, std::string text, bool binary) {
         std::vector<PinDef> inputs = {doc(dataIn("Target", "File"), "The file Open File opened")};
         if (binary) inputs.push_back(doc(dataIn("Count", "int", Value(int64_t(-1))), "How many bytes at most; -1: all the rest"));
+        else inputs.push_back(validate);
         NodeDef d = waitingNode(id, title, "File", keywords, std::move(text), std::move(inputs),
                                 {binary ? doc(dataOut("Bytes", "bytes"), "The bytes (fewer at the end of the file; empty when it failed)")
                                         : doc(dataOut("Text", "string"), "The text (empty when it failed)")});
@@ -856,8 +868,10 @@ void registerOpenFiles(Registry& reg) {
                     return done(std::move(data));
                 }
                 if (!f->beginRead(error, who)) return fail(std::move(error));
-                if (!startWork(c, [f, limit, binary](Job& job) {
-                        f->read(job.text, job.error, job.cancelled, limit, !binary);
+                const bool strict = !binary && c.inBool(1);
+                if (!startWork(c, [f, limit, binary, strict](Job& job) {
+                        if (f->read(job.text, job.error, job.cancelled, limit, !binary) && strict && !job.cancelled)
+                            validateText(job.text, job.error);
                         f->endRead();
                     }))
                     return;

@@ -7,6 +7,12 @@
 
 namespace fg {
 
+bool isValidUtf8(std::string_view bytes) {
+    for (size_t i = 0; i < bytes.size();)
+        if (utf8::decode(bytes, i) == utf8::invalid) return false;
+    return true;
+}
+
 std::string bytesToText(std::string_view b, bool* valid) {
     static constexpr char kReplacement[] = "\xEF\xBF\xBD";      // U+FFFD
     std::string out;

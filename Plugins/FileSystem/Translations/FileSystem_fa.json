@@ -14,6 +14,8 @@
     "pin:*/Recursive": ["Recursive", "با زیرپوشه‌ها"],
     "pin:*/Recursive#doc": ["Also what the folders inside it hold", "محتوای پوشه‌های درون آن هم"],
     "pin:*/To": ["To", "به"],
+    "pin:*/Validate Text": ["Validate Text", "اعتبارسنجی متن"],
+    "pin:*/Validate Text#doc": ["Fail on invalid UTF-8 or embedded NUL bytes. Leave off to preserve the original bytes.", "برای UTF-8 نامعتبر یا بایت صفر، خروجی شکست را فعال می‌کند. برای حفظ بایت‌های اصلی خاموش بگذارید."],
     "node:cast:File": ["Cast To File", "تبدیل به File"],
     "pin:cast:File/As File": ["As File", "به‌عنوان File"],
     "node:enum:FileMode#doc": ["How Open File opens a file.", "«باز کردن فایل» یک فایل را چطور باز می‌کند."],
