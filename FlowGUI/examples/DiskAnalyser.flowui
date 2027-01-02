@@ -222,9 +222,9 @@
           },
           {
             "id": 8,
-            "def": "fn:FileSystem.File Name",
+            "def": "filesystem.split-path",
             "x": 720,
-            "y": 245
+            "y": 190
           },
           {
             "id": 9,
@@ -242,12 +242,6 @@
             }
           },
           {
-            "id": 11,
-            "def": "fn:FileSystem.Parent Folder",
-            "x": 720,
-            "y": 560
-          },
-          {
             "id": 12,
             "def": "fn:FileSystem.Join Path",
             "x": 270,
@@ -258,7 +252,7 @@
           },
           {
             "id": 13,
-            "def": "fn:FileSystem.Parent Folder",
+            "def": "filesystem.split-path",
             "x": 735,
             "y": 800
           },
@@ -310,14 +304,13 @@
           {"from": [2, "Loop Body"], "to": [18, "In"]},
           {"from": [2, "Path"], "to": [8, "Path"]},
           {"from": [2, "Path"], "to": [9, "Path"]},
-          {"from": [2, "Path"], "to": [11, "Path"]},
           {"from": [9, "Bytes"], "to": [10, "A"]},
           {"from": [1, "RootFolder"], "to": [12, "A"]},
           {"from": [12, "Path"], "to": [13, "Path"]},
-          {"from": [11, "Folder"], "to": [14, "A"]},
+          {"from": [8, "Folder"], "to": [14, "A"]},
           {"from": [13, "Folder"], "to": [14, "B"]},
           {"from": [14, "Result"], "to": [15, "Condition"]},
-          {"from": [11, "Folder"], "to": [15, "B"]},
+          {"from": [8, "Folder"], "to": [15, "B"]},
           {"from": [2, "Path"], "to": [16, "Key"]},
           {"from": [8, "Name"], "to": [16, "Label"]},
           {"from": [10, "Result"], "to": [16, "Value"]},

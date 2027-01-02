@@ -8,9 +8,9 @@ project(FlowGraphConsumer LANGUAGES CXX)
 
 option(WITH_EDITOR "Also use FlowGraph::ScriptEditor" OFF)
 if(WITH_EDITOR)
-    find_package(FlowGraph 0.8 REQUIRED COMPONENTS ScriptEditor)
+    find_package(FlowGraph 0.9 REQUIRED COMPONENTS ScriptEditor)
 else()
-    find_package(FlowGraph 0.8 REQUIRED)
+    find_package(FlowGraph 0.9 REQUIRED)
 endif()
 
 if(TARGET FlowGraph::fgext-check OR FlowGraph_ExtensionSDK_FOUND)

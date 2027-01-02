@@ -5,6 +5,10 @@ The editor embeds these GLWidgets-format catalogs alongside the built-in node ca
 shows the language chosen in View > Language (System: the operating system's) at once. Only the texts change: the layout
 stays left to right in every language.
 
+Form-only node labels live in `FormNodes/<code>.json` using the Core node catalog format.
+Studio merges these entries with the Core catalog at load time. Keep these files separate because
+`flow --no-plugins --translations` can only regenerate nodes present in a script runtime.
+
 To extract source changes, copy the catalog to a scratch file and run the extractor on the copy:
 
     python ThirdParty/GLWidgets/Tools/UpdateCatalog.py --language <code> --catalog <scratch-catalog.json> \

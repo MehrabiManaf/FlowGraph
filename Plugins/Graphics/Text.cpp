@@ -34,6 +34,7 @@ hb_blob_t* loadFont(const std::string& file) {
                  "/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Helvetica.ttc"
 #else
                  "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+                 "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
                  "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"
 #endif
              })
@@ -47,6 +48,27 @@ hb_blob_t* loadFont(const std::string& file) {
     std::string bytes(static_cast<std::size_t>(length), '\0');
     if (!input.seekg(0).read(bytes.data(), length)) throw ScriptError("Could not read font: " + file);
     return hb_blob_create(bytes.data(), static_cast<unsigned>(bytes.size()), HB_MEMORY_MODE_DUPLICATE, nullptr, nullptr);
+}
+
+auto loadFace(const std::string& file, std::int64_t index) {
+    auto blob = own<hb_blob_destroy>(loadFont(file));
+    if (index < 0 || index >= hb_face_count(blob.get())) throw ScriptError("Invalid font or face index.");
+    auto face = own<hb_face_destroy>(hb_face_create(blob.get(), static_cast<unsigned>(index)));
+    if (hb_face_get_glyph_count(face.get()) == 0) throw ScriptError("The font has no glyphs.");
+    hb_face_make_immutable(face.get());
+    return face;
+}
+
+auto fontFace(const std::string& file, std::int64_t index) {
+#ifdef FG_DRAWING_FONT
+    // Share only the immutable bundled font and its parsed tables. An external
+    // file may change between calls, even if its path and face stay the same.
+    if (file.empty() && index == 0) {
+        static const auto bundled = loadFace({}, 0);
+        return own<hb_face_destroy>(hb_face_reference(bundled.get()));
+    }
+#endif
+    return loadFace(file, index);
 }
 
 struct Outline {
@@ -94,10 +116,7 @@ void textOutline(tvg::Shape& shape, const Drawing::Text& command) {
     if (!std::isfinite(size) || size <= 0 || size > 4096 || text.size() > std::numeric_limits<int>::max())
         throw ScriptError("Invalid text length or font size.");
     static const auto funcs = drawFunctions();
-    auto blob = own<hb_blob_destroy>(loadFont(file));
-    if (index < 0 || index >= hb_face_count(blob.get())) throw ScriptError("Invalid font or face index.");
-    auto face = own<hb_face_destroy>(hb_face_create(blob.get(), static_cast<unsigned>(index)));
-    if (hb_face_get_glyph_count(face.get()) == 0) throw ScriptError("The font has no glyphs.");
+    auto face = fontFace(file, index);
     auto font = own<hb_font_destroy>(hb_font_create(face.get()));
     hb_ot_font_set_funcs(font.get());
     if (spec.bold) hb_font_set_synthetic_bold(font.get(), 1.f / 32, 1.f / 32, true);

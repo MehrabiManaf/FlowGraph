@@ -5,8 +5,8 @@
 // color, and what it is): the events its event graphs handle (the application's), its functions, its variables, the local
 // variables of the function shown, its structs. A search field above them shows only what has the words typed.
 //
-//   a click selects a member (the Details panel shows it), the keys go up and down; a double click or Enter opens it (a
-//   function's graph, an event's node in view); F2 renames it, in its cell;
+//   a click selects a member in Details. F2 or a double click on an editable name starts renaming.
+//   A double click opens a closed function or event. Enter opens or activates the graph.
 //   the + of a section adds one (its name typed at once); the right button: open, rename, duplicate, delete;
 //   a variable or a function dragged onto a graph makes a node there (a Get or a Set, a call).
 // Every change is one undoable step of the document (core::ScriptEdits).
@@ -60,6 +60,8 @@ public:
 
     // ---- what it asks of the editor ----
 
+    void setGraphOpenQuery(std::function<bool(const std::string&)> query) { graphOpen_ = std::move(query); }
+    bool graphOpen(const std::string& graph) const { return graphOpen_ ? graphOpen_(graph) : graph == current_; }
     void setOnOpenGraph(std::function<void(const std::string&)> handler) { onOpenGraph_ = std::move(handler); }
     // An event's handler: (its graph, its node) selected (`show`: and in view).
     void setOnEventChosen(std::function<void(const std::string&, fg::NodeId, bool show)> handler) { onEventChosen_ = std::move(handler); }
@@ -112,6 +114,7 @@ private:
     bool selecting_ = false;            // choosing in one table clears the others
     int changedConnection_ = 0, replacedConnection_ = 0;
 
+    std::function<bool(const std::string&)> graphOpen_;
     std::function<void(const std::string&)> onOpenGraph_;
     std::function<void(const std::string&, fg::NodeId, bool)> onEventChosen_;
     std::function<void()> onSelectionChanged_;

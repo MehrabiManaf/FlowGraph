@@ -804,13 +804,14 @@ struct Listed {
     fged::gl::MyScriptPanel* panel = nullptr;
     fged::gl::GraphView* view = nullptr;
 
-    Listed() {
+    explicit Listed(bool withStruct = false) {
         rt.registry().addEvent("Go");
         doc = std::make_unique<fged::core::Document>(rt);
         fg::Script s;
         s.addEventGraph().addNode("event:Go", 0, 0);
         s.variables.push_back({"Speed", "float", fg::Value(1.5), "", ""});
         s.addFunction("Jump");
+        if (withStruct) s.structs.push_back({"Point", "", "", {}});
         doc->setScript(s, "Test");
         auto row = std::make_unique<glw::Widget>();
         row->setLayout(std::make_unique<glw::StackLayout>(glw::Orientation::Horizontal));
@@ -983,7 +984,33 @@ TEST(whatIsDroppedOnALinkOrAPinIsLinked) {
     CHECK(l.host.open().empty());           // no menu asked Get or Set
 }
 
-TEST(myScriptsTablesRenameByF2AndOpenByADoubleClick) {
+TEST(doubleClickRenamesVariablesAndStructsWithoutStartingADrag) {
+    Listed l(true);
+    const auto checkName = [&](fged::core::Member kind, const std::string& name) {
+        auto* cell = l.panel->rowOf(kind, "", name);
+        CHECK(cell);
+        if (!cell) return;
+        const Point at = l.middleOf(*cell);
+        l.click(at);
+        l.press(at, KeyModifiers::None, 2);
+        l.release(at);
+        auto* edit = dynamic_cast<glw::LineEdit*>(l.root.focusWidget());
+        CHECK(edit && edit->selection() == std::make_pair(std::size_t{0}, name.size()));
+        if (!edit) return;
+        const auto start = edit->mapToRoot({1, edit->size().height / 2});
+        const auto end = edit->mapToRoot({edit->size().width - 1, edit->size().height / 2});
+        l.press(start);
+        l.move(end);
+        CHECK(!l.root.dragging() && edit->selection() == std::make_pair(std::size_t{0}, name.size()));
+        l.release(end);
+        l.root.dispatch(glw::platform::KeyChanged{1, Key::Escape, KeyModifiers::None, true, false});
+        l.root.layout();
+    };
+    checkName(fged::core::Member::Variable, "Speed");
+    checkName(fged::core::Member::Struct, "Point");
+}
+
+TEST(myScriptsTablesRenameByF2OrDoubleClickAndOpenByEnter) {
     Listed l;
     glw::Widget* speed = l.panel->rowOf(fged::core::Member::Variable, "", "Speed");
     CHECK(speed != nullptr);
@@ -998,17 +1025,40 @@ TEST(myScriptsTablesRenameByF2AndOpenByADoubleClick) {
     l.root.layout();
     CHECK(l.doc->script().findVariable("Velocity") && !l.doc->script().findVariable("Speed"));
     CHECK(l.panel->selection() && l.panel->selection()->name == "Velocity");
-    // a function clicked twice: its graph opened
+    // The first double-click opens a closed graph. Even a background tab counts as open.
     std::vector<std::string> opened;
+    bool tabOpen = false;
+    l.panel->setGraphOpenQuery([&](const std::string& g) { return g == "Jump" && tabOpen; });
     l.panel->setOnOpenGraph([&](const std::string& g) { opened.push_back(g); });
     glw::Widget* jump = l.panel->rowOf(fged::core::Member::Function, "", "Jump");
+    CHECK(jump);
     if (!jump)
         return;
     const Point at = l.middleOf(*jump);
+    l.click(at);
+    l.press(at, KeyModifiers::None, 2);
+    l.release(at);
+    CHECK(opened == std::vector<std::string>{"Jump"});
+    opened.clear();
+    tabOpen = true;
     l.press(at);
     l.release(at);
     l.press(at, KeyModifiers::None, 2);
     l.release(at);
+    auto* field = dynamic_cast<glw::LineEdit*>(l.root.focusWidget());
+    const std::pair<std::size_t, std::size_t> whole{0, 4};
+    CHECK(field && field->selection() == whole);
+    if (!field) return;
+    CHECK(opened.empty());
+    const auto left = field->mapToRoot({1, field->size().height / 2});
+    const auto right = field->mapToRoot({field->size().width - 1, field->size().height / 2});
+    l.press(left);
+    l.move(right);
+    l.release(right);
+    CHECK(l.root.focusWidget() == field && field->selection() == whole);
+    l.root.dispatch(glw::platform::KeyChanged{1, Key::Escape, KeyModifiers::None, true, false});
+    l.root.layout();
+    l.root.dispatch(glw::platform::KeyChanged{1, Key::Enter, KeyModifiers::None, true, false});
     CHECK(opened == std::vector<std::string>{"Jump"});
     CHECK(l.panel->selection() && l.panel->selection()->name == "Jump");
 }
@@ -1464,7 +1514,7 @@ TEST(theTranslationsAreCompiledIn) {
     const fg::NodeDef* def = rt.registry().findNode("flow.foreach");
     const fg::NodeDef* increment = rt.registry().findNode("math.increment");
     const fg::NodeDef* decrement = rt.registry().findNode("math.decrement");
-    std::size_t nodes = 0;
+    std::map<std::string, fg::Translations> nodes;
     for (const fged::gl::EmbeddedCatalog& c : fged::gl::embeddedCatalogs()) {
         std::string error;
         if (std::string_view(c.kind) == "icon")
@@ -1484,16 +1534,23 @@ TEST(theTranslationsAreCompiledIn) {
             }
             continue;
         }
-        fg::Translations t;
-        const bool loaded = t.loadJson(c.text(), &error);
+        // Studio loads Core and Form node catalogs together for each language.
+        const bool loaded = nodes[c.language].loadJson(c.text(), &error);
         if (!loaded)
             std::printf("  the nodes' catalog of %s: %s\n", c.language, error.c_str());
-        CHECK(loaded && def && t.nodeDoc(*def) != def->doc);       // (a title may stay as it is: For Each in Japanese)
+        CHECK(loaded);
+    }
+    fg::NodeDef form;
+    form.id = "m:FormStackLayout.Add Check Box";
+    form.title = "Add Check Box";
+    for (const auto& [language, t] : nodes) {
+        CHECK(t.language() == language);
+        CHECK(t.nodeTitle(&form, {}, form.title) != form.title);
+        CHECK(def && t.nodeDoc(*def) != def->doc);       // (a title may stay as it is: For Each in Japanese)
         CHECK(increment && t.nodeDoc(*increment) != increment->doc);
         CHECK(decrement && t.nodeDoc(*decrement) != decrement->doc);
-        ++nodes;
     }
-    CHECK(nodes + 1 == languages.size());
+    CHECK(nodes.size() + 1 == languages.size());
 }
 
 TEST(launchConfigurationsAreKeptNextToTheScriptAndAppliedToARun) {

@@ -142,7 +142,6 @@ Set **Vertical text alignment** in Advanced, or expand **Set Text Alignment** in
 | 5 | Reusable form templates | Design a row or cell as an embedded form and bind its fields and events to an item. |
 | 6 | GLWidgets styled text and layout | A line can mix fonts, sizes and colors, with correct shaping, selection, hit testing and scrolling. |
 | 7 | Full typography and rich text in FlowGUI | Designer, preview and running forms agree. Logic can style an entire control, a selection or a range. |
-| 8 | Optional Text Processing extension | Evaluate regex matching, search, captures, replacement and splitting as a separately installable package. |
 
 ## Later releases
 

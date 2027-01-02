@@ -28,7 +28,7 @@
 #endif
 
 // Bump when the meaning of something plugins rely on changes without changing a class size (see PluginAbi::layout).
-#define FG_PLUGIN_ABI_VERSION 6          // Drawing::Shape includes retained text and a shared Font.
+#define FG_PLUGIN_ABI_VERSION 7          // Retained affine transforms in Painter and Drawing::Entry.
 
 namespace fg {
 

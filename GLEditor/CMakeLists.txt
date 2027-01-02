@@ -13,7 +13,10 @@ target_link_libraries(FlowGraphGLEditor PUBLIC FlowGraphEditorCore GLWidgets::GL
 # See Translations/README.md for extracting changed source texts.
 file(GLOB FGGLED_CATALOGS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Translations/*.json)
 get_filename_component(FGGLED_FLOWGRAPH_DIR "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
-file(GLOB FGGLED_NODE_CATALOGS CONFIGURE_DEPENDS "${FGGLED_FLOWGRAPH_DIR}/Core/Translations/*.json")
+# The CLI catalog generator only sees Core. Form-only nodes are loaded alongside it in Studio.
+file(GLOB FGGLED_NODE_CATALOGS CONFIGURE_DEPENDS
+    "${FGGLED_FLOWGRAPH_DIR}/Core/Translations/*.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Translations/FormNodes/*.json")
 set(FGGLED_CATALOG_LIST "")
 foreach(catalog ${FGGLED_CATALOGS})
     list(APPEND FGGLED_CATALOG_LIST "editor=${catalog}")
@@ -32,11 +35,13 @@ foreach(icon ${FGGLED_ICONS})
     list(APPEND FGGLED_CATALOG_LIST "icon=${FGGLED_FLOWGRAPH_DIR}/Editor/Resources/Icons/${icon}.svg")
     list(APPEND FGGLED_ICON_FILES "${FGGLED_FLOWGRAPH_DIR}/Editor/Resources/Icons/${icon}.svg")
 endforeach()
-list(JOIN FGGLED_CATALOG_LIST "|" FGGLED_CATALOG_ARG)        # (a list through a command line)
+# Absolute paths for every icon and translation can exceed the Windows command line limit.
+set(FGGLED_MANIFEST "${CMAKE_CURRENT_BINARY_DIR}/EmbeddedCatalogs.txt")
+file(GENERATE OUTPUT "${FGGLED_MANIFEST}" CONTENT "${FGGLED_CATALOG_LIST}")
 set(FGGLED_EMBEDDED ${CMAKE_CURRENT_BINARY_DIR}/EmbeddedCatalogs.cpp)
 add_custom_command(OUTPUT ${FGGLED_EMBEDDED}
-    COMMAND ${CMAKE_COMMAND} -DOUTPUT=${FGGLED_EMBEDDED} "-DCATALOGS=${FGGLED_CATALOG_ARG}" -P ${CMAKE_CURRENT_SOURCE_DIR}/EmbedCatalogs.cmake
-    DEPENDS ${FGGLED_CATALOGS} ${FGGLED_NODE_CATALOGS} ${FGGLED_ICON_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/EmbedCatalogs.cmake
+    COMMAND ${CMAKE_COMMAND} -DOUTPUT=${FGGLED_EMBEDDED} "-DMANIFEST=${FGGLED_MANIFEST}" -P ${CMAKE_CURRENT_SOURCE_DIR}/EmbedCatalogs.cmake
+    DEPENDS "${FGGLED_MANIFEST}" ${FGGLED_CATALOGS} ${FGGLED_NODE_CATALOGS} ${FGGLED_ICON_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/EmbedCatalogs.cmake
     COMMENT "Compiling the translations into the GLWidgets editor"
     VERBATIM)
 target_sources(FlowGraphGLEditor PRIVATE ${FGGLED_EMBEDDED})

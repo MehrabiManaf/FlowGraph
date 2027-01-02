@@ -5261,7 +5261,8 @@ TEST(filesystem_paths_and_questions) {
         f.kind = PinKind::Data; f.dir = PinDir::Out; f.type = rt.registry().findType("File");
         std::set<std::string> ids;
         for (auto& t : filterPalette(rt.registry(), buildPalette(ctx), f)) ids.insert(t.defId);
-        CHECK(ids.count("filesystem.file.writeline") && ids.count("m:File.Is At End") && ids.count("util.print"));
+        CHECK(!ids.count("filesystem.file.writeline"));
+        CHECK(ids.count("filesystem.file.writetext") && ids.count("m:File.Is At End") && ids.count("util.print"));
         CHECK(!ids.count("fn:String.Uppercase") && !ids.count("fn:FileSystem.Join Path"));
     }
     auto text = [&](const char* id, std::vector<Value> args) { return fnCall(rt, std::string("FileSystem.") + id, std::move(args)).toString(); };
@@ -5822,7 +5823,7 @@ TEST(filesystem_file_writes_a_big_text_in_the_background) {
     NodeId setF = t.var("var.set", "F");
     t.link(open, "Then", setF, "In");
     t.link(open, "File", setF, "Value");
-    NodeId write = t.node("filesystem.file.writetext");
+    NodeId write = t.node("filesystem.file.writetext", {{"New Line", Value(true)}});
     t.link(setF, "Then", write, "In");
     t.link(t.var("var.get", "F"), "Value", write, "Target");
     t.link(t.var("var.get", "Big"), "Value", write, "Text");
@@ -5860,7 +5861,7 @@ TEST(filesystem_file_writes_a_big_text_in_the_background) {
     CHECK(r.inst->callEvent("Other").ok);       // not busy any more: a small line is written at once
     CHECK(r.log.size() == 1 && r.log[0] == "line");
     std::error_code ec;
-    CHECK_EQ(std::filesystem::file_size(u8path(out), ec), uintmax_t(size + 2));
+    CHECK_EQ(std::filesystem::file_size(u8path(out), ec), uintmax_t(size + 3));  // both the advanced option and legacy Write Line append LF
 }
 
 // ---- byte and bytes -----------------------------------------------------------------------------------------------
@@ -6165,6 +6166,41 @@ TEST(graphics_file_roundtrip_and_failed_decode) {
             CHECK(row[0] == 18 && row[1] == 52 && row[2] == 86 && row[3] == 128);
         }
     }
+}
+
+TEST(graphics_transforms_capture_each_command_and_preserve_key_order) {
+    TestRuntime rt;
+    CHECK(rt.loadPlugin(g_exeDir + "/plugins/flowgraph.graphics/runtime/Graphics" + kLibExt));
+    auto& reg = rt.registry();
+    auto input = reg.wrap(Image::create(100, 100, PixelFormat::RGBA8, {Bytes(std::string(40000, 0))}));
+    auto p = fnCall(rt, "Graphics.Image.Begin Drawing", {input});
+    auto target = reg.unwrap<Painter>(p);
+    const auto pt = [&](double x, double y) { return reg.wrap(std::make_shared<Point2D>(x, y)); };
+    const auto size = reg.wrap(std::make_shared<Size2D>(100, 100));
+    const auto stamp = Drawing::Box{0, 0, 10, 5, 0, {{255, 0, 0}}, {{}, 0}};
+    target->draw("a", stamp);
+    const auto original = target->snapshot();
+    target->draw("b", stamp);
+    fnCall(rt, "Graphics.Painter.Set Transform", {p, pt(60, 20), 90., pt(2, 1), pt(0, 0), false});
+    target->draw("a", stamp);
+    CHECK(target->count() == 2 && original.entries()[0].transform == Drawing::Transform{});
+    const auto after = target->snapshot();
+    CHECK(after.entries()[0].key == "a" && after.entries()[1].transform == Drawing::Transform{});
+    auto image = reg.unwrap<Image>(fnCall(rt, "Graphics.Painter.Snapshot", {p, size}));
+    CHECK(image->row(30)[57*4+3] == 255 && image->row(30)[62*4+3] == 0 && image->row(3)[3*4+3] == 255);
+    CHECK(has(fnCall(rt, "Graphics.Painter.Export SVG", {p, size}).str(), "transform='matrix("));
+    fnCall(rt, "Graphics.Painter.Set Transform", {p, pt(5, 0), 0., pt(1, 1), pt(0, 0), true});
+    target->draw("a", stamp);
+    CHECK_EQ(target->snapshot().entries()[0].transform.dy, 30.f);
+    fnCall(rt, "Graphics.Painter.Reset Transform", {p});
+    target->draw("a", stamp);
+    CHECK(target->snapshot().entries()[0].transform == Drawing::Transform{});
+    fnCall(rt, "Graphics.Painter.Set Transform", {p, pt(0, 0), 180., pt(1, 1), pt(10, 10), false});
+    target->draw("a", stamp);
+    auto result = reg.unwrap<Image>(fnCall(rt, "Graphics.ImagePainter.End Drawing", {p}));
+    CHECK(result->row(18)[15*4+3] == 255);
+    const auto* node = reg.findNode("m:Graphics.Painter.Set Transform");
+    CHECK(node && std::ranges::count_if(node->pins, [](const auto& pin) { return pin.advanced; }) == 2);
 }
 
 TEST(graphics_painter_draws_text_arcs_and_sectors) {

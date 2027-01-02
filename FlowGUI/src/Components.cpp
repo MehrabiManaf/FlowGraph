@@ -86,7 +86,7 @@ private:
         if (const auto& base = drawing_.background())
             paintImage(context, base, {0, 0, float(base->width()), float(base->height())});
         std::size_t caption = 0;
-        for (const auto& entry : drawing_.entries()) {
+        const auto drawShape = [&](const Drawing::Entry& entry) {
             std::visit([&](const auto& s) {
                 using T = std::decay_t<decltype(s)>;
                 if constexpr (std::is_same_v<T, Drawing::Text>) {
@@ -111,7 +111,8 @@ private:
                     p.fillRoundedRect(box, s.radius, ink(s.fill.color));
                     if (s.border.width > 0) p.strokeRoundedRect(box, s.radius, s.border.width, ink(s.border.color));
                 } else if constexpr (std::is_same_v<T, Drawing::Path>) {
-                    std::vector<glw::Point> points;
+                    auto& points = pathScratch_;
+                    points.clear();
                     points.reserve(s.points.size());
                     for (const auto& pt : s.points) points.push_back({float(pt.x), float(pt.y)});
                     if (s.closed) {
@@ -122,15 +123,43 @@ private:
                     p.fillCircle({s.x, s.y}, s.rx, ink(s.fill.color));
                     if (s.border.width > 0) p.strokeCircle({s.x, s.y}, s.rx, s.border.width, ink(s.border.color));
                 } else {
-                    std::array<glw::Point, 96> points;
-                    for (std::size_t i = 0; i < points.size(); ++i) {
-                        const auto angle = 2 * std::numbers::pi_v<float> * float(i) / float(points.size());
-                        points[i] = {s.x + s.rx * std::cos(angle), s.y + s.ry * std::sin(angle)};
-                    }
+                    static const auto circle = [] {
+                        std::array<glw::Point, 96> unit;
+                        for (std::size_t i = 0; i < unit.size(); ++i) {
+                            const auto angle = 2 * std::numbers::pi_v<float> * float(i) / float(unit.size());
+                            unit[i] = {std::cos(angle), std::sin(angle)};
+                        }
+                        return unit;
+                    }();
+                    auto points = circle;
+                    for (auto& pt : points) pt = {s.x + s.rx * pt.x, s.y + s.ry * pt.y};
                     p.fillConvexPolygon(points, ink(s.fill.color));
                     if (s.border.width > 0) p.drawPolygon(points, s.border.width, ink(s.border.color));
                 }
             }, entry.shape);
+        };
+        auto entries = drawing_.entries();
+        while (!entries.empty()) {
+            const auto& m = entries.front().transform;
+            if (m == Drawing::Transform{}) {
+                drawShape(entries.front());
+                entries = entries.subspan(1);
+                continue;
+            }
+            // One clip conversion and vertex pass per consecutive transform.
+            // Retain painter order even when distant shapes share a matrix.
+            std::size_t count = 1;
+            while (count < entries.size() && entries[count].transform == m) ++count;
+            const auto group = entries.first(count);
+            entries = entries.subspan(count);
+            const auto draw = [&] {
+                for (const auto& entry : group) drawShape(entry);
+            };
+            if (m.xy == 0 && m.yx == 0 && m.xx == m.yy && m.xx > 0) {
+                p.pushTransform({m.xx, {m.dx, m.dy}});
+                draw();
+                p.popTransform();
+            } else p.drawAffine({m.xx, m.xy, m.dx, m.yx, m.yy, m.dy}, draw);
         }
         captions_.resize(caption);
         for (auto it = pictures_.begin(); it != pictures_.end();) {
@@ -148,6 +177,7 @@ private:
         bool used = false;
     };
     FormEvent fire_;
+    std::vector<glw::Point> pathScratch_;
     fg::Drawing drawing_;
     std::map<std::shared_ptr<const fg::Image>, CachedPicture> pictures_;
 };

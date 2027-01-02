@@ -53,7 +53,14 @@ bool Runtime::loadPlugin(const std::string& path, std::string* error) {
     std::string canon = file::utf8(std::filesystem::weakly_canonical(p, canonError));
     if (!canonError && std::find(pluginPaths_.begin(), pluginPaths_.end(), canon) != pluginPaths_.end()) return true;
 #if defined(_WIN32)
-    HMODULE h = LoadLibraryW(p.wstring().c_str());
+    // A package can ship native dependencies next to its module. Scope this
+    // search to the load operation so another plugin never inherits that folder.
+    std::error_code pathError;
+    const auto absolute = std::filesystem::absolute(p, pathError);
+    if (pathError) return fail("cannot resolve plugin path: " + path);
+    HMODULE h = p.has_parent_path()
+        ? LoadLibraryExW(absolute.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
+        : LoadLibraryW(p.c_str());
     if (!h) return fail("cannot load '" + path + "' (error " + std::to_string(GetLastError()) + ")");
     auto unload = [h] { FreeLibrary(h); };
     auto symbol = [h](const char* s) { return reinterpret_cast<void*>(GetProcAddress(h, s)); };
