@@ -2355,7 +2355,7 @@ void checkWindowTargets() {
                 messages.push_back(std::to_string(index) + text);
             };
             instance->close = [&, weak = std::weak_ptr(instance)](int result) {
-                weak.lock()->open = false;
+                if (auto window = weak.lock()) window->open = false;
                 code = result;
             };
             windows.push_back(instance);

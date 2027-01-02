@@ -4,7 +4,7 @@ Build a native `.fgext` without a FlowGraph source checkout. The separate SDK co
 
 Use CMake 3.21 or newer and a native C++20 toolchain compatible with the application. Match the CPU, C++ runtime, compiler ABI and build configuration. On Windows use the x64 Visual Studio developer shell. On Linux use a compatible compiler and standard library on the oldest distribution you support.
 
-Run `bin/fgext-check --host` in the SDK directory to see the version, plugin ABI, platform and architecture. FlowGraph 0.9.0 reports ABI 6. Rebuild plugins compiled against development ABI 5. The original 0.8.0 release uses ABI 4 and cannot load these samples.
+Run `bin/fgext-check --host` in the SDK directory to see the version, plugin ABI, platform and architecture. FlowGraph 0.9.0 reports ABI 7. Rebuild plugins compiled against development ABIs 5 and 6. The original 0.8.0 release uses ABI 4 and cannot load these samples.
 
 ## Start with a single node
 
@@ -56,6 +56,12 @@ Use `FG_PLUGIN(reg)` from `<FlowGraph/Plugin.hpp>` to register nodes. In the man
 | `TEST` | Optional CTest name for running the packaging step |
 
 Build the package target on each native platform. It checks the staged files and compatibility metadata before creating the ZIP-format `.fgext`. The checker does not execute module code. Test the resulting archive with the matching runners before publishing. Distribute only the extension archive and its required licenses. FlowGraphCore comes from the host.
+
+## Ship private libraries
+
+Build the Temperature sample with `-DTEMPERATURE_SHARED_HELPER=ON` to package a second library next to its runtime module. Link the module to the helper and include the helper through `RUNTIME_FILES`. Use `GUI_FILES` for the dependencies of a GUI companion. Keep platform-specific dependencies beside the module that imports them. On Linux, give transitive dependencies their own relative runpath as needed. On Windows, use distinct DLL names to avoid collisions between unrelated packages in one process.
+
+Test an extracted archive on a clean host with the same ABI. A successful manifest check alone cannot detect missing imports. A package can be up to 512 MiB compressed and 1 GiB unpacked, with at most 512 MiB per file.
 
 ## Automate builds
 

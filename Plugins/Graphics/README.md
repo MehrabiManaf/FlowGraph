@@ -19,6 +19,14 @@ To annotate a photograph, connect **Load Image → Begin Drawing → Draw Line �
 
 In a form, use the Canvas itself as the **Painter** target. A group of rapid updates produces a single pending refresh. The view preserves shape keys across events. [Signal Board](../../FlowGUI/examples/SignalBoard.flowui) demonstrates moving a keyed marker and updating an Image View from a snapshot.
 
+## Transform a group of shapes
+
+Use **Set Transform** on the Painter before drawing. Scale is applied first, followed by clockwise Rotation in degrees and then Translation. The advanced **Pivot** point is the local center for scaling and rotation. With **Combine** enabled the new transform acts inside the current coordinate system. Otherwise it replaces the previous transform.
+
+For example, set Translation to (120, 80), Rotation to 30 and Scale to (2, 1). Draw a rectangle centered on (0, 0), then use **Reset Transform** before drawing its caption at (120, 80). Only the rectangle rotates. Each command remembers its transform, including on a persistent Canvas. Drawing again with the same Key replaces the shape and its transform in place. A zero scale on either axis hides the shape.
+
+Use **Draw Path** for open lines and closed polygons. Enable **Closed** to connect the ends and select the optional **Brush** under Advanced for a fill. Existing Draw Polyline and Draw Polygon graphs remain executable in 0.9.
+
 ## Choose the right input
 
 | Data | Node | Meaning |
@@ -33,7 +41,7 @@ Use **Get Pixels** for packed, top-down rows in the requested format, **Convert 
 
 ## Recording shapes
 
-**Make Point** produces a shared **Point2D**. Pass an array of points to **Draw Polyline** or a chart. Use **Make Color** for RGBA components from 0 to 255. Resolve theme colors in the form with **Theme Color** before drawing.
+**Make Point** produces a shared **Point2D**. Pass an array of points to **Draw Path** or a chart. Use **Make Color** for RGBA components from 0 to 255. Resolve theme colors in the form with **Theme Color** before drawing.
 
 A Painter stores shapes in paint order. Empty keys append. A named key updates the shape at its existing position, including a complete polyline or polygon. **Remove Shape** deletes a keyed item. **Clear** removes the recorded marks and keeps the background. **Draw Ellipse** takes a bounding rectangle. For a circle, use equal radii with **Make Rect From Center**. **Draw Rectangle** supports rounded corners via Radius. **Draw Image** uses the source dimensions for zero destination dimensions.
 

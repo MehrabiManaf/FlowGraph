@@ -2609,8 +2609,12 @@ TEST(details_shows_the_pins_of_every_node_and_edits_only_the_custom_ones) {
     show(concat);
     QTableWidget* in = table("fixedInputs");
     QTableWidget* out = table("fixedOutputs");
-    CHECK(in && in->rowCount() == 2 && out && out->rowCount() == 1);
-    if (in && out) {
+    CHECK(in && in->rowCount() == 5 && out && out->rowCount() == 1);
+    if (in && out && in->rowCount() == 5) {
+        CHECK_EQ(in->item(1, 0)->text(), QString("B"));
+        CHECK_EQ(in->item(2, 0)->text(), QString("Separator"));
+        CHECK_EQ(in->item(3, 0)->text(), QString("Skip Empty"));
+        CHECK_EQ(in->item(4, 0)->text(), QString("New Line"));
         CHECK_EQ(in->item(0, 0)->text(), QString("A"));
         CHECK_EQ(in->item(0, 1)->text(), QString("string"));
         CHECK_EQ(out->item(0, 0)->text(), QString("Result"));

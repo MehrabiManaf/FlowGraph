@@ -13,7 +13,10 @@ target_link_libraries(FlowGraphGLEditor PUBLIC FlowGraphEditorCore GLWidgets::GL
 # See Translations/README.md for extracting changed source texts.
 file(GLOB FGGLED_CATALOGS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Translations/*.json)
 get_filename_component(FGGLED_FLOWGRAPH_DIR "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
-file(GLOB FGGLED_NODE_CATALOGS CONFIGURE_DEPENDS "${FGGLED_FLOWGRAPH_DIR}/Core/Translations/*.json")
+# The CLI catalog generator only sees Core. Form-only nodes are loaded alongside it in Studio.
+file(GLOB FGGLED_NODE_CATALOGS CONFIGURE_DEPENDS
+    "${FGGLED_FLOWGRAPH_DIR}/Core/Translations/*.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Translations/FormNodes/*.json")
 set(FGGLED_CATALOG_LIST "")
 foreach(catalog ${FGGLED_CATALOGS})
     list(APPEND FGGLED_CATALOG_LIST "editor=${catalog}")

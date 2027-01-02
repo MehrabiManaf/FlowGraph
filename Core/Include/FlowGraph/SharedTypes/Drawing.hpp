@@ -12,7 +12,17 @@ namespace fg {
 // current contents until the copy or the original is edited.
 class FG_CORE_EXPORT Drawing {
 public:
-    static constexpr std::uint32_t contractVersion = 2;
+    static constexpr std::uint32_t contractVersion = 3;
+    // Row-major 2D affine matrix acting on column vectors. Stored with each
+    // entry so changes to the painter only affect subsequent commands.
+    struct Transform {
+        float xx = 1, xy = 0, dx = 0, yx = 0, yy = 1, dy = 0;
+        friend bool operator==(const Transform&, const Transform&) = default;
+        Transform operator*(Transform r) const {
+            return {xx*r.xx + xy*r.yx, xx*r.xy + xy*r.yy, xx*r.dx + xy*r.dy + dx,
+                    yx*r.xx + yy*r.yx, yx*r.xy + yy*r.yy, yx*r.dx + yy*r.dy + dy};
+        }
+    };
     struct Line {
         float x1, y1, x2, y2;
         Pen pen;
@@ -53,9 +63,11 @@ public:
     struct Entry {
         std::string key;
         Shape shape;
+        Transform transform{};
     };
     // Empty keys always append. Reusing a key preserves the command's z order.
     bool set(std::string key, Shape shape);
+    bool set(std::string key, Shape shape, Transform transform);
     bool remove(const std::string& key);
     bool clear();
     std::span<const Entry> entries() const;
@@ -79,6 +91,7 @@ private:
 class FG_CORE_EXPORT Painter {
 public:
     virtual ~Painter() = default;
+    void setTransform(Drawing::Transform transform, bool combine = false);
     void draw(std::string key, Drawing::Shape shape);
     void remove(const std::string& key);
     void clear();
@@ -91,6 +104,7 @@ protected:
 private:
     mutable std::mutex mutex_;
     Drawing drawing_;
+    Drawing::Transform transform_;
     bool finished_ = false;
     void checkActive() const;
 };

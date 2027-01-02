@@ -693,6 +693,24 @@ std::string homeFolder() {
 
 void registerFunctions(Registry& reg) {
     const std::string paths = std::string(kCategory) + "|Paths", info = std::string(kCategory) + "|Information";
+    NodeDef split;
+    split.id = "filesystem.split-path";
+    split.title = "Split Path";
+    split.category = paths;
+    split.keywords = "parent folder file name extension basename dirname stem suffix";
+    split.pure = true;
+    split.style = NodeStyle::Pure;
+    split.doc = "Split a local path without opening it. Name includes the extension. Stem omits the final extension.";
+    split.pins = {dataIn("Path", "string"), dataOut("Folder", "string"), dataOut("Name", "string"),
+                  dataOut("Extension", "string"), advanced(dataOut("Stem", "string"))};
+    split.run = [](NodeCtx& c) {
+        const auto path = pathOf(c.inString(0));
+        c.out(0, textOf(path.parent_path()));
+        c.out(1, textOf(path.filename()));
+        c.out(2, textOf(path.extension()));
+        c.out(3, textOf(path.stem()));
+    };
+    reg.addNode(std::move(split));
     reg.addFunction("FileSystem.Join Path", [](const std::string& a, const std::string& b) {
         if (a.empty()) return b;
         return textOf(pathOf(a) / pathOf(b));
@@ -707,6 +725,8 @@ void registerFunctions(Registry& reg) {
     reg.addFunction("FileSystem.Extension", [](const std::string& p) { return textOf(pathOf(p).extension()); }, {"Path"})
         .makePure().withCategory(paths).withResultName("Extension").withKeywords("path extension suffix type")
         .withDoc("The extension of a path with its dot: today.txt -> .txt. Empty when there is none.");
+    for (const auto* name : {"Parent Folder", "File Name", "Extension"})
+        reg.mutableFunction(std::string("FileSystem.") + name)->deprecation = {"0.9.0", "Use the corresponding output of Split Path."};
     reg.addFunction("FileSystem.Change Extension", [](const std::string& p, const std::string& ext) {
         return textOf(pathOf(p).replace_extension(pathOf(ext)));
     }, {"Path", "Extension"}).makePure().withCategory(paths).withResultName("Path").withKeywords("path extension replace rename suffix")
@@ -896,8 +916,16 @@ void registerOpenFiles(Registry& reg) {
         NodeDef d = waitingNode(id, title, "File", keywords, std::move(text),
                                 {doc(dataIn("Target", "File"), "The file Open File opened"),
                                  binary ? dataIn("Bytes", "bytes") : dataIn("Text", "string", Value(""))}, {});
+        if (!binary && !line) {
+            auto pin = advanced(dataIn("New Line", "bool", false));
+            d.pins.insert(d.pins.begin() + 3, std::move(pin));
+            d.doc += " Enable New Line to append LF.";
+            d.keywords += " write line newline";
+        }
+        if (line) d.deprecation = {"0.9.0", "Use Write Text with New Line enabled."};
         const char* who = binary ? "Write Bytes is writing it" : "Write Text is writing it";
-        d.run = [line, binary, who](NodeCtx& c) {
+        d.run = [legacyLine = line, binary, who](NodeCtx& c) {
+            const bool line = legacyLine || (!binary && c.inBool(2));
             auto fail = [&](std::string error) {
                 c.out(0, Value(std::move(error)));
                 c.next(1);
@@ -971,4 +999,8 @@ FG_PLUGIN(reg) {
     registerOpenFiles(reg);
     registerFunctions(reg);
     registerWaitingNodes(reg);
+    for (const auto* id : {"filesystem.list", "filesystem.foreach"})
+        fg::advancedInputs(reg, id, {"Recursive"});
+    for (const auto* id : {"filesystem.copy", "filesystem.move"})
+        fg::advancedInputs(reg, id, {"Overwrite"});
 }

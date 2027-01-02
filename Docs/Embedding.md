@@ -7,14 +7,14 @@ Use the runtime to execute scripts in your application. Add a GLWidgets or Qt ed
 For the runtime, point `CMAKE_PREFIX_PATH` at the extracted release package or the installation prefix of your source build.
 
 ```cmake
-find_package(FlowGraph 0.8 REQUIRED)
+find_package(FlowGraph 0.9 REQUIRED)
 target_link_libraries(myapp PRIVATE FlowGraph::Core)
 ```
 
 The binary release includes the runtime SDK. For editor integration, build FlowGraph from source. The GLWidgets editor is a target in the source tree. For Qt, build with `FG_BUILD_EDITOR=ON` and `FG_SHARED=ON` and install with `cmake --install build/windows-release --prefix C:/FlowGraph --component FlowGraph` (adjust the build and installation paths for your platform). The installed CMake package can then provide the Qt editor.
 
 ```cmake
-find_package(FlowGraph 0.8 REQUIRED COMPONENTS ScriptEditor)
+find_package(FlowGraph 0.9 REQUIRED COMPONENTS ScriptEditor)
 target_link_libraries(myapp PRIVATE FlowGraph::Core FlowGraph::ScriptEditor)
 ```
 

@@ -1464,7 +1464,7 @@ TEST(theTranslationsAreCompiledIn) {
     const fg::NodeDef* def = rt.registry().findNode("flow.foreach");
     const fg::NodeDef* increment = rt.registry().findNode("math.increment");
     const fg::NodeDef* decrement = rt.registry().findNode("math.decrement");
-    std::size_t nodes = 0;
+    std::map<std::string, fg::Translations> nodes;
     for (const fged::gl::EmbeddedCatalog& c : fged::gl::embeddedCatalogs()) {
         std::string error;
         if (std::string_view(c.kind) == "icon")
@@ -1484,16 +1484,23 @@ TEST(theTranslationsAreCompiledIn) {
             }
             continue;
         }
-        fg::Translations t;
-        const bool loaded = t.loadJson(c.text(), &error);
+        // Studio loads Core and Form node catalogs together for each language.
+        const bool loaded = nodes[c.language].loadJson(c.text(), &error);
         if (!loaded)
             std::printf("  the nodes' catalog of %s: %s\n", c.language, error.c_str());
-        CHECK(loaded && def && t.nodeDoc(*def) != def->doc);       // (a title may stay as it is: For Each in Japanese)
+        CHECK(loaded);
+    }
+    fg::NodeDef form;
+    form.id = "m:FormStackLayout.Add Check Box";
+    form.title = "Add Check Box";
+    for (const auto& [language, t] : nodes) {
+        CHECK(t.language() == language);
+        CHECK(t.nodeTitle(&form, {}, form.title) != form.title);
+        CHECK(def && t.nodeDoc(*def) != def->doc);       // (a title may stay as it is: For Each in Japanese)
         CHECK(increment && t.nodeDoc(*increment) != increment->doc);
         CHECK(decrement && t.nodeDoc(*decrement) != decrement->doc);
-        ++nodes;
     }
-    CHECK(nodes + 1 == languages.size());
+    CHECK(nodes.size() + 1 == languages.size());
 }
 
 TEST(launchConfigurationsAreKeptNextToTheScriptAndAppliedToARun) {

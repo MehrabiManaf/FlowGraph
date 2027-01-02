@@ -255,7 +255,7 @@ void files(const std::string& dir) {
     link(g, each, "Error", notRead, "String");
 
     // Loop Body: "<name>: <size> bytes", written into the file and printed
-    NodeId name = add(g, "fn:FileSystem.File Name", 1100, 340);
+    NodeId name = add(g, "filesystem.split-path", 1100, 340);
     NodeId size = add(g, "fn:FileSystem.File Size", 1100, 440);
     link(g, each, "Path", name, "Path");
     link(g, each, "Path", size, "Path");
@@ -268,7 +268,8 @@ void files(const std::string& dir) {
     link(g, size, "Bytes", bytes, "A");
     link(g, label, "Result", line, "A");
     link(g, bytes, "Result", line, "B");
-    NodeId writeLine = add(g, "filesystem.file.writeline", 1740, 250);
+    NodeId writeLine = add(g, "filesystem.file.writetext", 1740, 250);
+    g.findNode(writeLine)->defaults["New Line"] = true;
     link(g, each, "Loop Body", writeLine, "In");
     link(g, open, "File", writeLine, "Target");
     link(g, line, "Result", writeLine, "Text");

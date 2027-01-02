@@ -67,7 +67,7 @@
         },
         {
           "id": 8,
-          "def": "fn:FileSystem.File Name",
+          "def": "filesystem.split-path",
           "x": 1100.0,
           "y": 340.0
         },
@@ -103,7 +103,8 @@
         },
         {
           "id": 13,
-          "def": "filesystem.file.writeline",
+          "def": "filesystem.file.writetext",
+          "defaults": {"New Line": true},
           "x": 1740.0,
           "y": 250.0
         },

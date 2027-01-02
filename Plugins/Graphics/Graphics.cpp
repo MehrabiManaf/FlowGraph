@@ -137,6 +137,20 @@ void registerImages(Registry& reg) {
 }
 
 void registerDrawing(Registry& reg) {
+    reg.addExtension("Set Transform", [](Painter& p, Point2D translation, double degrees, Point2D scale,
+                                           Point2D pivot, bool combine) {
+        if (!std::isfinite(degrees)) throw ScriptError("Invalid rotation.");
+        const double a = std::remainder(degrees, 360.) * std::numbers::pi / 180.;
+        const double c = std::cos(a), s = std::sin(a);
+        const double xx = c*scale.x, xy = -s*scale.y, yx = s*scale.x, yy = c*scale.y;
+        p.setTransform({number(xx), number(xy), number(translation.x + pivot.x - xx*pivot.x - xy*pivot.y),
+                        number(yx), number(yy), number(translation.y + pivot.y - yx*pivot.x - yy*pivot.y)}, combine);
+    }, {"Translation", "Rotation", "Scale", "Pivot", "Combine"})
+        .withDefault(0, Value("0, 0")).withDefault(1, 0.).withDefault(2, Value("1, 1"))
+        .withDefault(3, Value("0, 0")).withDefault(4, false)
+        .withDoc("Scale then rotate clockwise in degrees around Pivot, then translate. Combine applies this in the current local space. Only subsequent shapes change.");
+    reg.addExtension("Reset Transform", [](Painter& p) { p.setTransform({}); })
+        .withDoc("Draw subsequent shapes in the original coordinates.");
     const auto outline = [](Pen pen) {
         if (pen.color.themeIndex) throw ScriptError("Resolve the theme color before drawing.");
         return pen;
@@ -145,6 +159,12 @@ void registerDrawing(Registry& reg) {
         p.draw(std::move(key), Drawing::Line{number(a.x), number(a.y), number(b.x), number(b.y), outline(pen)});
     }, {"Start", "End", "Pen", "Key"}).withDefault(0, Value("0, 0")).withDefault(1, Value("100, 100"))
         .withDefault(2, Value("#2385D9, 2"));
+    reg.addExtension("Draw Path", [outline](Painter& p, std::vector<Point2D> points, Pen pen, bool closed,
+                                             Brush brush, std::string key) {
+        p.draw(std::move(key), Drawing::Path{std::move(points), outline(pen), closed ? brush : Brush{transparent}, closed});
+    }, {"Points", "Pen", "Closed", "Brush", "Key"}).withDefault(1, Value("#2385D9, 2"))
+        .withDefault(2, false).withDefault(3, Value("#00000000"))
+        .withDoc("Join points with a pen. Enable Closed to connect the last point to the first and fill with Brush.");
     reg.addExtension("Draw Polyline", [outline](Painter& p, std::vector<Point2D> points, Pen pen, std::string key) {
         p.draw(std::move(key), Drawing::Path{std::move(points), outline(pen), {transparent}, false});
     }, {"Points", "Pen", "Key"}).withDefault(1, Value("#2385D9, 2"));
@@ -230,6 +250,12 @@ void registerDrawing(Registry& reg) {
 FG_PLUGIN(reg) {
     graphics::registerImages(reg);
     graphics::registerDrawing(reg);
+    for (const auto* name : {"Draw Polyline", "Draw Polygon"})
+        reg.mutableFunction(std::string("Graphics.Painter.") + name)->deprecation =
+            {"0.9.0", "Use Draw Path and choose Closed for a polygon."};
+    fg::advancedInputs(reg, "graphics.pixels", {"Row Stride"});
+    fg::advancedInputs(reg, "m:Graphics.Painter.Set Transform", {"Pivot", "Combine"});
+    fg::advancedInputs(reg, "m:Graphics.Painter.Draw Path", {"Key", "Brush"});
     for (const char* id : {"graphics.save", "graphics.encode"}) fg::advancedInputs(reg, id, {"Quality"});
     for (const char* shape : {"Line", "Polyline", "Polygon", "Rectangle", "Ellipse", "Text", "Image"})
         fg::advancedInputs(reg, std::string("m:Graphics.Painter.Draw ") + shape, {"Key"});

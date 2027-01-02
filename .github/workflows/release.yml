@@ -279,7 +279,7 @@ jobs:
           * Try Text File Compare in Examples, or use Unicode string operations and Diff Lines in your own graph.
           * Create dynamic layouts, display project forms in view items and share embedded text styles.
           * Draw text, arcs and sectors with Graphics. Profile execution without reroute nodes.
-          * Install optional extensions through FlowStudio. This release uses plugin ABI 6. Rebuild native plugins with the matching Extension SDK.
+          * Install optional extensions through FlowStudio. This release uses plugin ABI 7. Rebuild native plugins with the matching Extension SDK.
 
           ## Downloads
 

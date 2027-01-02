@@ -43,7 +43,7 @@ The x64 packages target Windows 10 or later and Linux with glibc 2.28 or newer. 
 - **Style a form once** with named text styles and embedded fonts. Format selected ranges, set alignment and spacing, or mix colors and fonts on one line. Try [text and dynamic controls](Docs/TextAndFormRoadmap.md).
 - **Build interactive rows** with project forms in lists, trees and tables. Run `examples/DownloadQueue.flowui` and finish a transfer. The item keeps its progress even if its widgets are recycled.
 - **Find nodes faster** with category and initials search. Expand **Advanced** to see additional pins. Existing connections remain visible. Reroutes no longer add VM steps to a profile.
-- **Manage extensions** in FlowStudio. FileSystem and Graphics ship with the applications. See [Extension Manager](Docs/ExtensionManager.md) for installing optional packages and [Extension SDK](Docs/ExtensionSDK.md) for building them. Rebuild native extensions with the 0.9.0 SDK for ABI 6.
+- **Manage extensions** in FlowStudio. FileSystem and Graphics ship with the applications. See [Extension Manager](Docs/ExtensionManager.md) for installing optional packages and [Extension SDK](Docs/ExtensionSDK.md) for building them. Rebuild native extensions with the 0.9.0 SDK for ABI 7.
 
 ## Explore FlowGUI
 

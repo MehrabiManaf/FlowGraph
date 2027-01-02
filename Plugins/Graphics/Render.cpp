@@ -47,7 +47,12 @@ public:
         check(canvas_->target(pixels_.data(), w, w, h, tvg::ColorSpace::ABGR8888));
         if (bg.alpha) draw(Drawing::Box{0, 0, float(w), float(h), 0, {bg}, {{}, 0}});
     }
-    void submit(tvg::Paint* paint) {
+    Drawing::Transform transform{};
+    void submit(tvg::Paint* paint, Drawing::Transform local = {}) {
+        if (transform != Drawing::Transform{} || local != Drawing::Transform{}) {
+            const auto m = transform * local;
+            check(paint->transform({m.xx, m.xy, m.dx, m.yx, m.yy, m.dy, 0, 0, 1}));
+        }
         check(canvas_->add(paint));
         pending_ = true;
     }
@@ -65,8 +70,7 @@ public:
         std::vector<std::uint32_t> aligned(count);
         std::memcpy(aligned.data(), bytes.data(), bytes.size());
         check(pic->load(aligned.data(), image.width(), image.height(), tvg::ColorSpace::ABGR8888, true));
-        check(pic->transform({v.width / image.width(), 0, v.x, 0, v.height / image.height(), v.y, 0, 0, 1}));
-        submit(pic.get());
+        submit(pic.get(), {v.width / image.width(), 0, v.x, 0, v.height / image.height(), v.y});
     }
     template<class T> void draw(const T& v) {
         auto s = makePaint<tvg::Shape>();
@@ -164,8 +168,12 @@ Picture render(const Drawing& drawing, int width, int height, Color bg, const Im
         target.draw(Drawing::Picture{0, 0, float(base->width()), float(base->height()), base->snapshot()});
         base = nullptr;
     }
-    for (const auto& entry : drawing.entries())
+    for (const auto& entry : drawing.entries()) {
+        target.transform = entry.transform;
+        const auto& m = entry.transform;
+        if (m.xx*m.yy == m.xy*m.yx) continue;
         std::visit([&](const auto& value) { target.draw(value); }, entry.shape);
+    }
     return target.finish(base);
 }
 // SVG remains a vector export, independent of the raster image format.
@@ -190,6 +198,10 @@ std::string exportSvg(const Drawing& drawing, std::int64_t width, std::int64_t h
         xml << "<image width='" << base->width() << "' height='" << base->height()
             << "' xlink:href='data:image/png;base64," << base64Encode(encode(*base, "png", 90).view()) << "'/>";
     for (const auto& entry : drawing.entries()) {
+        const auto& m = entry.transform;
+        if (m != Drawing::Transform{})
+            xml << "<g transform='matrix(" << m.xx << ' ' << m.yx << ' ' << m.xy << ' ' << m.yy
+                << ' ' << m.dx << ' ' << m.dy << ")'>";
         std::visit([&](const auto& v) {
             using T = std::decay_t<decltype(v)>;
             if constexpr (std::is_same_v<T, Drawing::Line>) {
@@ -240,6 +252,7 @@ std::string exportSvg(const Drawing& drawing, std::int64_t width, std::int64_t h
             }
             xml << "/>";
         }, entry.shape);
+        if (m != Drawing::Transform{}) xml << "</g>";
     }
     xml << "</svg>";
     return std::move(xml).str();

@@ -64,6 +64,17 @@ Drawing::Data& Drawing::write() {
 }
 
 bool Drawing::set(std::string key, Shape shape) {
+    return set(std::move(key), std::move(shape), {});
+}
+
+static void validateTransform(Drawing::Transform m) {
+    for (float value : {m.xx, m.xy, m.yx, m.yy, m.dx, m.dy})
+        if (!std::isfinite(value) || std::abs(value) > 1e8f)
+            throw ScriptError("Invalid drawing transformation.");
+}
+
+bool Drawing::set(std::string key, Shape shape, Transform transform) {
+    if (transform != Transform{}) validateTransform(transform);
     std::visit([](const auto& value) {
         const auto coord = [](float f) { return std::isfinite(f) && std::abs(f) <= 1e8f; };
         const auto size = [&](float f) { return coord(f) && f >= 0; };
@@ -94,14 +105,16 @@ bool Drawing::set(std::string key, Shape shape) {
         const auto it = data_->indices.find(key);
         if (it != data_->indices.end()) {
             const auto index = it->second;
-            if (data_->entries[index].shape == shape) return false;
-            write().entries[index].shape = std::move(shape);
+            if (data_->entries[index].transform == transform && data_->entries[index].shape == shape) return false;
+            auto& entry = write().entries[index];
+            entry.shape = std::move(shape);
+            entry.transform = transform;
             return true;
         }
     }
     auto& data = write();
     if (!key.empty()) data.indices.emplace(key, data.entries.size());
-    data.entries.push_back({std::move(key), std::move(shape)});
+    data.entries.push_back({std::move(key), std::move(shape), transform});
     return true;
 }
 
@@ -131,12 +144,20 @@ void Painter::checkActive() const {
     if (finished_) throw ScriptError("This painter has already ended.");
 }
 
+void Painter::setTransform(Drawing::Transform transform, bool combine) {
+    std::lock_guard guard(mutex_);
+    checkActive();
+    if (combine) transform = transform_ * transform;
+    validateTransform(transform);
+    transform_ = transform;
+}
+
 void Painter::draw(std::string key, Drawing::Shape shape) {
     bool edited;
     {
         std::lock_guard guard(mutex_);
         checkActive();
-        edited = drawing_.set(std::move(key), std::move(shape));
+        edited = drawing_.set(std::move(key), std::move(shape), transform_);
     }
     if (edited) changed();
 }
