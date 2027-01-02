@@ -217,6 +217,9 @@ protected:
     void onPreviewMouse(glw::MouseEvent& event) override {
         if (event.type != glw::MouseEventType::Press)
             return;
+        // The inline LineEdit owns its clicks and selection drags.
+        if (auto* editor = table_->editor(); editor && editor->hovered())
+            return;
         glw::ListView& list = table_->list();
         const std::optional<std::size_t> row = list.itemAt(list.mapFromRoot(mapToRoot(event.position)));
         if (!row || *row >= section_.model->rows.size())
@@ -227,10 +230,18 @@ protected:
             panel_.menu(section_, *row, table_->mapFromRoot(mapToRoot(event.position)));
             return;
         }
-        if (event.button != glw::platform::MouseButton::Left || event.clicks != 1)
+        if (event.button != glw::platform::MouseButton::Left)
+            return;
+        const Entry& entry = section_.model->rows[*row];
+        if (event.clicks == 2 && section_.member == core::Member::Function && !panel_.graphOpen(entry.name)) {
+            event.handled = true;
+            table_->setCurrent(*row);
+            panel_.activated(section_, *row);
+            return;
+        }
+        if (event.clicks != 1)
             return;
         // the table chooses it; a drag that follows is ours (the mouse ours, once the press is handled)
-        const Entry& entry = section_.model->rows[*row];
         if (entry.dragFormat.empty())
             return;
         drag_ = Drag{entry.dragFormat, entry.dragContent, event.position};
@@ -307,7 +318,7 @@ MyScriptPanel::MyScriptPanel(core::Document& doc) : doc_(doc), edits_(doc) {
         t.setHeaderVisible(false);
         t.setRowHeight(rowHeight);
         t.setSelectionMode(glw::SelectionMode::Single);
-        t.setEditTriggers(glw::EditTriggers::F2);           // a double click opens it
+        t.setEditTriggers(glw::EditTriggers::F2 | glw::EditTriggers::DoubleClick);
         // Reserve enough room to recognize a name, then fit the types and give the name
         // the remaining width. One long name must not squeeze every type down to an ellipsis.
         if (member == core::Member::Struct) {

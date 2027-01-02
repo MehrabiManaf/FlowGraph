@@ -481,6 +481,7 @@ struct Studio::Impl {
 
         auto scriptPanel = std::make_unique<MyScriptPanel>(doc);
         myScript = scriptPanel.get();
+        myScript->setGraphOpenQuery([this](const std::string& graph) { return views.contains(graph); });
         myScript->setOnOpenGraph([this](const std::string& graph) { showGraph(graph, true); });
         myScript->setOnEventChosen([this](const std::string& graph, fg::NodeId node, bool show) {
             if (GraphView* g = showGraph(graph)) {
