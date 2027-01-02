@@ -1,6 +1,6 @@
 # FlowGraph 0.9.0 review before publication
 
-Local review based on FlowGraph `11209bc` and GLWidgets `d675794`. The fixes in this review are pending approval. The previous hosted builds failed. The local results below cover the working trees.
+Local review based on FlowGraph `11209bc` and GLWidgets `d675794`. The results below describe local verification before the hosted release checks.
 
 ## Verification
 
@@ -44,10 +44,10 @@ The current host supports runtime modules, GUI companion nodes, reusable form te
 
 Before listing each package, validate the extracted archive and run its scripts and forms on each supported platform. Publish the exact checked archives, prepare a higher catalog sequence, sign offline and verify the downloads using the [catalog procedure](ExtensionCatalog.md). Keep the signing key out of the SDK and CI.
 
-## Open pull requests
+## Pull request review
 
 - [FlowGraph #1](https://github.com/MehrabiManaf/FlowGraph/pull/1) addresses missing floating-point from_chars in older libc++. Request changes. Core/Source/BuiltinsString.cpp still instantiates parseNumber<double> using from_chars. The fallback rejects non-finite numbers while the native branch can accept them. Exercise both branches for overflow, underflow, locale, plus signs and non-finite values. Retain the localized digit handling in Try Parse Float.
-- [FlowGraph #2](https://github.com/MehrabiManaf/FlowGraph/pull/2) is a suitable build fix. The generated manifest avoids a command line proportional to asset count. An isolated comparison of the two embedding methods produced byte-identical C++ with all 98 inputs. The patch applies cleanly. Retain the manifest and source dependencies and test a long checkout path on Windows before merging.
+- [FlowGraph #2](https://github.com/MehrabiManaf/FlowGraph/pull/2) is a suitable build fix. The generated manifest avoids a command line proportional to asset count. An isolated comparison of the two embedding methods produced byte-identical C++ with all 98 inputs. The release candidate includes the manifest change. A second test on Windows used an 18,775-character manifest under a long path containing spaces and reproduced the same C++ byte for byte.
 - [GLWidgets #1](https://github.com/MehrabiManaf/GLWidgets/pull/1) supports an external event loop and device, useful for embedded hosts. Request changes. The patch conflicts in GlyphAtlas.cpp. The external-host-only condition also excludes Linux Fontconfig discovery. Changing the exported Scheduler::tick signature removes the old binary symbol. Preserve the no-argument overload or plan the ABI break. Separate teardown changes and test successful frame pumping, failed surface acquisition, device replacement, multi-window recovery and the default run loop. The proposed tests cover callback order and incomplete host rejection.
 
 ## Release gate

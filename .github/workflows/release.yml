@@ -111,6 +111,10 @@ jobs:
           cd dist
           7z a -tzip "../$PACKAGE.zip" "$PACKAGE" > /dev/null
           7z a -tzip "../$SDK.zip" "$SDK" > /dev/null
+      - name: Build and run SDK examples from the final archives
+        env:
+          FG_TEST_ARCHIVES: ${{ github.workspace }}
+        run: ctest --preset windows-release -R '^ExtensionSDK$' --no-tests=error --output-on-failure
       - uses: actions/upload-artifact@v7
         with:
           name: release-windows
@@ -238,6 +242,8 @@ jobs:
         run: |
           tar -C dist -czf "$PACKAGE.tar.gz" "$PACKAGE"
           tar -C dist -czf "$SDK.tar.gz" "$SDK"
+      - name: Build and run SDK examples from the final archives
+        run: FG_TEST_ARCHIVES="$PWD" ctest --preset linux-release -R '^ExtensionSDK$' --no-tests=error --output-on-failure
       - uses: actions/upload-artifact@v7
         with:
           name: release-linux
@@ -278,8 +284,18 @@ jobs:
           * Search by category or initials and expand Advanced pins to tune a node.
           * Try Text File Compare in Examples, or use Unicode string operations and Diff Lines in your own graph.
           * Create dynamic layouts, display project forms in view items and share embedded text styles.
-          * Draw text, arcs and sectors with Graphics. Profile execution without reroute nodes.
+          * Draw text, arcs and sectors on images and canvases. Use Set Transform and Reset Transform to scale, rotate and translate shapes.
+          * Double-click a function to open its graph, then double-click its name again to rename it. F2 also starts renaming.
+          * Profile execution without reroute nodes.
           * Install optional extensions through FlowStudio. This release uses plugin ABI 7. Rebuild native plugins with the matching Extension SDK.
+
+          ## Upgrading graphs
+
+          Older graphs still run. Compile Results flags deprecated nodes and suggests replacements.
+
+          * Use **Split Path** for File Name, Parent Folder and Extension.
+          * Replace Write Line with **Write Text** and enable **New Line** under Advanced.
+          * Use **Draw Path** for Draw Polyline and Draw Polygon. For polygons, enable **Closed** and set the Pen and Brush.
 
           ## Downloads
 

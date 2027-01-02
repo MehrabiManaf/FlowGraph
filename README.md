@@ -43,6 +43,8 @@ The x64 packages target Windows 10 or later and Linux with glibc 2.28 or newer. 
 - **Style a form once** with named text styles and embedded fonts. Format selected ranges, set alignment and spacing, or mix colors and fonts on one line. Try [text and dynamic controls](Docs/TextAndFormRoadmap.md).
 - **Build interactive rows** with project forms in lists, trees and tables. Run `examples/DownloadQueue.flowui` and finish a transfer. The item keeps its progress even if its widgets are recycled.
 - **Find nodes faster** with category and initials search. Expand **Advanced** to see additional pins. Existing connections remain visible. Reroutes no longer add VM steps to a profile.
+- **Transform drawings** on a Canvas or an Image. Use **Set Transform** to scale, rotate and translate a group of shapes. **Reset Transform** restores the original coordinates for subsequent commands.
+- **Rename graph members** with F2. Double-clicking a function opens its graph the first time and starts renaming once the graph is open.
 - **Manage extensions** in FlowStudio. FileSystem and Graphics ship with the applications. See [Extension Manager](Docs/ExtensionManager.md) for installing optional packages and [Extension SDK](Docs/ExtensionSDK.md) for building them. Rebuild native extensions with the 0.9.0 SDK for ABI 7.
 
 ## Explore FlowGUI
@@ -67,9 +69,17 @@ Try the same drawing commands on a FlowGUI canvas. Open `examples/SignalBoard.fl
 
 ### Upgrade a project
 
-Open a copy of your 0.7 project and check **Compile Results**. Deprecated nodes still run in 0.8. Warnings identify their replacements. For example, add the new **Add Point** node and split its **Point** input to reconnect X and Y. **Make Chart Item** replaces **Make Slice** and **Make Tile**. Color commands now use a **Color** pin. Choose the new command with the same name and use the color picker, **Theme Color** or **Make Color** to set it.
+Open a copy of your project and check **Compile Results** for migration warnings. These older nodes still run in 0.9.0. Use the following replacements when editing your graph.
 
-Rebuild third-party binary plugins against the 0.8 SDK before loading them.
+| Deprecated node | How to migrate |
+| --- | --- |
+| File Name, Parent Folder, Extension | Use the matching **Name**, **Folder** or **Extension** output of **Split Path**. Expand **Advanced** for **Stem**. |
+| Write Line | Enable **New Line** under **Advanced** on **Write Text**. The default keeps existing Write Text output unchanged. |
+| Draw Polyline, Draw Polygon | Use **Draw Path**. Enable **Closed** for polygons and set the Pen and Brush to match the old shape. |
+
+For a rotated shape with an upright caption, set **Translation** to (120, 80), **Rotation** to 30 degrees and **Scale** to (2, 1). Draw the shape around (0, 0), then **Reset Transform** and draw the caption at (120, 80). **Pivot** changes the local center of scaling and rotation. **Combine** applies the new transform inside the current coordinate system.
+
+Rebuild native plugins with the matching 0.9.0 Extension SDK. The plugin ABI has changed from 4 in 0.8.0 to 7 in 0.9.0.
 
 ### Watch a live dashboard
 
@@ -217,7 +227,7 @@ nodes behave and the FileSystem plugin; **[Docs/NodeReference.md](Docs/NodeRefer
 
 Use the [Extension SDK guide](Docs/ExtensionSDK.md) to build a standalone node or a package with GUI controls. The [extension roadmap](Docs/Extensions.md) describes packaging, installation and project dependencies. FileSystem and Graphics stay bundled. Larger extensions will be available separately.
 
-The next planned plugins are **Media** for audio and video processing and **Network** for exchanging data between running applications. Native executable export and cross-compilation remain longer-term goals. FlowGraph 0.8 runs scripts and forms in the FlowGraph VM.
+The next planned plugins are **Media** for audio and video processing and **Network** for exchanging data between running applications. Native executable export and cross-compilation remain longer-term goals. FlowGraph 0.9 runs scripts and forms in the FlowGraph VM.
 
 The [text and forms guide](Docs/TextAndFormRoadmap.md) explains Unicode string operations, building rows in Logic, editing text and the remaining work on reusable views and typography.
 
